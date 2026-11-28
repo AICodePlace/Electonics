@@ -1,0 +1,70 @@
+id,name,manufacturer,category,mcu,voltage,description,usage,pinout,specs,interfaces,tags,photo,datasheet,notes,updated
+arduino-uno-r3,Arduino Uno R3,Arduino,Microcontroller board,ATmega328P,5V logic; 7-12V input (VIN/barrel),"Classic 8-bit microcontroller development board with 14 digital I/O pins (6 PWM), 6 analog inputs, 16 MHz clock and USB programming via an ATmega16U2.","Learning electronics, prototyping sensors and actuators, driving LEDs/servos/relays, reading analog sensors, simple serial devices.","D0 | RX (UART) | Used by USB serial
+D1 | TX (UART) | Used by USB serial
+D2 | Digital I/O, INT0 |
+D3 | Digital I/O, PWM, INT1 |
+D4 | Digital I/O |
+D5 | Digital I/O, PWM |
+D6 | Digital I/O, PWM |
+D7 | Digital I/O |
+D8 | Digital I/O |
+D9 | Digital I/O, PWM |
+D10 | Digital I/O, PWM, SPI SS |
+D11 | Digital I/O, PWM, SPI MOSI |
+D12 | Digital I/O, SPI MISO |
+D13 | Digital I/O, SPI SCK | On-board LED
+A0 | Analog in / Digital I/O |
+A1 | Analog in / Digital I/O |
+A2 | Analog in / Digital I/O |
+A3 | Analog in / Digital I/O |
+A4 | Analog in, I2C SDA |
+A5 | Analog in, I2C SCL |
+5V | 5V output | From regulator or USB
+3.3V | 3.3V output | Max 50 mA
+GND | Ground |
+VIN | Input voltage | 7-12V recommended
+RESET | Reset (active low) |
+AREF | Analog reference |
+IOREF | I/O voltage reference | 5V","Clock: 16 MHz
+Flash: 32 KB (0.5 KB bootloader)
+SRAM: 2 KB
+EEPROM: 1 KB
+Max current per I/O pin: 20 mA (40 mA absolute)
+Size: 68.6 x 53.4 mm",UART; I2C; SPI; USB-B,arduino; avr; atmega328p; beginner,,https://docs.arduino.cc/hardware/uno-rev3/,Sample entry,2026-11-28
+esp32-devkitc-v4,ESP32-DevKitC V4,Espressif,Wi-Fi/Bluetooth development board,ESP32-WROOM-32,3.3V logic; 5V via USB,"Development board based on the ESP32-WROOM-32 module: dual-core 240 MHz Xtensa CPU with Wi-Fi and Bluetooth (Classic + BLE), USB-UART bridge and auto-reset/boot circuit.","IoT devices, Wi-Fi web servers, MQTT sensors, Bluetooth peripherals, home automation, data logging.","3V3 | 3.3V power |
+EN | Enable / reset | Active high
+GPIO36 | ADC1_CH0 (SENSOR_VP) | Input only
+GPIO39 | ADC1_CH3 (SENSOR_VN) | Input only
+GPIO34 | ADC1_CH6 | Input only
+GPIO35 | ADC1_CH7 | Input only
+GPIO32 | ADC1_CH4, Touch9 |
+GPIO33 | ADC1_CH5, Touch8 |
+GPIO25 | ADC2_CH8, DAC1 |
+GPIO26 | ADC2_CH9, DAC2 |
+GPIO27 | ADC2_CH7, Touch7 |
+GPIO14 | ADC2_CH6, HSPI CLK | Strapping-sensitive at boot
+GPIO12 | ADC2_CH5, HSPI MISO | Strapping pin (flash voltage) - keep low at boot
+GPIO13 | ADC2_CH4, HSPI MOSI |
+GPIO9-11, GPIO6-8 | SPI flash | Do not use
+GND | Ground |
+5V | 5V input/output | From USB
+GPIO23 | VSPI MOSI |
+GPIO22 | I2C SCL (default) |
+GPIO1 | U0TXD | USB serial
+GPIO3 | U0RXD | USB serial
+GPIO21 | I2C SDA (default) |
+GPIO19 | VSPI MISO |
+GPIO18 | VSPI CLK |
+GPIO5 | VSPI CS | Strapping pin
+GPIO17 | U2TXD |
+GPIO16 | U2RXD |
+GPIO4 | ADC2_CH0, Touch0 |
+GPIO0 | ADC2_CH1, BOOT button | Strapping pin - low = download mode
+GPIO2 | ADC2_CH2 | Strapping pin; LED on some clones
+GPIO15 | ADC2_CH3, HSPI CS | Strapping pin","CPU: Dual-core Xtensa LX6 up to 240 MHz
+Flash: 4 MB (typical)
+SRAM: 520 KB
+Wi-Fi: 802.11 b/g/n 2.4 GHz
+Bluetooth: v4.2 BR/EDR + BLE
+ADC: 12-bit, up to 18 channels (ADC2 unavailable while Wi-Fi is on)
+Max I/O current: 40 mA",UART; I2C; SPI; I2S; PWM (LEDC); CAN (TWAI); Wi-Fi; Bluetooth; USB (via CP2102),esp32; wifi; bluetooth; iot; espressif,,https://docs.espressif.com/projects/esp-idf/en/latest/esp32/hw-reference/esp32/get-started-devkitc.html,Sample entry; pin order follows the left header then right header,2026-11-28

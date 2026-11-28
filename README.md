@@ -1,0 +1,12 @@
+# Electronics — Board Database
+
+An Android-installable web app (PWA) for electronic boards: photo, description, usage and pinout.
+
+- **App:** `docs/`. It is served by GitHub Pages and can be installed from Chrome on Android.
+- **Data:** `docs/data/boards.csv` holds one row per board. Photos go in `docs/data/photos/<id>.jpg`.
+- **AI agents** (Claude, Gemini) fill in the data by following [`docs/AI_INSTRUCTIONS.md`](docs/AI_INSTRUCTIONS.md).
+- **Check the data:** `python3 docs/tools/validate.py`
+
+## Use it on Android
+1. In GitHub, go to Settings → Pages. Choose "Deploy from a branch", then `main` and `/docs`.
+2. Open `https://aicodeplace.github.io/electonics/` in Chrome, then use ⋮ → **Install app**.
