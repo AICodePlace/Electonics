@@ -63,6 +63,7 @@ import com.aicodeplace.gallery.data.MediaKind
 import com.aicodeplace.gallery.thumbs.Thumbs
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -203,15 +204,23 @@ private fun GridCell(item: MediaItem, px: Int, onClick: () -> Unit, onLongClick:
 @Composable
 fun Thumbnail(item: MediaItem, px: Int, modifier: Modifier = Modifier, crop: Boolean = true, badges: Boolean = true) {
     val resolver = LocalContext.current.contentResolver
-    val initial = remember(item.id) { Thumbs.cached(item.id, px) }
-    var bmp by remember(item.id) { mutableStateOf<Bitmap?>(initial) }
+    val gen = Thumbs.generation
+    val initial = remember(item.id, gen) { Thumbs.cached(item.id, px) }
+    var bmp by remember(item.id, gen) { mutableStateOf<Bitmap?>(initial) }
     // Fade in only when the thumbnail had to be loaded; cached ones appear instantly.
-    val alpha = remember(item.id) { Animatable(if (initial != null) 1f else 0f) }
-    if (bmp == null) {
-        LaunchedEffect(item.id, px) {
-            bmp = Thumbs.load(resolver, item, px)
-            alpha.animateTo(1f, tween(160))
+    val alpha = remember(item.id, gen) { Animatable(if (initial != null) 1f else 0f) }
+    // Always-present effect: it must outlive the moment the bitmap arrives, or the fade-in is cancelled
+    // and the picture stays invisible (the old "thumbnail only shows after scrolling" bug).
+    LaunchedEffect(item.id, px, gen) {
+        if (bmp == null) {
+            // Android sometimes fails a thumbnail while it is still generating it: retry a couple of times.
+            for (attempt in 0 until 3) {
+                bmp = Thumbs.load(resolver, item, px)
+                if (bmp != null) break
+                delay(400L * (attempt + 1))
+            }
         }
+        if (alpha.value < 1f) alpha.animateTo(1f, tween(160))
     }
     Box(modifier.background(if (crop) PlaceholderColor else Color.Transparent)) {
         bmp?.let { b ->

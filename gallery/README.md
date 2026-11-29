@@ -14,6 +14,7 @@ Every push to `gallery/` on `main` builds a new APK at the same link. Installing
 - **Find duplicates** (⋮ menu): searches this folder or everything. Copies with identical content are grouped, and the oldest copy in each group is marked **KEEP**. For each extra copy you can delete it or rename it to `dupli-<name>` (further copies get `dupli2-`, `dupli3-`, …), one at a time, per group, or all at once. A banner shows how much space you can free.
 - **Full-screen viewer:** swipe between items, pinch or double-tap to zoom, tap to hide the bars, and use the info and share buttons.
 - **Everything plays inside the app.** Videos start when you swipe to them, with play/pause and a seek bar; tap to show or hide the controls, and double-tap the left or right side to skip 10 s. Videos pause when the app goes to the background or headphones are unplugged. GIFs and animated WebP play automatically. If a video's format can't be played, an **Open with…** button sends it to another app.
+- **Rebuild thumbnails** (⋮ menu): reloads the thumbnail of every item in the current view, letting Android recreate any that are missing or broken. A card at the bottom shows live progress (count and %) with a Cancel button, then a summary when it finishes.
 - Drag the bar on the right edge to jump through thousands of items. A month label shows where you are.
 - New, deleted and renamed photos update automatically.
 

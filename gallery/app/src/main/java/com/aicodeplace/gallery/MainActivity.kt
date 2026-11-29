@@ -28,6 +28,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
@@ -189,6 +198,10 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
     val allModel = remember(items) { buildGridModel(items) }
     val albumModel = remember(albumItems) { buildGridModel(albumItems) }
     val onGrid = tab == 0 || album != null
+    val rebuild by vm.rebuild.collectAsStateWithLifecycle()
+    // Same thumbnail size the grid asks for, so a rebuild fills exactly what the grid will show.
+    val screenPx = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }
+    val thumbPx = ((screenPx / columns + 63) / 64 * 64).coerceIn(128, 512)
     val visibleItems = if (album != null) albumItems else items
 
     fun openItem(item: MediaItem) {
@@ -248,6 +261,13 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                                         text = { Text("Find duplicates everywhere") },
                                         onClick = { menuOpen = false; dupScope = DupScope("All folders", items) },
                                     )
+                                    if (onGrid) DropdownMenuItem(
+                                        text = { Text("Rebuild thumbnails") },
+                                        onClick = {
+                                            menuOpen = false
+                                            vm.rebuildThumbnails(album?.name ?: "All photos", visibleItems, thumbPx)
+                                        },
+                                    )
                                     DropdownMenuItem(text = { Text("Refresh") }, onClick = { menuOpen = false; vm.refresh() })
                                 }
                             }
@@ -282,6 +302,7 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                 }
             },
         ) { pad ->
+          Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
                 if (access == Access.Partial) {
                     TextButton(onClick = { launcher.launch(requestPermissions) }, modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -317,6 +338,14 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                     else -> AlbumsScreen(snapshot?.albums.orEmpty(), albumsState, bottom) { album = OpenAlbum(it.id, it.name) }
                 }
             }
+            rebuild?.let { r ->
+                RebuildCard(
+                    r, onCancel = vm::cancelRebuild, onDismiss = vm::dismissRebuild,
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .padding(start = 12.dp, end = 12.dp, bottom = pad.calculateBottomPadding() + 12.dp),
+                )
+            }
+          }
         }
 
         // The viewer is drawn over the grid, so the grid keeps its scroll position and thumbnails.
@@ -400,5 +429,49 @@ private fun TypeChip(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun EmptyMessage(text: String) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Floating progress card for "Rebuild thumbnails": live count while running, a summary when done. */
+@Composable
+private fun RebuildCard(r: RebuildState, onCancel: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    if (r.finished) {
+        LaunchedEffect(r) { delay(6000); onDismiss() }
+    }
+    Surface(
+        modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        shadowElevation = 8.dp,
+    ) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (r.finished) {
+                    Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (r.finished) "Thumbnails rebuilt" else "Rebuilding thumbnails…",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    val detail = buildString {
+                        append(r.label).append(" · ")
+                        append("%,d of %,d".format(r.done, r.total))
+                        if (!r.finished && r.total > 0) append(" (").append(r.done * 100 / r.total).append("%)")
+                        if (r.failed > 0) append(" · %,d could not be made".format(r.failed))
+                    }
+                    Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                TextButton(onClick = if (r.finished) onDismiss else onCancel) { Text(if (r.finished) "OK" else "Cancel") }
+            }
+            if (!r.finished) {
+                LinearProgressIndicator(
+                    progress = { if (r.total == 0) 0f else r.done.toFloat() / r.total },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp, end = 8.dp)
+                        .height(6.dp).clip(RoundedCornerShape(3.dp)),
+                )
+            }
+        }
     }
 }

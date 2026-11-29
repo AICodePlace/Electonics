@@ -15,7 +15,13 @@ import com.aicodeplace.gallery.data.MediaItem
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,6 +45,46 @@ object Thumbs {
     private val visiblePool: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(6)
     private val prefetchPool: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(2)
     private val inFlight: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    /**
+     * Bumped when the memory cache is cleared (Rebuild thumbnails). Cells read it, so every visible
+     * thumbnail reloads when it changes.
+     */
+    var generation by mutableIntStateOf(0)
+        private set
+
+    private val rebuildPool: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+    fun clearMemory() {
+        cache.evictAll()
+        generation++
+    }
+
+    /**
+     * Reloads the thumbnail of every item (Android creates any that are missing or stale on the way).
+     * Goes oldest-first so the newest photos, at the top of the grid, end up in memory.
+     */
+    suspend fun rebuild(
+        resolver: ContentResolver,
+        items: List<MediaItem>,
+        px: Int,
+        onProgress: (done: Int, failed: Int) -> Unit,
+    ) = coroutineScope {
+        clearMemory()
+        val done = AtomicInteger(0)
+        val failed = AtomicInteger(0)
+        for (chunk in items.asReversed().chunked(256)) {
+            chunk.map { item ->
+                async(rebuildPool) {
+                    ensureActive()
+                    val b = decodeThumb(resolver, item, px)
+                    if (b == null) failed.incrementAndGet() else cache.put(item.id, b)
+                    onProgress(done.incrementAndGet(), failed.get())
+                }
+            }.awaitAll()
+        }
+        generation++
+    }
 
     /** A cached thumbnail that is at least ~70% of the wanted size, or null. */
     fun cached(id: Long, px: Int = 0): Bitmap? =
