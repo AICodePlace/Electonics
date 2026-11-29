@@ -10,3 +10,8 @@ An Android-installable web app (PWA) for electronic boards: photo, description, 
 ## Use it on Android
 1. In GitHub, go to Settings → Pages. Choose "Deploy from a branch", then `main` and `/docs`.
 2. Open `https://aicodeplace.github.io/electonics/` in Chrome, then use ⋮ → **Install app**.
+
+# Gallery — Android app (`gallery/`)
+A fast native gallery for phones with large photo folders. Download
+[Gallery.apk](https://github.com/AICodePlace/electonics/releases/download/gallery-latest/Gallery.apk).
+GitHub Actions builds it on every push. See [`gallery/README.md`](gallery/README.md).
