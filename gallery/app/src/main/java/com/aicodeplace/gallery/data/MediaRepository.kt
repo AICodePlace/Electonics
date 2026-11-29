@@ -24,6 +24,8 @@ data class MediaItem(
     val height: Int,
     val size: Long,
     val orientation: Int,
+    /** Full file path, for display and for renaming on Android 9 and older. */
+    val path: String,
 ) {
     val kind: MediaKind
         get() = when {
@@ -70,6 +72,7 @@ class MediaRepository(private val resolver: ContentResolver) {
             MediaStore.Files.FileColumns.HEIGHT,
             MediaStore.Files.FileColumns.SIZE,
             COL_ORIENTATION,
+            COL_DATA,
         )
         val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (" +
             "${MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE},${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO})"
@@ -91,6 +94,7 @@ class MediaRepository(private val resolver: ContentResolver) {
             val iH = c.getColumnIndexOrThrow(projection[10])
             val iSize = c.getColumnIndexOrThrow(projection[11])
             val iOrient = c.getColumnIndexOrThrow(projection[12])
+            val iData = c.getColumnIndexOrThrow(projection[13])
             // Reuse one String instance per folder name instead of one per row.
             val names = HashMap<Long, String>()
             var emittedFirst = false
@@ -111,6 +115,7 @@ class MediaRepository(private val resolver: ContentResolver) {
                     height = c.getInt(iH),
                     size = c.getLong(iSize),
                     orientation = if (c.isNull(iOrient)) 0 else c.getInt(iOrient),
+                    path = c.getString(iData) ?: "",
                 )
                 if (!emittedFirst && out.size == FIRST_BATCH) {
                     emittedFirst = true
@@ -141,5 +146,6 @@ class MediaRepository(private val resolver: ContentResolver) {
         private const val COL_BUCKET_ID = "bucket_id"
         private const val COL_BUCKET_NAME = "bucket_display_name"
         private const val COL_ORIENTATION = "orientation"
+        private const val COL_DATA = "_data"
     }
 }

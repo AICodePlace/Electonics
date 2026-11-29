@@ -230,7 +230,7 @@ private fun Zoomable(onTap: () -> Unit, content: @Composable () -> Unit) {
     }
 }
 
-private fun share(context: Context, item: MediaItem) {
+internal fun share(context: Context, item: MediaItem) {
     val send = Intent(Intent.ACTION_SEND).apply {
         type = item.mime.ifEmpty { if (item.isVideo) "video/*" else "image/*" }
         putExtra(Intent.EXTRA_STREAM, item.uri)
@@ -239,7 +239,7 @@ private fun share(context: Context, item: MediaItem) {
     context.startActivity(Intent.createChooser(send, null))
 }
 
-private fun openExternally(context: Context, item: MediaItem) {
+internal fun openExternally(context: Context, item: MediaItem) {
     val view = Intent(Intent.ACTION_VIEW).apply {
         setDataAndType(item.uri, item.mime.ifEmpty { "video/*" })
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
