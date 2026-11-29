@@ -10,7 +10,7 @@ Every push to `gallery/` on `main` builds a new APK at the same link. Installing
 ## What it does
 - **Photos** tab: everything on the phone, newest first. **Albums** tab: one entry per folder, with its item count.
 - Tap a photo for full-screen view: swipe between photos, pinch or double-tap to zoom, tap to hide the bars, and use the info and share buttons.
-- Videos show their length. Tap play to open them in your video player.
+- **Everything plays inside the app.** Videos start when you swipe to them, with play/pause and a seek bar; tap to show or hide the controls, and double-tap the left or right side to skip 10 s. Videos pause when the app goes to the background or headphones are unplugged. GIFs and animated WebP play automatically. If a video's format can't be played, an **Open with…** button sends it to another app.
 - Drag the bar on the right edge to jump through thousands of items. A month label shows where you are.
 - The **IMG**, **GIF** and **VID** buttons next to the **cols** button switch photos, GIFs and videos on or off. They work on the Photos tab and inside every folder, and the choice is remembered. A filled button means that type is shown.
 - The **cols** button cycles the grid between 2 and 6 columns.
@@ -28,7 +28,8 @@ Every push to `gallery/` on `main` builds a new APK at the same link. Installing
 | A separate 2-thread prefetch loads the next 3 screens in the scroll direction, and is cancelled when you change direction. | `ui/MediaGrid.kt` |
 | The full-screen view decodes at screen size, never at full resolution, and shows the cached thumbnail instantly while it loads. | `ui/ViewerScreen.kt` |
 | The viewer sits on top of the grid, so going back keeps your scroll position and thumbnails. | `MainActivity.kt` |
-| Release build with R8 minification and resource shrinking. The APK is about 1 MB. | `app/build.gradle.kts` |
+| Only the video on screen gets a player, and it is released as soon as you swipe away. | `ui/VideoPlayer.kt` |
+| Release build with R8 minification and resource shrinking. The APK is about 2 MB. | `app/build.gradle.kts` |
 
 ## Build it yourself
 Requirements: JDK 17 or newer and the Android SDK (platform 35).

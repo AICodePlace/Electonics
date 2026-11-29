@@ -85,7 +85,8 @@ fun ViewerScreen(items: List<MediaItem>, startIndex: Int, onClose: (Int) -> Unit
             key = { items[it].id },
             modifier = Modifier.fillMaxSize(),
         ) { page ->
-            ViewerPage(items[page], onTap = { chrome = !chrome })
+            // Only the settled page plays video, so swiping never starts neighbours.
+            ViewerPage(items[page], isCurrent = page == pager.settledPage, showControls = chrome, onTap = { chrome = !chrome })
         }
 
         val current = items.getOrNull(pager.currentPage)
@@ -125,8 +126,10 @@ fun ViewerScreen(items: List<MediaItem>, startIndex: Int, onClose: (Int) -> Unit
     }
 }
 
+private val ANIMATABLE_MIMES = setOf("image/webp", "image/heif", "image/heic", "image/avif")
+
 @Composable
-private fun ViewerPage(item: MediaItem, onTap: () -> Unit) {
+private fun ViewerPage(item: MediaItem, isCurrent: Boolean, showControls: Boolean, onTap: () -> Unit) {
     val context = LocalContext.current
     val config = LocalConfiguration.current
     val density = LocalDensity.current
@@ -136,13 +139,18 @@ private fun ViewerPage(item: MediaItem, onTap: () -> Unit) {
     var full by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var animated by remember(item.id) { mutableStateOf<Drawable?>(null) }
     if (!item.isVideo) LaunchedEffect(item.id) {
-        if (item.kind == MediaKind.Gif) animated = Thumbs.loadAnimated(context.contentResolver, item, maxPx)
+        // GIFs and animated WebP/HEIF play; a still image comes back null and falls through to the bitmap.
+        if (item.kind == MediaKind.Gif || item.mime in ANIMATABLE_MIMES) {
+            animated = Thumbs.loadAnimated(context.contentResolver, item, maxPx)
+        }
         if (animated == null) full = Thumbs.loadFull(context.contentResolver, item, maxPx)
     }
 
     val shown = full
     val anim = animated
-    if (anim != null) {
+    if (item.isVideo && isCurrent) {
+        VideoPlayer(item, showControls, onTap, onOpenExternally = { openExternally(context, item) })
+    } else if (anim != null) {
         // Plays only while this page exists; the pager keeps just the neighbours alive.
         DisposableEffect(anim) {
             (anim as? Animatable)?.start()
@@ -166,7 +174,7 @@ private fun ViewerPage(item: MediaItem, onTap: () -> Unit) {
             Thumbnail(item, 512, Modifier.fillMaxSize().background(Color.Black), crop = false)
             if (item.isVideo) {
                 IconButton(
-                    onClick = { openExternally(context, item) },
+                    onClick = onTap,
                     modifier = Modifier.align(Alignment.Center).size(80.dp).background(Color(0x99000000), CircleShape),
                 ) { Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(48.dp)) }
             }
