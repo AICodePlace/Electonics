@@ -25,12 +25,21 @@ data class MediaItem(
     val size: Long,
     val orientation: Int,
 ) {
+    val kind: MediaKind
+        get() = when {
+            isVideo -> MediaKind.Video
+            mime.equals("image/gif", ignoreCase = true) || name.endsWith(".gif", ignoreCase = true) -> MediaKind.Gif
+            else -> MediaKind.Photo
+        }
+
     val uri: Uri
         get() = ContentUris.withAppendedId(
             if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             id,
         )
 }
+
+enum class MediaKind(val label: String) { Photo("IMG"), Gif("GIF"), Video("VID") }
 
 @Immutable
 data class Album(val id: Long, val name: String, val count: Int, val cover: MediaItem)

@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.graphics.Matrix
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
@@ -102,6 +104,23 @@ object Thumbs {
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Animated decode for GIFs (Android 9+). Returns an AnimatedImageDrawable, or null to fall back to a still. */
+    suspend fun loadAnimated(resolver: ContentResolver, item: MediaItem, maxPx: Int): Drawable? {
+        if (Build.VERSION.SDK_INT < 28) return null
+        return withContext(Dispatchers.IO) {
+            try {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(resolver, item.uri)) { decoder, info, _ ->
+                    val w = info.size.width
+                    val h = info.size.height
+                    val scale = min(1f, maxPx.toFloat() / max(w, h))
+                    if (scale < 1f) decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                }.takeIf { it is AnimatedImageDrawable }
+            } catch (_: Exception) {
+                null
+            }
         }
     }
 

@@ -12,7 +12,9 @@ Every push to `gallery/` on `main` builds a new APK at the same link. Installing
 - Tap a photo for full-screen view: swipe between photos, pinch or double-tap to zoom, tap to hide the bars, and use the info and share buttons.
 - Videos show their length. Tap play to open them in your video player.
 - Drag the bar on the right edge to jump through thousands of items. A month label shows where you are.
+- The **IMG**, **GIF** and **VID** buttons next to the **cols** button switch photos, GIFs and videos on or off. They work on the Photos tab and inside every folder, and the choice is remembered. A filled button means that type is shown.
 - The **cols** button cycles the grid between 2 and 6 columns.
+- GIFs have a GIF badge in the grid and play animated in the full-screen view (Android 9 and later).
 - New photos appear automatically while the app is open.
 
 ## Why it is fast

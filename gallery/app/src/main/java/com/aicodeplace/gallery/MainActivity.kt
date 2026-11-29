@@ -54,6 +54,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.unit.sp
+import com.aicodeplace.gallery.data.MediaKind
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -139,7 +148,22 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
     val albumsState = rememberLazyGridState()
     val albumGridStates = remember { HashMap<Long, LazyGridState>() }
 
-    val items = snapshot?.items.orEmpty()
+    // Type filters (IMG / GIF / VID), shared by the Photos tab and every folder; kept across restarts.
+    var showPhotos by rememberSaveable { mutableStateOf(true) }
+    var showGifs by rememberSaveable { mutableStateOf(true) }
+    var showVideos by rememberSaveable { mutableStateOf(true) }
+    val filtering = !(showPhotos && showGifs && showVideos)
+
+    val allItems = snapshot?.items.orEmpty()
+    val items: List<MediaItem> = remember(allItems, showPhotos, showGifs, showVideos) {
+        if (!filtering) allItems else allItems.filter {
+            when (it.kind) {
+                MediaKind.Photo -> showPhotos
+                MediaKind.Gif -> showGifs
+                MediaKind.Video -> showVideos
+            }
+        }
+    }
     val albumItems: List<MediaItem> = remember(items, album) {
         album?.let { a -> items.filter { it.bucketId == a.id } } ?: emptyList()
     }
@@ -152,10 +176,16 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                 TopAppBar(
                     title = {
                         Column {
-                            Text(album?.name ?: if (tab == 0) "Photos" else "Albums", maxLines = 1)
+                            Text(
+                                album?.name ?: if (tab == 0) "Photos" else "Albums",
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                             val n = if (album != null) albumItems.size else items.size
                             if (snapshot?.complete == true && (tab == 0 || album != null)) {
-                                Text("%,d items".format(n), style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "%,d items".format(n) + if (filtering) " (filtered)" else "",
+                                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                                )
                             }
                         }
                     },
@@ -166,7 +196,13 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                     },
                     actions = {
                         if (tab == 0 || album != null) {
-                            TextButton(onClick = { columns = if (columns >= 6) 2 else columns + 1 }) {
+                            KindToggle(MediaKind.Photo.label, showPhotos) { showPhotos = !showPhotos }
+                            KindToggle(MediaKind.Gif.label, showGifs) { showGifs = !showGifs }
+                            KindToggle(MediaKind.Video.label, showVideos) { showVideos = !showVideos }
+                            TextButton(
+                                onClick = { columns = if (columns >= 6) 2 else columns + 1 },
+                                contentPadding = PaddingValues(horizontal = 8.dp),
+                            ) {
                                 Text("$columns cols")
                             }
                         }
@@ -199,6 +235,8 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                     snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
+                    album != null && albumItems.isEmpty() && snapshot?.complete == true ->
+                        EmptyMessage(if (filtering) "Nothing here matches IMG / GIF / VID" else "This folder is empty")
                     album != null -> {
                         val a = album!!
                         MediaGrid(
@@ -207,7 +245,7 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                         )
                     }
                     tab == 0 -> if (items.isEmpty() && snapshot?.complete == true) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No photos or videos found") }
+                        EmptyMessage(if (filtering) "Nothing matches IMG / GIF / VID" else "No photos or videos found")
                     } else {
                         MediaGrid(items, columns, allState, onOpen = { viewer = OpenViewer(null, it) }, contentPadding = bottom)
                     }
@@ -235,5 +273,31 @@ private fun GalleryApp(vm: GalleryViewModel = viewModel()) {
                 }
             }
         }
+    }
+}
+
+/** Small on/off pill for the top bar: filled when the type is shown, outlined when hidden. */
+@Composable
+private fun KindToggle(label: String, on: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        border = BorderStroke(1.dp, if (on) colors.primary else colors.outline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (on) colors.primary else Color.Transparent,
+            contentColor = if (on) colors.onPrimary else colors.onSurfaceVariant,
+        ),
+        modifier = Modifier.padding(horizontal = 2.dp).height(32.dp).widthIn(min = 40.dp),
+    ) {
+        Text(label, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun EmptyMessage(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, textAlign = TextAlign.Center)
     }
 }

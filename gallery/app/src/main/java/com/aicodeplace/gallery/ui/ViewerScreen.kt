@@ -4,6 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
+import android.widget.ImageView
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.viewinterop.AndroidView
+import com.aicodeplace.gallery.data.MediaKind
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -128,10 +134,28 @@ private fun ViewerPage(item: MediaItem, onTap: () -> Unit) {
     val maxPx = with(density) { (max(config.screenWidthDp, config.screenHeightDp).dp.toPx() * 1.5f).toInt() }
         .coerceAtMost(4096)
     var full by remember(item.id) { mutableStateOf<Bitmap?>(null) }
-    if (!item.isVideo) LaunchedEffect(item.id) { full = Thumbs.loadFull(context.contentResolver, item, maxPx) }
+    var animated by remember(item.id) { mutableStateOf<Drawable?>(null) }
+    if (!item.isVideo) LaunchedEffect(item.id) {
+        if (item.kind == MediaKind.Gif) animated = Thumbs.loadAnimated(context.contentResolver, item, maxPx)
+        if (animated == null) full = Thumbs.loadFull(context.contentResolver, item, maxPx)
+    }
 
     val shown = full
-    if (shown != null) {
+    val anim = animated
+    if (anim != null) {
+        // Plays only while this page exists; the pager keeps just the neighbours alive.
+        DisposableEffect(anim) {
+            (anim as? Animatable)?.start()
+            onDispose { (anim as? Animatable)?.stop() }
+        }
+        Zoomable(onTap) {
+            AndroidView(
+                factory = { ImageView(it).apply { scaleType = ImageView.ScaleType.FIT_CENTER } },
+                update = { it.setImageDrawable(anim) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    } else if (shown != null) {
         Zoomable(onTap) {
             val img = remember(shown) { shown.asImageBitmap() }
             Image(img, item.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)

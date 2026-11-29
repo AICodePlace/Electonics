@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aicodeplace.gallery.data.MediaItem
+import com.aicodeplace.gallery.data.MediaKind
 import com.aicodeplace.gallery.thumbs.Thumbs
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -102,6 +103,14 @@ fun Thumbnail(item: MediaItem, px: Int, modifier: Modifier = Modifier, crop: Boo
         bmp?.let { b ->
             val img = remember(b) { b.asImageBitmap() }
             Image(img, null, Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit)
+        }
+        if (item.kind == MediaKind.Gif) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                    .background(Color(0x99000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+            ) {
+                Text("GIF", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
         }
         if (item.isVideo) {
             Box(
