@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Lets other apps open / receive files the user picks (phone storage, SD cards, downloaded network files). -->
+    <root-path name="root" path="." />
+    <cache-path name="cache" path="." />
+</paths>

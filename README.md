@@ -15,3 +15,8 @@ An Android-installable web app (PWA) for electronic boards: photo, description, 
 A fast native gallery for phones with large photo folders. Download
 [Gallery.apk](https://github.com/AICodePlace/electonics/releases/download/gallery-latest/Gallery.apk).
 GitHub Actions builds it on every push. See [`gallery/README.md`](gallery/README.md).
+
+# Files: file manager for Android (`filemanager/`)
+Phone storage plus SMB and NFS network shares, with a network scanner and a built-in photo and video viewer.
+Download [Files.apk](https://github.com/AICodePlace/electonics/releases/download/filemanager-latest/Files.apk).
+See [`filemanager/README.md`](filemanager/README.md).
