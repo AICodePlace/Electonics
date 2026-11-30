@@ -58,7 +58,9 @@ import com.aicodeplace.files.data.Storage
 import com.aicodeplace.files.ui.BrowserScreen
 import com.aicodeplace.files.ui.FilesTheme
 import com.aicodeplace.files.ui.HomeScreen
-import com.aicodeplace.files.ui.OperationCard
+import com.aicodeplace.files.ui.OperationsCard
+import com.aicodeplace.files.ops.Operations
+import androidx.compose.runtime.LaunchedEffect
 import com.aicodeplace.files.ui.ScanScreen
 import com.aicodeplace.files.ui.ServerDialog
 import com.aicodeplace.files.ui.ViewerScreen
@@ -115,7 +117,16 @@ private fun FilesApp(vm: FilesViewModel = viewModel()) {
     }
 
     val servers by vm.servers.collectAsStateWithLifecycle()
-    val op by vm.op.collectAsStateWithLifecycle()
+    val ops by Operations.ops.collectAsStateWithLifecycle()
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+
+    // Android 13+: ask once for notifications, so background progress can be shown.
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val scan by vm.scan.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ServerConfig?>(null) }
 
@@ -144,6 +155,11 @@ private fun FilesApp(vm: FilesViewModel = viewModel()) {
                         onEditServer = { editing = it },
                         onDeleteServer = { vm.deleteServer(it); message("Removed ${it.title}") },
                         onScan = { push(Screen.Scan); if (vm.scan.value == null) vm.startScan() },
+                        bookmarks = bookmarks,
+                        onOpenBookmark = { b ->
+                            if (vm.place(b.placeId) != null) push(Screen.Browse(b.placeId, b.path)) else message("That location is not available")
+                        },
+                        onRemoveBookmark = vm::removeBookmark,
                     )
                 } else {
                     ScanScreen(scan, pad, onRescan = vm::startScan, onStop = vm::stopScan) { host, proto ->
@@ -176,9 +192,9 @@ private fun FilesApp(vm: FilesViewModel = viewModel()) {
             }
         }
 
-        op?.let { o ->
+        if (ops.isNotEmpty() && stack.last() !is Screen.View) {
             Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 84.dp)) {
-                OperationCard(o, onCancel = vm::cancelOp, onDismiss = vm::dismissOp)
+                OperationsCard(ops, onCancel = { Operations.cancel(it.id) }, onDismiss = Operations::clearFinished)
             }
         }
     }

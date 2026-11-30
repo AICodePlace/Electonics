@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -47,9 +48,12 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import com.aicodeplace.files.OpState
+import com.aicodeplace.files.core.SizeInfo
+import com.aicodeplace.files.core.TransferProgress
 import com.aicodeplace.files.core.VfsEntry
 import com.aicodeplace.files.data.FileTypes
+import com.aicodeplace.files.ops.Op
+import com.aicodeplace.files.ops.OpStatus
 import kotlinx.coroutines.delay
 import java.io.File
 import java.text.DateFormat
@@ -59,9 +63,14 @@ fun size(context: Context, bytes: Long): String = Formatter.formatShortFileSize(
 
 fun date(ms: Long): String = if (ms <= 0) "" else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
 
-/** Text field dialog for "New folder" and "Rename"; the base name (without extension) is pre-selected. */
+fun formatDuration(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Text field dialog for "New folder", "Rename" and "Compress"; the base name (without extension) is pre-selected. */
 @Composable
-fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () -> Unit, allowSame: Boolean = false, onConfirm: (String) -> Unit) {
     val dot = initial.lastIndexOf('.').let { if (it <= 0) initial.length else it }
     var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, dot))) }
     val focus = remember { FocusRequester() }
@@ -79,7 +88,7 @@ fun NameDialog(title: String, initial: String, confirm: String, onDismiss: () ->
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         },
-        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = valid && name != initial) { Text(confirm) } },
+        confirmButton = { TextButton(onClick = { onConfirm(name) }, enabled = valid && (allowSame || name != initial)) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -101,21 +110,43 @@ fun ConfirmDeleteDialog(entries: List<VfsEntry>, onDismiss: () -> Unit, onConfir
     )
 }
 
+/** Details for one item; for folders (or several items) it counts files and adds up sizes live. */
 @Composable
-fun InfoDialog(e: VfsEntry, where: String, onDismiss: () -> Unit) {
+fun InfoDialog(entries: List<VfsEntry>, where: String, onDismiss: () -> Unit, measure: (suspend ((SizeInfo) -> Unit) -> SizeInfo?)? = null) {
     val context = LocalContext.current
+    val e = entries.singleOrNull()
+    var sizeInfo by remember { mutableStateOf<SizeInfo?>(null) }
+    var measuring by remember { mutableStateOf(false) }
+    val needsMeasure = measure != null && (e == null || e.isDir)
+    if (needsMeasure) LaunchedEffect(Unit) {
+        measuring = true
+        sizeInfo = measure!!.invoke { sizeInfo = it } ?: sizeInfo
+        measuring = false
+    }
     val rows = buildList {
-        add("Name" to e.name)
-        add("Type" to if (e.isDir) "Folder" else FileTypes.mime(e.name))
-        if (!e.isDir) add("Size" to Formatter.formatFileSize(context, e.size) + " (%,d bytes)".format(e.size))
-        if (e.modified > 0) add("Modified" to date(e.modified))
+        if (e != null) {
+            add("Name" to e.name)
+            add("Type" to if (e.isDir) "Folder" else FileTypes.mime(e.name))
+            if (!e.isDir) add("Size" to Formatter.formatFileSize(context, e.size) + " (%,d bytes)".format(e.size))
+            if (e.modified > 0) add("Modified" to date(e.modified))
+        } else {
+            add("Selected" to "${entries.size} items")
+        }
+        if (needsMeasure) {
+            val s = sizeInfo
+            add(
+                "Contains" to (if (s == null) "Counting…" else
+                    "%,d files, %,d folders · %s".format(s.files, (s.folders - entries.count { it.isDir }).coerceAtLeast(0), Formatter.formatFileSize(context, s.bytes)) +
+                        if (measuring) " …" else ""),
+            )
+        }
         add("Location" to where)
-        add("Path" to e.path)
+        if (e != null) add("Path" to e.path)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-        title = { Text("Details") },
+        title = { Row(verticalAlignment = Alignment.CenterVertically) { Text("Details"); if (measuring) { Spacer(Modifier.width(10.dp)); CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp) } } },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { (k, v) ->
@@ -129,19 +160,27 @@ fun InfoDialog(e: VfsEntry, where: String, onDismiss: () -> Unit) {
     )
 }
 
-/** Floating card for the running copy / move / delete / download, with Cancel, then a result. */
+/**
+ * Floating card for the operation queue: the running one with progress and Cancel, how many are
+ * waiting, then a short result. The same progress is in the notification while the app is closed.
+ */
 @Composable
-fun OperationCard(op: OpState, onCancel: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun OperationsCard(ops: List<Op>, onCancel: (Op) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    if (op.finished) LaunchedEffect(op) { delay(if (op.error == null) 4000 else 10000); onDismiss() }
-    val p = op.progress
+    val running = ops.firstOrNull { it.status == OpStatus.Running } ?: ops.firstOrNull { it.active }
+    val waiting = ops.count { it.status == OpStatus.Waiting } - if (running?.status == OpStatus.Waiting) 1 else 0
+    val finished = ops.filter { !it.active }
+    if (running == null && finished.isEmpty()) return
+    if (running == null) LaunchedEffect(finished) { delay(if (finished.any { it.status == OpStatus.Failed }) 10000 else 4000); onDismiss() }
+    val failed = finished.lastOrNull { it.status == OpStatus.Failed }
+    val p = running?.progress
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (op.finished) {
+                if (running == null) {
                     Icon(
-                        if (op.error == null) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
-                        tint = if (op.error == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                        if (failed == null) Icons.Filled.CheckCircle else Icons.Filled.Warning, null,
+                        tint = if (failed == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(Modifier.width(10.dp))
@@ -149,28 +188,31 @@ fun OperationCard(op: OpState, onCancel: () -> Unit, onDismiss: () -> Unit, modi
                 Column(Modifier.weight(1f)) {
                     Text(
                         when {
-                            !op.finished -> op.title + "…"
-                            op.error == null -> op.title + " finished"
-                            else -> op.title + ": " + op.error
+                            running != null -> running.title + "…"
+                            failed != null -> "${failed.title} failed: ${failed.error}"
+                            finished.all { it.status == OpStatus.Cancelled } -> "Cancelled"
+                            finished.size == 1 -> finished[0].title + " — done"
+                            else -> "${finished.size} operations done"
                         },
                         style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    if (p != null && p.totalFiles > 0) {
-                        val bytes = if (p.totalBytes > 0) " · ${size(context, p.doneBytes)} of ${size(context, p.totalBytes)}" else ""
+                    if (p != null && (p.totalFiles > 0 || p.totalBytes > 0)) {
+                        val bytes = if (p.totalBytes > 0) "${size(context, p.doneBytes)} of ${size(context, p.totalBytes)}" else ""
+                        val files = if (p.totalFiles > 0) "%,d of %,d files".format(p.doneFiles, p.totalFiles) else ""
                         val pct = progressFraction(p)?.let { " (${(it * 100).toInt()}%)" } ?: ""
-                        Text(
-                            "%,d of %,d files".format(p.doneFiles, p.totalFiles) + bytes + pct,
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (!op.finished && p.currentName.isNotEmpty()) {
-                            Text(p.currentName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                        Text(listOf(files, bytes).filter { it.isNotEmpty() }.joinToString(" · ") + pct,
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (p != null && p.currentName.isNotEmpty()) {
+                        Text(p.currentName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (waiting > 0) Text("$waiting more waiting", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
-                TextButton(onClick = if (op.finished) onDismiss else onCancel) { Text(if (op.finished) "OK" else "Cancel") }
+                if (running != null) TextButton(onClick = { onCancel(running) }) { Text("Cancel") }
+                else TextButton(onClick = onDismiss) { Text("OK") }
             }
-            if (!op.finished) {
+            if (running != null) {
                 val f = p?.let(::progressFraction)
                 val mod = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp, end = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
                 if (f == null) LinearProgressIndicator(mod) else LinearProgressIndicator(progress = { f }, modifier = mod)
@@ -179,25 +221,27 @@ fun OperationCard(op: OpState, onCancel: () -> Unit, onDismiss: () -> Unit, modi
     }
 }
 
-private fun progressFraction(p: com.aicodeplace.files.core.TransferProgress): Float? = when {
+private fun progressFraction(p: TransferProgress): Float? = when {
     p.totalBytes > 0 -> (p.doneBytes.toFloat() / p.totalBytes).coerceIn(0f, 1f)
     p.totalFiles > 0 -> (p.doneFiles.toFloat() / p.totalFiles).coerceIn(0f, 1f)
     else -> null
 }
 
+private fun uriFor(context: Context, file: File) = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+
 /** Hands a local file to another app (PDFs, documents, APKs, …). */
 fun openWithOtherApp(context: Context, file: File) {
-    val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
-    val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, FileTypes.mime(file.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    try { context.startActivity(Intent.createChooser(i, "Open with")) } catch (_: ActivityNotFoundException) {}
+    val i = Intent(Intent.ACTION_VIEW).setDataAndType(uriFor(context, file), FileTypes.mime(file.name)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    try { context.startActivity(Intent.createChooser(i, "Open with").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) {}
 }
 
 fun shareFiles(context: Context, files: List<File>) {
-    val uris = ArrayList(files.map { FileProvider.getUriForFile(context, context.packageName + ".files", it) })
+    if (files.isEmpty()) return
+    val uris = ArrayList(files.map { uriFor(context, it) })
     val i = if (uris.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris[0]).setType(FileTypes.mime(files[0].name))
     else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris).setType("*/*")
     i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(i, null))
+    context.startActivity(Intent.createChooser(i, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }
 
 @Composable
@@ -208,10 +252,4 @@ fun CenterMessage(text: String, modifier: Modifier = Modifier, action: @Composab
             action?.let { Spacer(Modifier.height(14.dp)); it() }
         }
     }
-}
-
-
-fun formatDuration(ms: Long): String {
-    val s = ms / 1000
-    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

@@ -114,7 +114,7 @@ fun ViewerScreen(vfs: Vfs, items: List<VfsEntry>, startIndex: Int, where: String
             }
         }
     }
-    info?.let { InfoDialog(it, where) { info = null } }
+    info?.let { InfoDialog(listOf(it), where, onDismiss = { info = null }) }
 }
 
 @OptIn(UnstableApi::class)

@@ -15,7 +15,17 @@ On first start, tap **Allow** and turn on **All files access** for Files. A file
   - **Copy** or **Move**, then open any folder (on the phone or on any server) and tap **Paste here**. Copying between the phone, SMB and NFS works in every direction.
   - **Delete** (with confirmation, including whole folders), **Rename**, **Details**, and **Share** (phone files).
 - **New folder:** the **+ Folder** button.
-- **Progress:** copy, move, delete and downloads run in the background, with a card showing files and bytes done and the %, plus a **Cancel** button. A cancelled copy never leaves a half-written file behind. If a name already exists, the copy is named `name (1).ext`; nothing is overwritten.
+- **Background operations:** copy, move, delete, ZIP and downloads run in a **foreground service**, so they keep going when you leave the app or turn the screen off.
+  - A notification shows the current operation, files and bytes done, the %, how many are waiting, and a **Cancel** button. When everything finishes, a "finished" notification appears, including any errors.
+  - The phone and Wi-Fi are kept awake during transfers, so network copies don't slow down or drop.
+  - Several operations **queue up** and run one after another. A card in the app shows the same progress.
+  - A cancelled copy never leaves a half-written file behind. If a name already exists, the copy is named `name (1).ext`; nothing is overwritten.
+- **Search** (🔍): finds files and folders by name in the current folder and every folder inside it, on the phone or on a server. Results appear as they are found, and each one shows which sub-folder it's in.
+- **ZIP:** select items → ⋮ → **Compress to ZIP**. Tap a `.zip` → **Extract here**, which extracts into a new folder named after the ZIP. This works on network shares too. Unsafe ZIPs that try to write outside the target folder ("zip slip") are refused.
+- **Bookmarks:** ⋮ → **Add to Home** pins any folder, on the phone or a server, to the Home screen.
+- **Details:** for folders or several selected items, it counts files and folders and adds up the total size live.
+- **Share** works for network files too; they are downloaded first, with progress.
+- **List/grid, sort order and hidden files** are remembered.
 - **Viewer:** tap a photo, GIF or video to open it full screen and swipe through the folder. Pinch or double-tap to zoom. Videos play inside the app, streamed straight from SMB / NFS with seeking. Tap to show the controls; double-tap the left or right side to skip 10 s.
 - **Other files** (PDF, documents, …) open in another app. Network files are downloaded first, with progress.
 
@@ -35,6 +45,8 @@ On first start, tap **Allow** and turn on **All files access** for Files. A file
 | SMB through [jcifs-ng](https://github.com/AgNO3/jcifs-ng) | `core/…/SmbVfs.kt` |
 | NFS v3: a small client written directly on ONC-RPC (portmapper, MOUNT v3, NFS v3), with no native code or root needed | `core/…/Xdr.kt`, `core/…/NfsVfs.kt` |
 | Copy / move engine with progress, cancel and conflict naming | `core/…/Transfer.kt` |
+| Search, folder size, ZIP compress / extract | `core/…/Tools.kt` |
+| Operation queue and the foreground service (notification, wake and Wi-Fi locks) | `app/…/ops/` |
 | Network scanner | `core/…/NetworkScanner.kt` |
 | Android UI (Jetpack Compose), thumbnails, the viewer and the video player (Media3 ExoPlayer, streaming via `VfsDataSource`) | `app/` |
 
@@ -43,6 +55,6 @@ On first start, tap **Allow** and turn on **All files access** for Files. A file
 cd filemanager
 TEST_SMB_HOST=… TEST_SMB_USER=… TEST_SMB_PASS=… TEST_SMB_SHARE=… TEST_NFS_HOST=… ./gradlew :core:test
 ```
-The tests cover listing shares and exports, guest access, writes and reads (including reading from an offset), overwrite, rename, folder copy with name conflicts, move, recursive delete, cross-system copy and move (phone ↔ SMB), cancel cleanup, and the scanner. Without those variables (as on CI), only the local tests run.
+The tests cover listing shares and exports, guest access, writes and reads (including reading from an offset), overwrite, rename, folder copy with name conflicts, move, recursive delete, cross-system copy and move (phone ↔ SMB), cancel cleanup, the scanner, search, folder size, ZIP round trips (phone → SMB), and zip-slip protection. Without those variables (as on CI), only the local tests run.
 
 **Signing:** `app/sideload.keystore` is committed on purpose so CI builds update the installed app. It is for personal sideloading only.

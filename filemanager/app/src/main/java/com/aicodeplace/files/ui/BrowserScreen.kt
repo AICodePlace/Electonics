@@ -57,6 +57,20 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.aicodeplace.files.core.Zip
+import com.aicodeplace.files.core.search
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,8 +111,10 @@ private enum class SortBy { Name, Date, Size }
 private sealed interface Dialog {
     data object NewFolder : Dialog
     data class Rename(val e: VfsEntry) : Dialog
-    data class Info(val e: VfsEntry) : Dialog
+    data class Info(val entries: List<VfsEntry>) : Dialog
     data class Delete(val entries: List<VfsEntry>) : Dialog
+    data class Compress(val entries: List<VfsEntry>) : Dialog
+    data class ZipChoice(val e: VfsEntry) : Dialog
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,10 +135,39 @@ fun BrowserScreen(
     val clip by vm.clip.collectAsStateWithLifecycle()
     val vfs = remember(place.id) { vm.vfs(place) }
 
-    var sortBy by rememberSaveable { mutableStateOf(SortBy.Name) }
-    var descending by rememberSaveable { mutableStateOf(false) }
-    var grid by rememberSaveable { mutableStateOf(false) }
-    var showHidden by rememberSaveable { mutableStateOf(false) }
+    // View settings are remembered across folders and app restarts.
+    var sortBy by remember { mutableStateOf(runCatching { SortBy.valueOf(vm.prefs.sortBy) }.getOrDefault(SortBy.Name)) }
+    var descending by remember { mutableStateOf(vm.prefs.descending) }
+    var grid by remember { mutableStateOf(vm.prefs.grid) }
+    var showHidden by remember { mutableStateOf(vm.prefs.showHidden) }
+    LaunchedEffect(sortBy, descending, grid, showHidden) {
+        vm.prefs.sortBy = sortBy.name; vm.prefs.descending = descending; vm.prefs.grid = grid; vm.prefs.showHidden = showHidden
+    }
+    val bookmarks by vm.bookmarks.collectAsStateWithLifecycle()
+    val bookmarked = bookmarks.any { it.placeId == place.id && it.path == path }
+
+    // Search (this folder and everything below it)
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val results = remember { mutableStateListOf<VfsEntry>() }
+    var searchRunning by remember { mutableStateOf(false) }
+    var searchFolder by remember { mutableStateOf("") }
+    LaunchedEffect(searching, query, showHidden) {
+        results.clear()
+        if (!searching || query.trim().length < 2) { searchRunning = false; return@LaunchedEffect }
+        delay(350) // wait until typing pauses
+        searchRunning = true
+        val found = java.util.Collections.synchronizedList(ArrayList<VfsEntry>())
+        val job = launch(Dispatchers.IO) {
+            val ctx = coroutineContext
+            search(vfs, path, query, showHidden, onMatch = { found += it }, onFolder = { searchFolder = it }, isCancelled = { !ctx.isActive })
+        }
+        fun flush() { synchronized(found) { if (found.size > results.size) results.addAll(found.subList(results.size, found.size)) } }
+        while (job.isActive) { delay(250); flush() }
+        flush()
+        searchRunning = false
+    }
+    BackHandler(enabled = searching) { searching = false; query = "" }
     var selected by remember(path) { mutableStateOf(setOf<String>()) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
     var menu by remember { mutableStateOf(false) }
@@ -141,7 +186,7 @@ fun BrowserScreen(
         }
         list.sortedWith(compareBy<VfsEntry> { !it.isDir }.then(if (descending) cmp.reversed() else cmp))
     }
-    val selection = entries.filter { it.path in selected }
+    val selection = (if (searching) results.toList() else entries).filter { it.path in selected }
     val selecting = selected.isNotEmpty()
 
     BackHandler(enabled = selecting) { selected = emptySet() }
@@ -154,8 +199,9 @@ fun BrowserScreen(
                 val media = entries.filter { FileTypes.isMedia(FileTypes.kind(it.name, it.isDir)) }
                 onOpenMedia(media, media.indexOf(e))
             }
+            Zip.isZip(e.name) -> dialog = Dialog.ZipChoice(e)
             vfs is LocalVfs -> openWithOtherApp(context, File(e.path))
-            else -> vm.download(place, e) { openWithOtherApp(context, it) }
+            else -> vm.download(place, listOf(e)) { openWithOtherApp(context, it[0]) }
         }
     }
 
@@ -163,7 +209,24 @@ fun BrowserScreen(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column {
-                if (!selecting) TopAppBar(
+                if (searching && !selecting) TopAppBar(
+                    title = {
+                        val focus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) { focus.requestFocus() }
+                        TextField(
+                            value = query, onValueChange = { query = it }, singleLine = true,
+                            placeholder = { Text("Search in ${folderTitle(place, path)}") },
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                            ),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                        )
+                    },
+                    navigationIcon = { IconButton(onClick = { searching = false; query = "" }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Close search") } },
+                    actions = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                ) else if (!selecting) TopAppBar(
                     title = {
                         Column {
                             Text(folderTitle(place, path), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
@@ -175,6 +238,7 @@ fun BrowserScreen(
                     },
                     navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                     actions = {
+                        if (!readOnly) IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
                         TextButton(onClick = { grid = !grid }) { Text(if (grid) "List" else "Grid") }
                         Box {
                             IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
@@ -187,6 +251,13 @@ fun BrowserScreen(
                                     )
                                 }
                                 DropdownMenuItem(text = { Text(if (showHidden) "Hide hidden files" else "Show hidden files") }, onClick = { showHidden = !showHidden; menu = false })
+                                DropdownMenuItem(
+                                    text = { Text(if (bookmarked) "Remove from Home" else "Add to Home (bookmark)") },
+                                    onClick = { menu = false; vm.toggleBookmark(place, path, folderTitle(place, path)); onMessage(if (bookmarked) "Bookmark removed" else "Added to Home") },
+                                )
+                                if (!readOnly && entries.isNotEmpty()) DropdownMenuItem(text = { Text("Folder details") }, onClick = {
+                                    menu = false; dialog = Dialog.Info(entries)
+                                })
                                 if (entries.isNotEmpty()) DropdownMenuItem(text = { Text("Select all") }, onClick = { selected = entries.map { it.path }.toSet(); menu = false })
                                 DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; scope.launch { result = vm.list(place, path) } })
                             }
@@ -204,11 +275,19 @@ fun BrowserScreen(
                             IconButton(onClick = { selMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                             DropdownMenu(expanded = selMenu, onDismissRequest = { selMenu = false }) {
                                 if (selection.size == 1 && !readOnly) DropdownMenuItem(text = { Text("Rename") }, onClick = { selMenu = false; dialog = Dialog.Rename(selection[0]) })
-                                if (selection.size == 1) DropdownMenuItem(text = { Text("Details") }, onClick = { selMenu = false; dialog = Dialog.Info(selection[0]) })
-                                if (vfs is LocalVfs && selection.none { it.isDir }) DropdownMenuItem(
+                                DropdownMenuItem(text = { Text("Details") }, onClick = { selMenu = false; dialog = Dialog.Info(selection) })
+                                if (selection.none { it.isDir }) DropdownMenuItem(
                                     text = { Text("Share") }, leadingIcon = { Icon(Icons.Filled.Share, null) },
-                                    onClick = { selMenu = false; shareFiles(context, selection.map { File(it.path) }) },
+                                    onClick = {
+                                        selMenu = false; val chosen = selection; selected = emptySet()
+                                        if (vfs is LocalVfs) shareFiles(context, chosen.map { File(it.path) })
+                                        else vm.download(place, chosen) { shareFiles(context.applicationContext, it) }
+                                    },
                                 )
+                                if (!readOnly) DropdownMenuItem(text = { Text("Compress to ZIP") }, onClick = { selMenu = false; dialog = Dialog.Compress(selection) })
+                                if (!readOnly && selection.size == 1 && Zip.isZip(selection[0].name)) DropdownMenuItem(text = { Text("Extract here") }, onClick = {
+                                    selMenu = false; val z = selection[0]; selected = emptySet(); vm.extract(place, z, path)
+                                })
                                 DropdownMenuItem(text = { Text("Select all") }, onClick = { selMenu = false; selected = entries.map { it.path }.toSet() })
                             }
                         }
@@ -244,6 +323,17 @@ fun BrowserScreen(
     ) { pad ->
         val r = result
         Box(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
+            if (searching) {
+                SearchResults(vfs, place, path, query, results, searchRunning, searchFolder, selected,
+                    onClick = { e -> if (selecting) selected = selected.toggle(e.path) else if (e.isDir) onNavigate(e.path) else {
+                        val kind = FileTypes.kind(e.name, false)
+                        if (FileTypes.isMedia(kind)) { val media = results.filter { FileTypes.isMedia(FileTypes.kind(it.name, it.isDir)) }; onOpenMedia(media, media.indexOf(e)) }
+                        else open(e)
+                    } },
+                    onLongClick = { e -> selected = selected.toggle(e.path) },
+                    bottom = pad.calculateBottomPadding())
+                return@Box
+            }
             when {
                 r == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 r.isFailure -> CenterMessage("Couldn't open this folder:\n" + (r.exceptionOrNull()?.message ?: "unknown error")) {
@@ -287,7 +377,26 @@ fun BrowserScreen(
             dialog = null; selected = emptySet()
             scope.launch { vm.rename(place, d.e, name)?.let { onMessage(it) } }
         }
-        is Dialog.Info -> InfoDialog(d.e, place.title) { dialog = null }
+        is Dialog.Info -> InfoDialog(d.entries, place.title, onDismiss = { dialog = null }, measure = { cb -> vm.size(place, d.entries, cb) })
+        is Dialog.Compress -> NameDialog(
+            "Compress to ZIP", (if (d.entries.size == 1) d.entries[0].name.substringBeforeLast('.', d.entries[0].name) else folderTitle(place, path)) + ".zip",
+            "Compress", onDismiss = { dialog = null }, allowSame = true,
+        ) { name ->
+            dialog = null; selected = emptySet()
+            vm.compress(place, d.entries, path, if (name.endsWith(".zip", true)) name else "$name.zip")
+        }
+        is Dialog.ZipChoice -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(d.e.name) },
+            text = { Text("ZIP archive · ${size(context, d.e.size)}") },
+            confirmButton = { TextButton(onClick = { dialog = null; vm.extract(place, d.e, path) }) { Text("Extract here") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    dialog = null
+                    if (vfs is LocalVfs) openWithOtherApp(context, File(d.e.path)) else vm.download(place, listOf(d.e)) { openWithOtherApp(context, it[0]) }
+                }) { Text("Open with…") }
+            },
+        )
         is Dialog.Delete -> ConfirmDeleteDialog(d.entries, onDismiss = { dialog = null }) {
             dialog = null; selected = emptySet()
             vm.delete(place, d.entries)
@@ -338,7 +447,7 @@ private fun Breadcrumbs(place: Place, path: String, onNavigate: (String) -> Unit
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Row_(vfs: Vfs, e: VfsEntry, shareLevel: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun Row_(vfs: Vfs, e: VfsEntry, shareLevel: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, subtitleOverride: String? = null) {
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val kind = FileTypes.kind(e.name, e.isDir)
@@ -359,6 +468,7 @@ private fun Row_(vfs: Vfs, e: VfsEntry, shareLevel: Boolean, selected: Boolean, 
         Column(Modifier.padding(start = 14.dp).weight(1f)) {
             Text(if (shareLevel) URLDecoder.decode(e.name, "UTF-8") else e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             val sub = when {
+                subtitleOverride != null -> subtitleOverride
                 shareLevel -> "Share"
                 e.isDir -> date(e.modified)
                 else -> size(context, e.size) + (date(e.modified).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
@@ -416,3 +526,33 @@ fun MediaThumb(vfs: Vfs, e: VfsEntry, kind: FileKind, modifier: Modifier) {
     }
 }
 
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchResults(
+    vfs: Vfs, place: Place, base: String, query: String, results: List<VfsEntry>, running: Boolean, current: String,
+    selected: Set<String>, onClick: (VfsEntry) -> Unit, onLongClick: (VfsEntry) -> Unit, bottom: Dp,
+) {
+    Column(Modifier.fillMaxSize()) {
+        if (query.trim().length >= 2) {
+            Text(
+                (if (running) "Searching… " else "") + "%,d found".format(results.size) +
+                    if (running && current.isNotEmpty()) " · " + folderTitle(place, current) else "",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            if (running) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp))
+        } else {
+            CenterMessage("Type at least 2 letters to search this folder and all folders inside it")
+            return
+        }
+        if (!running && results.isEmpty()) { CenterMessage("Nothing found for “$query”"); return }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottom + 88.dp)) {
+            items(results, key = { it.path }) { e ->
+                val rel = Paths.parent(e.path).removePrefix(base.trimEnd('/')).trim('/')
+                Row_(vfs, e, false, e.path in selected, onClick = { onClick(e) }, onLongClick = { onLongClick(e) },
+                    subtitleOverride = if (rel.isEmpty()) "in this folder" else "in $rel")
+            }
+        }
+    }
+}

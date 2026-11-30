@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.files.core.Paths
+import com.aicodeplace.files.data.Bookmark
 import com.aicodeplace.files.data.Place
 import com.aicodeplace.files.data.Protocol
 import com.aicodeplace.files.data.ServerConfig
@@ -81,6 +82,9 @@ fun HomeScreen(
     onEditServer: (ServerConfig) -> Unit,
     onDeleteServer: (ServerConfig) -> Unit,
     onScan: () -> Unit,
+    bookmarks: List<Bookmark> = emptyList(),
+    onOpenBookmark: (Bookmark) -> Unit = {},
+    onRemoveBookmark: (Bookmark) -> Unit = {},
 ) {
     val context = LocalContext.current
     LazyColumn(
@@ -136,6 +140,32 @@ fun HomeScreen(
                                 FolderGlyph(MaterialTheme.colorScheme.primary, Modifier.size(22.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(label, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (bookmarks.isNotEmpty()) {
+            item { SectionTitle("Bookmarks", Modifier.padding(top = 10.dp)) }
+            items(bookmarks, key = { "bm:" + it.placeId + it.path }) { b ->
+                var menu by remember { mutableStateOf(false) }
+                Card(
+                    Modifier.fillMaxWidth().clickable { onOpenBookmark(b) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FolderGlyph(Color(0xFFFBBF24), Modifier.size(30.dp))
+                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                            Text(b.label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val where = storages.firstOrNull { it.id == b.placeId }?.title ?: servers.firstOrNull { "srv:" + it.id == b.placeId }?.title ?: ""
+                            Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Remove bookmark") }, onClick = { menu = false; onRemoveBookmark(b) })
                             }
                         }
                     }
