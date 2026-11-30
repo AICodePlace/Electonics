@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a chip with pins -->
+    <path android:fillColor="#86EFAC" android:pathData="M40,40h28v28h-28z" />
+    <path android:fillColor="#14532D" android:pathData="M45,45h18v18h-18z" />
+    <path android:fillColor="#BBF7D0" android:pathData="M44,32h4v8h-4z M52,32h4v8h-4z M60,32h4v8h-4z M44,68h4v8h-4z M52,68h4v8h-4z M60,68h4v8h-4z M32,44h8v4h-8z M32,52h8v4h-8z M32,60h8v4h-8z M68,44h8v4h-8z M68,52h8v4h-8z M68,60h8v4h-8z" />
+</vector>

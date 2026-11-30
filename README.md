@@ -20,3 +20,13 @@ GitHub Actions builds it on every push. See [`gallery/README.md`](gallery/README
 Phone storage plus SMB and NFS network shares, with a network scanner and a built-in photo and video viewer.
 Download [Files.apk](https://github.com/AICodePlace/electonics/releases/download/filemanager-latest/Files.apk).
 See [`filemanager/README.md`](filemanager/README.md).
+
+# Boards: board database app (`boards/`)
+The Android app for the board database. AI (Claude or Gemini) identifies a board from a photo and fills in the description, usage, pinout and specs.
+Download [Boards.apk](https://github.com/AICodePlace/electonics/releases/download/boards-latest/Boards.apk).
+See [`boards/README.md`](boards/README.md).
+
+# Net Tools: network toolkit (`nettools/`)
+A device scanner, ping, traceroute, port scan, DNS, Wake-on-LAN, speed test, and Wi-Fi info with a channel chart.
+Download [NetTools.apk](https://github.com/AICodePlace/electonics/releases/download/nettools-latest/NetTools.apk).
+See [`nettools/README.md`](nettools/README.md).
