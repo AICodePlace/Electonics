@@ -35,3 +35,8 @@ See [`nettools/README.md`](nettools/README.md).
 Translates every piece of text in a photo (with speech) or explains whatever is in it, with follow-up questions. Works with Claude or Gemini.
 Download [PhotoWise.apk](https://github.com/AICodePlace/electonics/releases/download/photowise-latest/PhotoWise.apk).
 See [`photowise/README.md`](photowise/README.md).
+
+# Pantry Chef: pantry list and AI recipes (`pantry/`)
+Keeps your herbs and food with expiry dates (add them by photo), suggests recipes from what you have (use-soon items first), and builds a shopping list.
+Download [PantryChef.apk](https://github.com/AICodePlace/electonics/releases/download/pantry-latest/PantryChef.apk).
+See [`pantry/README.md`](pantry/README.md).
