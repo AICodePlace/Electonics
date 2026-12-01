@@ -690,6 +690,79 @@ fun ShoppingTab(vm: PantryViewModel, pad: PaddingValues, snackbar: SnackbarHostS
     }
 }
 
+// ---------------------------------------------------------------- backup & transfer
+
+/** Export the whole database to a file, or import one (replace or merge) — e.g. to move to a new phone. */
+@Composable
+private fun BackupPanel(vm: PantryViewModel) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<com.aicodeplace.pantry.core.Backup?>(null) }
+    val fileName = "aichef-backup-${LocalDate.now()}.json"
+
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            status = withContext(Dispatchers.IO) {
+                runCatching { ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(vm.exportBackup().toByteArray()) }; "Saved $fileName" }
+                    .getOrElse { "Couldn't save: ${it.message}" }
+            }
+        }
+    }
+    val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { vm.readBackup(ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }) } }
+            r.fold({ pending = it }, { status = it.message ?: "Couldn't read that file" })
+        }
+    }
+
+    Panel("Backup & transfer") {
+        Text("Move everything to another phone, or keep a copy: your items, shopping list, favourite recipes and preferences, in one file. API keys are not included.",
+            style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { saver.launch(fileName) }) { Text("Save to file") }
+            FilledTonalButton(onClick = {
+                scope.launch {
+                    val f = withContext(Dispatchers.IO) { File(ctx.cacheDir, fileName).apply { writeText(vm.exportBackup()) } }
+                    val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Send backup"))
+                }
+            }) { Text("Share…") }
+        }
+        OutlinedButton(onClick = { opener.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Import from file…") }
+        status?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+    }
+
+    pending?.let { b ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            title = { Text("Import backup?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("From ${b.exportedAt.replace('T', ' ').ifBlank { "an AIChef backup" }}:")
+                    Text("• ${b.items.size} items at home\n• ${b.shopping.length()} on the shopping list\n• ${b.favourites.length()} favourite recipes")
+                    Text("Replace: this phone becomes exactly like the backup (for a new phone).\nMerge: adds what's missing, no duplicates.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { val r = vm.importBackup(b, replace = true); pending = null; status = "Replaced: ${r.items} items, ${r.shopping} to buy, ${r.favourites} favourites" }) {
+                    Text("Replace everything", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { pending = null }) { Text("Cancel") }
+                    TextButton(onClick = { val r = vm.importBackup(b, replace = false); pending = null; status = "Merged: ${r.items} items added or updated, ${r.shopping} shopping, ${r.favourites} favourites" }) { Text("Merge") }
+                }
+            },
+        )
+    }
+}
+
 // ---------------------------------------------------------------- settings
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -720,6 +793,7 @@ fun SettingsScreen(vm: PantryViewModel, onBack: () -> Unit) {
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            BackupPanel(vm)
             Panel("Cooking") {
                 OutlinedTextField(diet, { diet = it }, Modifier.fillMaxWidth(), label = { Text("Diet & allergies, e.g. vegetarian, no nuts") })
                 Row(verticalAlignment = Alignment.CenterVertically) {

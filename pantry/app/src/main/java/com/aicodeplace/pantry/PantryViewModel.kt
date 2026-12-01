@@ -3,6 +3,9 @@ package com.aicodeplace.pantry
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import com.aicodeplace.pantry.core.AiException
+import com.aicodeplace.pantry.core.Backup
+import com.aicodeplace.pantry.core.BackupFormat
+import com.aicodeplace.pantry.core.ImportResult
 import com.aicodeplace.pantry.core.ClaudeVision
 import com.aicodeplace.pantry.core.GeminiVision
 import com.aicodeplace.pantry.core.Item
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class PantryViewModel(app: Application) : AndroidViewModel(app) {
     val settings = Settings(app)
@@ -113,6 +117,49 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
         try {
             Result.success(Prompts.parseScan(ai.json(jpeg, Prompts.SCAN_SYSTEM, Prompts.scan(settings.language), Prompts.SCAN_SCHEMA)))
         } catch (e: AiException) { Result.failure(e) } catch (e: Exception) { Result.failure(AiException(e.message ?: "Failed")) }
+    }
+
+    // ---------------- backup / transfer
+
+    /** The whole database as one JSON file (API keys are never included). */
+    fun exportBackup(): String = BackupFormat.write(
+        Backup(
+            _items.value, store.shoppingJson(), store.favouritesJson(),
+            JSONObject().put("diet", settings.diet).put("servings", settings.servings).put("language", settings.language)
+                .put("provider", settings.provider.name).put("claudeModel", settings.claudeModel).put("geminiModel", settings.geminiModel),
+            LocalDateTime.now().withNano(0).toString(),
+        ),
+    )
+
+    /** Reads a backup without changing anything (throws IllegalArgumentException if it isn't one). */
+    fun readBackup(text: String): Backup = BackupFormat.read(text)
+
+    /**
+     * [replace] = make this phone identical to the backup (items, shopping list, favourites, preferences).
+     * Otherwise merge: add what's missing, update the same items, never duplicate; preferences stay as they are.
+     */
+    fun importBackup(b: Backup, replace: Boolean): ImportResult {
+        val result = if (replace) {
+            setItems(b.items)
+            store.saveShoppingJson(b.shopping); store.saveFavouritesJson(b.favourites)
+            b.prefs.optString("diet", null)?.let { settings.diet = it }
+            b.prefs.optInt("servings", 0).takeIf { it > 0 }?.let { settings.servings = it }
+            b.prefs.optString("language").takeIf { it.isNotBlank() }?.let { settings.language = it }
+            b.prefs.optString("claudeModel").takeIf { it.isNotBlank() }?.let { settings.claudeModel = it }
+            b.prefs.optString("geminiModel").takeIf { it.isNotBlank() }?.let { settings.geminiModel = it }
+            runCatching { Provider.valueOf(b.prefs.optString("provider")) }.getOrNull()?.let { settings.provider = it }
+            ImportResult(b.items.size, b.shopping.length(), b.favourites.length())
+        } else {
+            val (items, changed) = BackupFormat.mergeItems(_items.value, b.items)
+            setItems(items)
+            val (shop, s1) = BackupFormat.mergeArray(store.shoppingJson(), b.shopping) { it.optString("name") }
+            val (fav, f1) = BackupFormat.mergeArray(store.favouritesJson(), b.favourites) { it.optJSONObject("recipe")?.optString("title").orEmpty() }
+            store.saveShoppingJson(shop); store.saveFavouritesJson(fav)
+            ImportResult(changed, s1, f1)
+        }
+        _shopping.value = store.shopping()
+        _favourites.value = store.favourites()
+        return result
     }
 
     suspend fun geminiModels(key: String): Result<List<String>> = withContext(Dispatchers.IO) { runCatching { GeminiVision(key).listModels() } }

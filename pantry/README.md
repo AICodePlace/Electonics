@@ -22,6 +22,13 @@ Download **[AIChef.apk](https://github.com/AICodePlace/electonics/releases/downl
 ## Shopping
 Add items yourself or from recipes, tick them off in the shop, then tap **Bought: move ticked to pantry**.
 
+## Backup & transfer (Settings)
+- **Save to file** or **Share…** writes everything to one file, `aichef-backup-<date>.json`: items at home (with categories, amounts and dates), the shopping list, favourite recipes and preferences. Save it to Downloads, Drive, USB or your NAS, or send it by email, Bluetooth or Nearby Share.
+- **Import from file…** on the other phone shows what's in the backup, then offers:
+  - **Replace everything:** the phone becomes exactly like the backup, which is what you want for a new phone.
+  - **Merge:** adds what's missing and updates matching items, without duplicates. Importing the same file twice changes nothing.
+- API keys are never included in the file; type them in again on the new phone.
+
 ## AI
 - **Claude** with an API key: Claude Opus 5.5 via the official Anthropic Java SDK, with structured outputs.
 - **Gemini** with an API key: uses the REST API with a response schema, and a model picker in Settings.
@@ -33,4 +40,4 @@ Only your pantry list, preferences and any photo you choose are sent to the AI. 
 ```
 cd pantry && ./gradlew :core:test
 ```
-The tests cover ingredient matching ("3 cloves garlic, minced" matches *Garlic*, *Parmesan* is missing), recipe prompts (use-soon first, expired items excluded, diet rules), recipe and photo-scan parsing, data round trips, and the exact Claude request, checked against a local fake server.
+The tests cover ingredient matching ("3 cloves garlic, minced" matches *Garlic*, *Parmesan* is missing), recipe prompts (use-soon first, expired items excluded, diet rules), recipe and photo-scan parsing, data round trips, the backup format (rejecting non-backup files, and merging without duplicates), and the exact Claude request, checked against a local fake server.

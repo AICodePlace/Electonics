@@ -105,6 +105,12 @@ class PantryStore(context: Context) {
     fun favourites(): List<Favourite> = read(favFile)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { Favourite(it.getString("id"), it.getJSONObject("recipe")) } } ?: emptyList()
     fun saveFavourites(list: List<Favourite>) = write(favFile, JSONArray(list.map { JSONObject().put("id", it.id).put("recipe", it.json) }))
 
+    /** Raw stored lists, for backup / restore. */
+    fun shoppingJson(): JSONArray = read(shopFile) ?: JSONArray()
+    fun favouritesJson(): JSONArray = read(favFile) ?: JSONArray()
+    fun saveShoppingJson(a: JSONArray) = write(shopFile, a)
+    fun saveFavouritesJson(a: JSONArray) = write(favFile, a)
+
     private fun read(f: File): JSONArray? = if (f.exists()) runCatching { JSONArray(f.readText()) }.getOrNull() else null
     private fun write(f: File, a: JSONArray) {
         val tmp = File(f.path + ".tmp"); tmp.writeText(a.toString()); tmp.renameTo(f) // atomic replace
