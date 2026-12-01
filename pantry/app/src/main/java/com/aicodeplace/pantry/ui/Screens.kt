@@ -143,7 +143,7 @@ fun ExpiryBadge(item: Item) {
         modifier = Modifier.background(bg, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
-private fun copy(ctx: Context, t: String) = ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Pantry Chef", t))
+private fun copy(ctx: Context, t: String) = ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("AIChef", t))
 
 /** No key: send prompt (+ photo) to the Claude / Gemini app; the user pastes the reply back. */
 fun askInApp(ctx: Context, prompt: String, jpeg: ByteArray?, pkg: String) {

@@ -1,7 +1,7 @@
-# Pantry Chef: what's in your kitchen, and what to cook with it
+# AIChef: what's in your kitchen, and what to cook with it
 
 ## Install
-Download **[PantryChef.apk](https://github.com/AICodePlace/electonics/releases/download/pantry-latest/PantryChef.apk)** on your phone and open it. Each push to `pantry/` builds a new APK at the same link.
+Download **[AIChef.apk](https://github.com/AICodePlace/electonics/releases/download/aichef-latest/AIChef.apk)** on your phone and open it. Each push to `pantry/` builds a new APK at the same link.
 
 ## Pantry
 - Keeps your herbs, spices and food, sorted by category (herbs & spices, vegetables, dairy, …) and filterable by where they're kept (fridge, freezer, cupboard, spice rack, fruit bowl).
