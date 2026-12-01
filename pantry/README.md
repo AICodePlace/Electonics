@@ -3,6 +3,11 @@
 ## Install
 Download **[AIChef.apk](https://github.com/AICodePlace/electonics/releases/download/aichef-latest/AIChef.apk)** on your phone and open it. Each push to `pantry/` builds a new APK at the same link.
 
+## At home: an index of what you have
+- **Categories:** a grid of tiles such as 🥩 Meat, 🐟 Fish & seafood, 🧀 Cheeses, 🥛 Milk, butter & yogurt, 🥚 Eggs, 🍝 Pasta & noodles, 🍚 Rice & grains, 🍞 Bread & bakery, 🌿 Fresh herbs, 🧂 Dried herbs & spices, 🥕 Vegetables, 🍎 Fruit, 🫘 Beans & legumes, 🥫 Canned & jars, 🫒 Sauces & oils, 🥜 Nuts & seeds, 🧊 Frozen and more. Each tile shows how many you have, the first few names, and anything to use soon. Empty categories are shown faded so you can add to them.
+- **A–Z:** everything you have alphabetically, with letter headings.
+- Tap a category to see everything in it. Each item has 🛒 **running low** (adds it to the shopping list) and ✓ **used up** (removes it, with Undo), and tapping an item edits it. **Add to [category]** pre-fills the category and usual storage place.
+
 ## Pantry
 - Keeps your herbs, spices and food, sorted by category (herbs & spices, vegetables, dairy, …) and filterable by where they're kept (fridge, freezer, cupboard, spice rack, fruit bowl).
 - Each item can have an amount and a **best-before date**, using quick buttons (3 days / 1 week / 2 weeks / 1 month) or a date picker. A **Use soon** section at the top shows anything expired or due within 3 days.

@@ -95,6 +95,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicodeplace.pantry.PantryViewModel
 import com.aicodeplace.pantry.core.CATEGORIES
+import com.aicodeplace.pantry.core.categoryIcon
 import com.aicodeplace.pantry.core.ClaudeVision
 import com.aicodeplace.pantry.core.GeminiVision
 import com.aicodeplace.pantry.core.Item
@@ -343,6 +344,141 @@ private fun ReviewDialog(found: List<Item>, onDismiss: () -> Unit, onAdd: (List<
         confirmButton = { TextButton(onClick = { onAdd(rows.filter { it.first && it.second.name.isNotBlank() }.map { it.second }) }) { Text("Add ${rows.count { it.first }}") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+// ---------------------------------------------------------------- "At home" index
+
+/**
+ * An index of everything at home: category tiles (with counts and the first few names) or an A–Z
+ * list. Tap a category to see its items; each item can be marked running low (→ shopping list) or
+ * used up (removed, with Undo).
+ */
+@Composable
+fun AtHomeTab(vm: PantryViewModel, pad: PaddingValues, snackbar: SnackbarHostState) {
+    val scope = rememberCoroutineScope()
+    val items by vm.items.collectAsStateWithLifecycle()
+    var category by rememberSaveable { mutableStateOf<String?>(null) }
+    var az by rememberSaveable { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<Item?>(null) }
+    BackHandler(enabled = category != null) { category = null }
+
+    fun usedUp(it: Item) {
+        vm.delete(it)
+        scope.launch { if (snackbar.showSnackbar("${it.name} used up", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short) == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.upsert(it) }
+    }
+    fun low(it: Item) { vm.addToShopping(listOf(it.name to "running low")); scope.launch { snackbar.showSnackbar("${it.name} added to shopping list") } }
+
+    val cat = category
+    Box(Modifier.fillMaxSize()) {
+        if (cat == null) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${items.size} things at home in ${items.map { it.category }.distinct().size} categories", Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        SingleChoiceSegmentedButtonRow {
+                            SegmentedButton(!az, { az = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("Categories") }
+                            SegmentedButton(az, { az = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("A–Z") }
+                        }
+                    }
+                }
+                if (!az) {
+                    // Two tiles per row; categories with items first, then the empty ones (faded) so you can add to them.
+                    val ordered = CATEGORIES.sortedBy { c -> if (items.any { it.category == c }) 0 else 1 }
+                    items(ordered.chunked(2)) { pair ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            pair.forEach { c ->
+                                val inCat = items.filter { it.category == c }.sortedBy { it.name.lowercase() }
+                                val soon = inCat.count { (it.daysLeft() ?: 99) <= 3 }
+                                Card(
+                                    Modifier.weight(1f).clickable { category = c },
+                                    colors = CardDefaults.cardColors(containerColor = if (inCat.isEmpty()) MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceContainer),
+                                    shape = RoundedCornerShape(18.dp),
+                                ) {
+                                    Column(Modifier.padding(14.dp).heightIn(min = 96.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(categoryIcon(c), style = MaterialTheme.typography.headlineSmall)
+                                            Spacer(Modifier.weight(1f))
+                                            Text("${inCat.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                                                color = if (inCat.isEmpty()) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary)
+                                        }
+                                        Text(c, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(if (inCat.isEmpty()) "None at home" else inCat.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        if (soon > 0) Text("$soon to use soon", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    if (items.isEmpty()) item { Text("Nothing at home yet — add items in the Pantry tab or here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    items.sortedBy { it.name.lowercase() }.groupBy { it.name.first().uppercaseChar() }.forEach { (letter, list) ->
+                        item(key = "L$letter") { Text("$letter", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 6.dp)) }
+                        items(list, key = { "az" + it.id }) { IndexRow(it, showCategory = true, onEdit = { editing = it }, onLow = { low(it) }, onUsed = { usedUp(it) }) }
+                    }
+                }
+            }
+        } else {
+            val inCat = items.filter { it.category == cat }.sortedBy { it.name.lowercase() }
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 96.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = { category = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "All categories") }
+                        Text("${categoryIcon(cat)}  $cat", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        Text("${inCat.size}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                if (inCat.isEmpty()) item { Text("Nothing here yet. Tap Add to add something you have.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp)) }
+                items(inCat, key = { it.id }) { IndexRow(it, showCategory = false, onEdit = { editing = it }, onLow = { low(it) }, onUsed = { usedUp(it) }) }
+                if (inCat.isNotEmpty()) item {
+                    Text("🛒 = running low (adds to shopping list) · ✓ = used up", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { editing = Item(name = "", category = cat ?: "Other", location = defaultLocation(cat)) },
+            icon = { Icon(Icons.Filled.Add, null) }, text = { Text(if (cat != null) "Add to $cat" else "Add") },
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = pad.calculateBottomPadding() + 16.dp),
+        )
+    }
+    editing?.let { e -> ItemDialog(e, isNew = items.none { it.id == e.id }, onDismiss = { editing = null }, onDelete = { vm.delete(e); editing = null }) { vm.upsert(it); editing = null } }
+}
+
+/** Where things in a category are usually kept, to pre-fill new items. */
+private fun defaultLocation(cat: String?) = when (cat) {
+    "Meat", "Fish & seafood", "Cheeses", "Milk, butter & yogurt", "Eggs", "Fresh herbs", "Vegetables" -> "Fridge"
+    "Frozen" -> "Freezer"
+    "Dried herbs & spices" -> "Spice rack"
+    "Fruit" -> "Fruit bowl"
+    else -> "Cupboard"
+}
+
+@Composable
+private fun IndexRow(item: Item, showCategory: Boolean, onEdit: () -> Unit, onLow: () -> Unit, onUsed: () -> Unit) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onEdit), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(14.dp)) {
+        Row(Modifier.padding(start = 14.dp, top = 6.dp, bottom = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (showCategory) Text(categoryIcon(item.category), Modifier.padding(end = 10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(item.quantity, item.location).filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+            }
+            ExpiryBadge(item)
+            IconButton(onClick = onLow) { Text("🛒") }
+            IconButton(onClick = onUsed) { Text("✓", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- recipes tab

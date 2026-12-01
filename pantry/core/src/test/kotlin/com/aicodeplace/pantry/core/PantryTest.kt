@@ -14,13 +14,13 @@ import java.time.LocalDate
 class PantryTest {
     private val today = LocalDate.of(2026, 12, 1)
     private val pantry = listOf(
-        Item("1", "Basil", "Herbs & spices", "Fridge", expires = today.plusDays(2)),
+        Item("1", "Basil", "Fresh herbs", "Fridge", expires = today.plusDays(2)),
         Item("2", "Cherry tomatoes", "Vegetables", "Fridge", "250 g", expires = today.plusDays(5)),
-        Item("3", "Spaghetti", "Grains, pasta & bread", "Cupboard", "500 g"),
+        Item("3", "Spaghetti", "Pasta & noodles", "Cupboard", "500 g"),
         Item("4", "Olive oil", "Sauces, oils & vinegars"),
         Item("5", "Garlic", "Vegetables"),
-        Item("6", "Feta cheese", "Dairy & eggs", "Fridge", expires = today.minusDays(3)),
-        Item("7", "Dried oregano", "Herbs & spices", "Spice rack"),
+        Item("6", "Feta cheese", "Cheeses", "Fridge", expires = today.minusDays(3)),
+        Item("7", "Dried oregano", "Dried herbs & spices", "Spice rack"),
     )
 
     @Test fun matching() {
@@ -62,12 +62,30 @@ class PantryTest {
 
     @Test fun scanParsing() {
         val j = JSONObject().put("items", JSONArray()
-            .put(JSONObject().put("name", "Greek yogurt").put("category", "Dairy & eggs").put("location", "Fridge").put("quantity", "2 pots").put("keeps_days", 10))
+            .put(JSONObject().put("name", "Greek yogurt").put("category", "Milk, butter & yogurt").put("location", "Fridge").put("quantity", "2 pots").put("keeps_days", 10))
             .put(JSONObject().put("name", "Cumin").put("category", "Spices").put("location", "Spice rack").put("quantity", "").put("keeps_days", 0)))
         val items = Prompts.parseScan(j, today)
         assertEquals(today.plusDays(10), items[0].expires)
-        assertEquals("Other", items[1].category) // unknown category falls back
+        assertEquals("Dried herbs & spices", items[1].category) // loose AI category mapped
         assertNull(items[1].expires)
+    }
+
+    @Test fun categoriesFromOlderVersionsAndAi() {
+        assertEquals("Fresh herbs", normalizeCategory("Herbs & spices", "Basil"))
+        assertEquals("Dried herbs & spices", normalizeCategory("Herbs & spices", "Cumin"))
+        assertEquals("Fish & seafood", normalizeCategory("Meat & fish", "Salmon fillet"))
+        assertEquals("Meat", normalizeCategory("Meat & fish", "Minced beef"))
+        assertEquals("Cheeses", normalizeCategory("Dairy & eggs", "Feta"))
+        assertEquals("Eggs", normalizeCategory("Dairy & eggs", "Free-range eggs"))
+        assertEquals("Pasta & noodles", normalizeCategory("Grains, pasta & bread", "Penne"))
+        assertEquals("Bread & bakery", normalizeCategory("Grains, pasta & bread", "Pitta bread"))
+        assertEquals("Rice & grains", normalizeCategory("Grains, pasta & bread", "Basmati rice"))
+        assertEquals("Cheeses", normalizeCategory("cheese"))
+        assertEquals("Canned & jars", normalizeCategory("Canned goods"))
+        assertEquals("Other", normalizeCategory("Household"))
+        // Old saved data is migrated on load.
+        val old = JSONArray().put(JSONObject().put("name", "Parmesan").put("category", "Dairy & eggs"))
+        assertEquals("Cheeses", Item.listFromJson(old).single().category)
     }
 
     @Test fun itemJsonRoundTrip() {

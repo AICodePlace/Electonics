@@ -6,10 +6,46 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-val CATEGORIES = listOf(
-    "Herbs & spices", "Vegetables", "Fruit", "Meat & fish", "Dairy & eggs", "Grains, pasta & bread",
-    "Baking", "Canned & jars", "Sauces, oils & vinegars", "Nuts & seeds", "Frozen", "Snacks & sweets", "Drinks", "Other",
+/** Categories used for the "At home" index, with an icon each. */
+val CATEGORY_ICONS: LinkedHashMap<String, String> = linkedMapOf(
+    "Meat" to "🥩", "Fish & seafood" to "🐟", "Cheeses" to "🧀", "Milk, butter & yogurt" to "🥛", "Eggs" to "🥚",
+    "Pasta & noodles" to "🍝", "Rice & grains" to "🍚", "Bread & bakery" to "🍞", "Fresh herbs" to "🌿", "Dried herbs & spices" to "🧂",
+    "Vegetables" to "🥕", "Fruit" to "🍎", "Beans & legumes" to "🫘", "Baking" to "🧁", "Canned & jars" to "🥫",
+    "Sauces, oils & vinegars" to "🫒", "Nuts & seeds" to "🥜", "Frozen" to "🧊", "Snacks & sweets" to "🍫", "Drinks" to "🧃", "Other" to "📦",
 )
+val CATEGORIES: List<String> = CATEGORY_ICONS.keys.toList()
+
+fun categoryIcon(c: String) = CATEGORY_ICONS[c] ?: "📦"
+
+/**
+ * Maps any category text (older app versions, or what the AI writes) onto [CATEGORIES]:
+ * exact name first, then the older broad names, then keywords ("Spices" → Dried herbs & spices).
+ */
+fun normalizeCategory(raw: String, itemName: String = ""): String {
+    val c = raw.trim()
+    CATEGORIES.firstOrNull { it.equals(c, ignoreCase = true) }?.let { return it }
+    val n = itemName.lowercase()
+    when (c.lowercase()) {
+        "herbs & spices" -> return if (n.startsWith("fresh") || n in setOf("basil", "parsley", "coriander", "cilantro", "mint", "dill", "chives")) "Fresh herbs" else "Dried herbs & spices"
+        "meat & fish" -> return if (listOf("fish", "salmon", "tuna", "cod", "shrimp", "prawn", "squid", "octopus", "mussel", "sardine", "anchov").any { n.contains(it) }) "Fish & seafood" else "Meat"
+        "dairy & eggs" -> return if (n.contains("egg")) "Eggs" else if (listOf("cheese", "feta", "parmesan", "mozzarella", "cheddar", "halloumi", "ricotta", "gouda", "brie").any { n.contains(it) }) "Cheeses" else "Milk, butter & yogurt"
+        "grains, pasta & bread" -> return if (listOf("pasta", "spaghetti", "penne", "noodle", "macaroni", "lasagn", "orzo", "tagliatelle", "fusilli").any { n.contains(it) }) "Pasta & noodles"
+            else if (listOf("bread", "pitta", "pita", "tortilla", "bun", "roll", "toast", "cracker").any { n.contains(it) }) "Bread & bakery" else "Rice & grains"
+    }
+    val k = (c + " " + n).lowercase()
+    val keywords = listOf(
+        "seafood" to "Fish & seafood", "fish" to "Fish & seafood", "cheese" to "Cheeses", "meat" to "Meat", "poultry" to "Meat", "chicken" to "Meat",
+        "egg" to "Eggs", "dairy" to "Milk, butter & yogurt", "milk" to "Milk, butter & yogurt", "yog" to "Milk, butter & yogurt",
+        "pasta" to "Pasta & noodles", "noodle" to "Pasta & noodles", "rice" to "Rice & grains", "grain" to "Rice & grains", "cereal" to "Rice & grains",
+        "bread" to "Bread & bakery", "bakery" to "Bread & bakery", "spice" to "Dried herbs & spices", "herb" to "Fresh herbs",
+        "veg" to "Vegetables", "fruit" to "Fruit", "legume" to "Beans & legumes", "bean" to "Beans & legumes", "lentil" to "Beans & legumes",
+        "bak" to "Baking", "flour" to "Baking", "can" to "Canned & jars", "jar" to "Canned & jars", "tin" to "Canned & jars",
+        "sauce" to "Sauces, oils & vinegars", "oil" to "Sauces, oils & vinegars", "vinegar" to "Sauces, oils & vinegars", "condiment" to "Sauces, oils & vinegars",
+        "nut" to "Nuts & seeds", "seed" to "Nuts & seeds", "frozen" to "Frozen", "snack" to "Snacks & sweets", "sweet" to "Snacks & sweets",
+        "drink" to "Drinks", "beverage" to "Drinks",
+    )
+    return keywords.firstOrNull { k.contains(it.first) }?.second ?: "Other"
+}
 val LOCATIONS = listOf("Fridge", "Freezer", "Cupboard", "Spice rack", "Fruit bowl", "Other")
 
 /** One thing in the pantry. [expires] is an ISO date or null. */
@@ -30,7 +66,7 @@ data class Item(
 
     companion object {
         fun fromJson(o: JSONObject) = Item(
-            o.optString("id").ifBlank { UUID.randomUUID().toString() }, o.getString("name"), o.optString("category", "Other"),
+            o.optString("id").ifBlank { UUID.randomUUID().toString() }, o.getString("name"), normalizeCategory(o.optString("category", "Other"), o.getString("name")),
             o.optString("location", "Cupboard"), o.optString("quantity"),
             o.optString("expires").takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
             o.optString("notes"), o.optString("added").takeIf { it.isNotBlank() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now(),
@@ -205,7 +241,7 @@ object Prompts {
                 val days = o.optInt("keeps_days", 0)
                 Item(
                     name = o.optString("name").trim(),
-                    category = o.optString("category").takeIf { it in CATEGORIES } ?: "Other",
+                    category = normalizeCategory(o.optString("category"), o.optString("name")),
                     location = o.optString("location").takeIf { it in LOCATIONS } ?: "Cupboard",
                     quantity = o.optString("quantity").trim(),
                     expires = if (days in 1..3650) today.plusDays(days.toLong()) else null,
