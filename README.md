@@ -30,3 +30,8 @@ See [`boards/README.md`](boards/README.md).
 A device scanner, ping, traceroute, port scan, DNS, Wake-on-LAN, speed test, and Wi-Fi info with a channel chart.
 Download [NetTools.apk](https://github.com/AICodePlace/electonics/releases/download/nettools-latest/NetTools.apk).
 See [`nettools/README.md`](nettools/README.md).
+
+# PhotoWise: translate and explain from a photo (`photowise/`)
+Translates every piece of text in a photo (with speech) or explains whatever is in it, with follow-up questions. Works with Claude or Gemini.
+Download [PhotoWise.apk](https://github.com/AICodePlace/electonics/releases/download/photowise-latest/PhotoWise.apk).
+See [`photowise/README.md`](photowise/README.md).

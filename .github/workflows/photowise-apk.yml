@@ -1,0 +1,42 @@
+name: Build PhotoWise APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['photowise/**', '.github/workflows/photowise-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: photowise-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: photowise
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests
+        run: ./gradlew --no-daemon :core:test
+      - name: Build release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Publish to the "photowise-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk PhotoWise.apk
+          gh release delete photowise-latest --yes --cleanup-tag || true
+          gh release create photowise-latest PhotoWise.apk \
+            --target "$GITHUB_SHA" \
+            --title "PhotoWise — latest build" \
+            --notes "Build #${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. On your phone, download PhotoWise.apk and open it to install or update."
