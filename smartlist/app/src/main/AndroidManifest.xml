@@ -3,6 +3,13 @@
 
     <!-- Daily "running out soon" reminder. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Product names for scanned barcodes (Open Food Facts). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Talk to AIChef (send bought items to its pantry). -->
+    <queries>
+        <package android:name="com.aicodeplace.aichef" />
+    </queries>
 
     <application
         android:label="@string/app_name"
@@ -20,6 +27,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Pre-download Google's barcode scanner module. -->
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="barcode_ui" />
+        <!-- AIChef adds "running low" / missing recipe items here. -->
+        <receiver android:name=".data.AddItemsReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.aicodeplace.smartlist.ADD_ITEMS" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

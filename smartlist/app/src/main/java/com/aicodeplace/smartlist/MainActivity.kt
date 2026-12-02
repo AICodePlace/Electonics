@@ -46,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.aicodeplace.smartlist.data.DueWorker
 import com.aicodeplace.smartlist.ui.HistoryTab
+import com.aicodeplace.smartlist.ui.ListSwitcher
 import com.aicodeplace.smartlist.ui.ListTab
 import com.aicodeplace.smartlist.ui.SettingsScreen
 import com.aicodeplace.smartlist.ui.SmartListTheme
@@ -85,13 +86,13 @@ private fun SmartListApp(vm: ListViewModel = viewModel()) {
     if (settings) { SettingsScreen(vm) { settings = false }; return }
     BackHandler(enabled = tab != 0) { tab = 0 }
 
-    val todo = state.list.count { !it.done }
+    val todo = state.active.items.count { !it.done }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text(listOf("Shopping list", "Suggestions", "History")[tab], style = MaterialTheme.typography.headlineSmall) },
+                title = { if (tab == 0) ListSwitcher(vm) else Text(listOf("", "Suggestions", "History")[tab], style = MaterialTheme.typography.headlineSmall) },
                 actions = { IconButton(onClick = { settings = true }) { Icon(Icons.Filled.Settings, "Settings") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )

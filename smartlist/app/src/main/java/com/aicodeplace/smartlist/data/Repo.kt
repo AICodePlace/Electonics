@@ -17,6 +17,7 @@ import androidx.work.WorkerParameters
 import com.aicodeplace.smartlist.MainActivity
 import com.aicodeplace.smartlist.core.ListItem
 import com.aicodeplace.smartlist.core.Predictor
+import com.aicodeplace.smartlist.core.Incoming
 import com.aicodeplace.smartlist.core.State
 import com.aicodeplace.smartlist.core.Suggestion
 import com.aicodeplace.smartlist.core.keyOf
@@ -60,7 +61,12 @@ class Repo private constructor(private val context: Context) {
         _state.value = next
     }
 
-    fun onList(s: State = _state.value) = s.list.map { keyOf(it.name) }.toSet()
+    fun onList(s: State = _state.value) = s.onAnyList()
+
+    /** After "Finish shopping", send the bought items to AIChef's pantry (if installed and enabled). */
+    var sendToAichef: Boolean
+        get() = prefs.getBoolean("sendToAichef", true)
+        set(v) = prefs.edit().putBoolean("sendToAichef", v).apply()
 
     fun due(today: LocalDate = LocalDate.now()): List<Suggestion> {
         val s = _state.value
@@ -72,7 +78,11 @@ class Repo private constructor(private val context: Context) {
         if (!autoAdd) return emptyList()
         val due = due(today)
         if (due.isNotEmpty()) update { s ->
-            s.copy(list = s.list + due.map { ListItem(name = it.rhythm.name, quantity = it.rhythm.usualQuantity, aisle = it.rhythm.aisle, auto = true) })
+            // Each item goes on the list you usually buy it from.
+            due.fold(s) { acc, d ->
+                val target = acc.listFor(d.rhythm)
+                acc.mapList(target.id) { it.copy(items = it.items + ListItem(name = d.rhythm.name, quantity = d.rhythm.usualQuantity, aisle = acc.aisles[d.rhythm.key] ?: d.rhythm.aisle, auto = true)) }
+            }
         }
         return due
     }
@@ -97,7 +107,7 @@ class DueWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             // Everything due by your rhythm (ignoring what's already on the list) …
             val dueKeys = Predictor.due(st.trips, today, repo.leadDays, emptySet(), st.snoozed).map { it.rhythm.key }.toSet()
             // … that is still to buy: on the list and not ticked, or (auto-add off) not on the list yet.
-            val names = st.list.filter { !it.done && keyOf(it.name) in dueKeys }.map { it.name } + repo.due(today).map { it.rhythm.name }
+            val names = st.lists.flatMap { it.items }.filter { !it.done && keyOf(it.name) in dueKeys }.map { it.name } + repo.due(today).map { it.rhythm.name }
             if (names.isNotEmpty()) notify(applicationContext, names.distinct(), onList = repo.autoAdd)
         }
         return Result.success()
@@ -126,5 +136,50 @@ class DueWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
                 .setStyle(NotificationCompat.BigTextStyle().bigText("Based on how often you buy them: $text." + if (onList) " They're on your list." else " Open SmartList to add them."))
                 .setContentIntent(open).setAutoCancel(true).build())
         }
+    }
+}
+
+/**
+ * Lets AIChef put items on the shopping list ("running low", "missing for this recipe").
+ * Another app is the sender, so the names are cleaned and limited before use.
+ */
+class AddItemsReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION) return
+        val names = Incoming.clean(intent.getStringArrayListExtra(EXTRA_NAMES))
+        if (names.isEmpty()) return
+        val source = intent.getStringExtra(EXTRA_SOURCE)?.take(30) ?: "another app"
+        val repo = Repo.get(context)
+        repo.update { s ->
+            val have = s.onAnyList().toMutableSet()
+            val add = names.filter { have.add(keyOf(it)) }
+                .map { ListItem(name = it, aisle = com.aicodeplace.smartlist.core.Aisles.guess(it, s.aisles), note = "from $source") }
+            s.mapList(s.active.id) { it.copy(items = it.items + add) }
+        }
+    }
+
+    companion object {
+        const val ACTION = "com.aicodeplace.smartlist.ADD_ITEMS"
+        const val EXTRA_NAMES = "names"
+        const val EXTRA_SOURCE = "source"
+    }
+}
+
+/** Sends bought items to AIChef's pantry. Returns false if AIChef isn't installed. */
+object AichefBridge {
+    private const val PACKAGE = "com.aicodeplace.aichef"
+    private const val RECEIVER = "com.aicodeplace.pantry.data.AddPantryReceiver"
+
+    fun installed(context: Context) = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess
+
+    fun sendBought(context: Context, items: List<ListItem>): Boolean {
+        if (items.isEmpty() || !installed(context)) return false
+        context.sendBroadcast(
+            Intent("com.aicodeplace.aichef.ADD_PANTRY").setComponent(android.content.ComponentName(PACKAGE, RECEIVER))
+                .putStringArrayListExtra("names", ArrayList(items.map { it.name }))
+                .putStringArrayListExtra("quantities", ArrayList(items.map { it.quantity }))
+                .putExtra("source", "SmartList"),
+        )
+        return true
     }
 }

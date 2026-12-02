@@ -6,6 +6,7 @@
 
     <!-- Lets the app hand a photo to the camera app and to the Claude / Gemini apps. -->
     <queries>
+        <package android:name="com.aicodeplace.smartlist" />
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
         <intent><action android:name="android.intent.action.SEND" /><data android:mimeType="image/*" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
@@ -27,6 +28,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- SmartList sends what you bought here when you finish shopping. -->
+        <receiver android:name=".data.AddPantryReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="com.aicodeplace.aichef.ADD_PANTRY" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

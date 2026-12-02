@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,10 +16,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -43,6 +48,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,14 +59,20 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,24 +81,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aicodeplace.smartlist.ListViewModel
 import com.aicodeplace.smartlist.core.AISLES
 import com.aicodeplace.smartlist.core.ListItem
 import com.aicodeplace.smartlist.core.Predictor
+import com.aicodeplace.smartlist.core.ShopList
 import com.aicodeplace.smartlist.core.State
 import com.aicodeplace.smartlist.core.Trip
 import com.aicodeplace.smartlist.core.aisleIcon
 import com.aicodeplace.smartlist.core.humanDays
 import com.aicodeplace.smartlist.core.keyOf
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,6 +133,108 @@ fun Panel(title: String? = null, color: Color = MaterialTheme.colorScheme.surfac
     }
 }
 
+@Composable
+private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text(title) },
+        text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name, e.g. Pharmacy, Market") }) },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onSave(name) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+// ---------------------------------------------------------------- list switcher (top bar)
+
+/** "Supermarket ▾": switch list, or create / rename / delete lists and reorder aisles. */
+@Composable
+fun ListSwitcher(vm: ListViewModel) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    var menu by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    val active = state.active
+    Box {
+        TextButton(onClick = { menu = true }) {
+            Text(active.name + "  ▾", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            state.lists.forEach { l ->
+                val n = l.items.count { !it.done }
+                DropdownMenuItem(
+                    text = { Text((if (l.id == active.id) "✓ " else "    ") + l.name + if (n > 0) "  ($n)" else "", fontWeight = if (l.id == active.id) FontWeight.Bold else FontWeight.Normal) },
+                    onClick = { vm.setActive(l.id); menu = false },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text("New list…") }, onClick = { menu = false; dialog = "new" })
+            DropdownMenuItem(text = { Text("Rename “${active.name}”…") }, onClick = { menu = false; dialog = "rename" })
+            DropdownMenuItem(text = { Text("Aisle order for “${active.name}”…") }, onClick = { menu = false; dialog = "aisles" })
+            if (state.lists.size > 1) DropdownMenuItem(text = { Text("Delete “${active.name}”…", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; dialog = "delete" })
+        }
+    }
+    when (dialog) {
+        "new" -> NameDialog("New list", "", { dialog = null }) { vm.createList(it); dialog = null }
+        "rename" -> NameDialog("Rename list", active.name, { dialog = null }) { vm.renameList(active.id, it); dialog = null }
+        "aisles" -> AisleOrderDialog(active, onDismiss = { dialog = null }) { vm.setAisleOrder(active.id, it); dialog = null }
+        "delete" -> AlertDialog(
+            onDismissRequest = { dialog = null }, title = { Text("Delete “${active.name}”?") },
+            text = { Text("The list and its ${active.items.size} items are removed. Past trips stay in History.") },
+            confirmButton = { TextButton(onClick = { vm.deleteList(active.id); dialog = null }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Drag the ≡ handle (or use ↑ ↓) to put the aisles in the order you walk through this shop. */
+@Composable
+private fun AisleOrderDialog(list: ShopList, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
+    val order = remember { mutableStateListOf(*list.order().toTypedArray()) }
+    var dragging by remember { mutableStateOf<String?>(null) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    val rowPx = with(LocalDensity.current) { 48.dp.toPx() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Aisle order: ${list.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Drag ≡ to match the order you walk through the shop.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                order.forEach { a ->
+                    key(a) {
+                        val i = order.indexOf(a)
+                        Row(
+                            Modifier.fillMaxWidth().height(48.dp).zIndex(if (dragging == a) 1f else 0f)
+                                .graphicsLayer { translationY = if (dragging == a) offset else 0f }
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (dragging == a) MaterialTheme.colorScheme.primaryContainer else Color.Transparent),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("${i + 1}", Modifier.width(26.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${aisleIcon(a)}  $a", Modifier.weight(1f))
+                            TextButton(enabled = i > 0, onClick = { order.removeAt(i); order.add(i - 1, a) }) { Text("↑") }
+                            TextButton(enabled = i < order.lastIndex, onClick = { order.removeAt(i); order.add(i + 1, a) }) { Text("↓") }
+                            Text("≡", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 8.dp).pointerInput(a) {
+                                detectVerticalDragGestures(
+                                    onDragStart = { dragging = a; offset = 0f },
+                                    onDragEnd = { dragging = null; offset = 0f },
+                                    onDragCancel = { dragging = null; offset = 0f },
+                                ) { change, dy ->
+                                    change.consume()
+                                    offset += dy
+                                    val at = order.indexOf(a)
+                                    if (offset > rowPx / 2 && at < order.lastIndex) { order.removeAt(at); order.add(at + 1, a); offset -= rowPx }
+                                    else if (offset < -rowPx / 2 && at > 0) { order.removeAt(at); order.add(at - 1, a); offset += rowPx }
+                                }
+                            })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(order.toList()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
 // ---------------------------------------------------------------- list tab
 
 @Composable
@@ -122,18 +245,37 @@ fun ListTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostState, 
     var text by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<ListItem?>(null) }
     var finishing by remember { mutableStateOf(false) }
-    val list = state.list
+    var lastAdded by remember { mutableStateOf<String?>(null) }
+    var unknownCode by remember { mutableStateOf<String?>(null) }
+    val list = state.active
     val due = remember(state) { vm.due() }
     val completions = remember(text, state) { vm.complete(text) }
     val favourites = remember(state) { vm.favourites() }
+    val together = remember(lastAdded, state) { lastAdded?.let { vm.boughtWith(it) } ?: emptyList() }
+    val (todo, done) = list.items.partition { !it.done }
 
-    fun add(name: String = text) { vm.add(name); text = "" }
+    fun add(name: String = text) { if (name.isBlank()) return; vm.add(name); lastAdded = name.trim(); text = "" }
     fun remove(it: ListItem) {
+        val listId = list.id
         vm.remove(it)
         scope.launch {
             val r = snackbar.showSnackbar("Removed ${it.name}" + if (it.auto) " — won't be suggested again for a while" else "", "Undo", duration = SnackbarDuration.Short)
-            if (r == SnackbarResult.ActionPerformed) vm.restore(it)
+            if (r == SnackbarResult.ActionPerformed) vm.restore(it, listId)
         }
+    }
+    fun scan() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E, Barcode.FORMAT_CODE_128)
+            .build()
+        GmsBarcodeScanning.getClient(ctx, options).startScan()
+            .addOnSuccessListener { b ->
+                val code = b.rawValue ?: return@addOnSuccessListener
+                scope.launch {
+                    val name = vm.lookupBarcode(code)
+                    if (name != null) { add(name); snackbar.showSnackbar("Added $name") } else unknownCode = code
+                }
+            }
+            .addOnFailureListener { e -> scope.launch { snackbar.showSnackbar("Scanner not available: ${e.message ?: "needs Google Play services"}") } }
     }
 
     LazyColumn(
@@ -144,16 +286,26 @@ fun ListTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostState, 
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, shape = RoundedCornerShape(14.dp),
-                    placeholder = { Text("Add an item, e.g. milk") },
+                    placeholder = { Text("Add to ${list.name}") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }))
                 IconButton(onClick = { add() }) { Icon(Icons.Filled.Add, "Add") }
+                IconButton(onClick = ::scan) { Text("▥", style = MaterialTheme.typography.titleLarge) }
             }
         }
         // Type-ahead from your history, or quick chips of things you often buy.
         val chips = if (text.isNotBlank()) completions else favourites.take(8)
         if (chips.isNotEmpty()) item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                chips.forEach { r -> AssistChip(onClick = { add(r.name) }, label = { Text("${aisleIcon(r.aisle)} ${r.name}") }) }
+                chips.forEach { r -> AssistChip(onClick = { add(r.name) }, label = { Text("${aisleIcon(r.aisle)} ${r.name}" + if (r.usualQuantity.isNotBlank()) " ×${r.usualQuantity}" else "") }) }
+            }
+        }
+        if (together.isNotEmpty()) item {
+            Column {
+                Text("Often bought with $lastAdded:", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    together.forEach { r -> SuggestionChip(onClick = { vm.add(r.name) }, label = { Text("+ ${r.name}") }) }
+                    TextButton(onClick = { lastAdded = null }) { Text("Hide") }
+                }
             }
         }
         if (due.isNotEmpty()) item {
@@ -167,12 +319,12 @@ fun ListTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostState, 
                 }
             }
         }
-        if (list.isEmpty()) item {
-            Text("Your list is empty. Add items above — SmartList learns how often you buy things and adds them for you before they run out.",
+        if (list.items.isEmpty()) item {
+            Text("“${list.name}” is empty. Add items above or scan a barcode (▥). SmartList learns how often you buy things and adds them before they run out.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 12.dp))
         }
-        val (todo, done) = list.partition { !it.done }
-        todo.groupBy { it.aisle }.toSortedMap(compareBy { AISLES.keys.indexOf(it).let { i -> if (i < 0) 99 else i } }).forEach { (aisle, items) ->
+        val order = list.order()
+        todo.groupBy { it.aisle }.toSortedMap(compareBy { order.indexOf(it).let { i -> if (i < 0) 99 else i } }).forEach { (aisle, items) ->
             item(key = "a$aisle") { Text("${aisleIcon(aisle)}  $aisle", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 8.dp)) }
             items(items, key = { it.id }) { ItemRow(it, vm, onEdit = { editing = it }, onRemove = { remove(it) }) }
         }
@@ -180,56 +332,114 @@ fun ListTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostState, 
             item(key = "done") { Text("In the basket (${done.size})", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp)) }
             items(done, key = { it.id }) { ItemRow(it, vm, onEdit = { editing = it }, onRemove = { remove(it) }) }
         }
-        if (list.isNotEmpty()) item {
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(enabled = done.isNotEmpty(), onClick = { finishing = true }) { Text("Finish shopping") }
-                OutlinedButton(onClick = {
-                    val t = todo.groupBy { it.aisle }.entries.joinToString("\n\n") { (a, l) -> "$a:\n" + l.joinToString("\n") { "• " + it.name + if (it.quantity.isNotBlank()) " (${it.quantity})" else "" } }
-                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Shopping list\n\n$t"), "Share list"))
-                }) { Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Text(" Share") }
+        if (list.items.isNotEmpty()) item {
+            Column(Modifier.padding(top = 12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = done.isNotEmpty(), onClick = { finishing = true }) { Text("Finish shopping") }
+                    OutlinedButton(onClick = {
+                        val t = todo.groupBy { it.aisle }.toSortedMap(compareBy { order.indexOf(it) }).entries.joinToString("\n\n") { (a, l) ->
+                            "$a:\n" + l.joinToString("\n") { "• " + it.name + if (it.quantity.isNotBlank()) " (${it.quantity})" else "" }
+                        }
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "${list.name}\n\n$t"), "Share list"))
+                    }) { Icon(Icons.Filled.Share, null, Modifier.size(18.dp)); Text(" Share") }
+                }
+                Text("Swipe right to tick · swipe left to delete", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
         }
     }
 
     editing?.let { e -> EditDialog(e, onDismiss = { editing = null }) { n, q, a -> vm.edit(e, n, q, a); editing = null } }
+    unknownCode?.let { code ->
+        var name by remember(code) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { unknownCode = null },
+            title = { Text("New product") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Barcode $code isn't known yet. What is it? It'll be recognised next time.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name, e.g. Feta 400 g") })
+                }
+            },
+            confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { vm.rememberBarcode(code, name); add(name); unknownCode = null }) { Text("Add") } },
+            dismissButton = { TextButton(onClick = { unknownCode = null }) { Text("Cancel") } },
+        )
+    }
     if (finishing) {
-        val doneCount = list.count { it.done }
-        val left = list.count { !it.done }
+        val doneCount = done.size
+        val left = todo.size
+        val toAichef = vm.repo.sendToAichef && vm.aichefInstalled()
+        fun finish(keep: Boolean) {
+            val (n, sent) = vm.finish(keepUnticked = keep); finishing = false
+            scope.launch { snackbar.showSnackbar("Saved $n items to history" + if (sent) " and AIChef's pantry" else "") }
+        }
         AlertDialog(
             onDismissRequest = { finishing = false },
             title = { Text("Finish shopping?") },
-            text = { Text("$doneCount ticked items are saved as today's trip, so SmartList learns how often you buy them." + if (left > 0) "\n\n$left items weren't ticked." else "") },
-            confirmButton = { TextButton(onClick = { val n = vm.finish(keepUnticked = true); finishing = false; scope.launch { snackbar.showSnackbar("Saved $n items to history") } }) { Text(if (left > 0) "Save, keep the rest" else "Save") } },
+            text = {
+                Text("$doneCount ticked items are saved as today's trip, so SmartList learns how often you buy them." +
+                    (if (toAichef) "\n\nThey're also added to your AIChef pantry." else "") + if (left > 0) "\n\n$left items weren't ticked." else "")
+            },
+            confirmButton = { TextButton(onClick = { finish(true) }) { Text(if (left > 0) "Save, keep the rest" else "Save") } },
             dismissButton = {
                 Row {
                     TextButton(onClick = { finishing = false }) { Text("Cancel") }
-                    if (left > 0) TextButton(onClick = { val n = vm.finish(keepUnticked = false); finishing = false; scope.launch { snackbar.showSnackbar("Saved $n items; list cleared") } }) { Text("Save, clear all") }
+                    if (left > 0) TextButton(onClick = { finish(false) }) { Text("Save, clear all") }
                 }
             },
         )
     }
 }
 
+/** Swipe right = tick, swipe left = delete; − / + change the amount. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ItemRow(item: ListItem, vm: ListViewModel, onEdit: () -> Unit, onRemove: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val rhythm = remember(item.name, state.trips) { if (item.auto) Predictor.rhythms(state.trips).firstOrNull { it.key == keyOf(item.name) } else null }
-    Card(Modifier.fillMaxWidth().clickable { vm.toggle(item) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(14.dp)) {
-        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(item.done, { vm.toggle(item) })
-            Column(Modifier.weight(1f).clickable(onClick = onEdit).padding(vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+    val swipe = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
+        when (v) {
+            SwipeToDismissBoxValue.StartToEnd -> { vm.toggle(item); false } // tick, and snap back
+            SwipeToDismissBoxValue.EndToStart -> { onRemove(); true }
+            else -> false
+        }
+    })
+    SwipeToDismissBox(
+        state = swipe,
+        backgroundContent = {
+            val toRight = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            Box(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp))
+                    .background(if (toRight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (toRight) Alignment.CenterStart else Alignment.CenterEnd,
+            ) {
+                if (toRight) Text(if (item.done) "↺ Untick" else "✓ In basket", color = Color.White, fontWeight = FontWeight.Bold)
+                else Icon(Icons.Filled.Delete, "Delete", tint = Color.White)
+            }
+        },
+    ) {
+        Card(Modifier.fillMaxWidth().clickable { vm.toggle(item) }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(14.dp)) {
+            Row(Modifier.padding(start = 4.dp, end = 2.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(item.done, { vm.toggle(item) })
+                Column(Modifier.weight(1f).clickable(onClick = onEdit).padding(vertical = 6.dp)) {
                     Text(item.name, textDecoration = if (item.done) TextDecoration.LineThrough else null,
                         color = if (item.done) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (item.quantity.isNotBlank()) Text("  ${item.quantity}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when {
+                        item.auto && !item.done -> Text("auto · " + (rhythm?.explain(LocalDate.now()) ?: "due by your usual rhythm"),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        item.note.isNotBlank() -> Text(item.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
                 }
-                if (item.auto && !item.done) Text("auto · " + (rhythm?.explain(LocalDate.now()) ?: "due by your usual rhythm"),
-                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!item.done) {
+                    TextButton(onClick = { vm.step(item, -1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(36.dp)) { Text("−") }
+                    Text(item.quantity.ifBlank { "1" }, Modifier.widthIn(min = 20.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    TextButton(onClick = { vm.step(item, +1) }, contentPadding = PaddingValues(0.dp), modifier = Modifier.width(36.dp)) { Text("+") }
+                } else if (item.quantity.isNotBlank()) Text(item.quantity, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            IconButton(onClick = onRemove) { Icon(Icons.Filled.Close, "Remove", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
+
 
 @Composable
 private fun EditDialog(item: ListItem, onDismiss: () -> Unit, onSave: (String, String, String) -> Unit) {
@@ -299,7 +509,7 @@ fun SuggestionsTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHost
                     Text(aisleIcon(r.aisle), Modifier.padding(end = 10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("every ${humanDays(r.everyDays!!)} · bought ${r.timesBought}×" + if (r.regularity >= 0.75) " · very regular" else "",
+                        Text("every ${humanDays(r.everyDays!!)} · bought ${r.timesBought}×" + (if (r.usualQuantity.isNotBlank()) " · usually ${r.usualQuantity}" else "") + if (r.regularity >= 0.75) " · very regular" else "",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Text(if (r.key in onList) "on list" else if (until < 0) "overdue" else "in $until d", style = MaterialTheme.typography.labelMedium,
@@ -342,7 +552,7 @@ fun HistoryTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostStat
         items(state.trips, key = { it.id }) { t ->
             Card(Modifier.fillMaxWidth().clickable { open = t }, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(16.dp)) {
                 Column(Modifier.padding(14.dp)) {
-                    Row { Text(t.date.nice(), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)); Text("${t.items.size} items", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                    Row { Text(t.date.nice() + if (t.listName.isNotBlank()) " · ${t.listName}" else "", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)); Text("${t.items.size} items", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
                     Text(t.items.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -354,7 +564,7 @@ fun HistoryTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostStat
         var confirmDelete by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { open = null },
-            title = { Text(t.date.nice()) },
+            title = { Text(t.date.nice() + if (t.listName.isNotBlank()) " · ${t.listName}" else "") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 400.dp)) {
                     items(t.items.indices.toList()) { i ->
@@ -368,7 +578,7 @@ fun HistoryTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostStat
             confirmButton = { TextButton(onClick = {
                 val n = vm.shopAgain(t.items.filterIndexed { i, _ -> checks[i] }); open = null
                 scope.launch { snackbar.showSnackbar(if (n == 0) "Those are already on your list" else "Added $n to your list") }
-            }) { Text("Shop again (${checks.count { it }})") } },
+            }) { Text("Add ${checks.count { it }} to this list") } },
             dismissButton = { Row { TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }; TextButton(onClick = { open = null }) { Text("Close") } } },
         )
         if (confirmDelete) AlertDialog(
@@ -426,6 +636,7 @@ fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit) {
     var autoAdd by remember { mutableStateOf(vm.repo.autoAdd) }
     var notify by remember { mutableStateOf(vm.repo.notify) }
     var lead by remember { mutableIntStateOf(vm.repo.leadDays) }
+    var toAichef by remember { mutableStateOf(vm.repo.sendToAichef) }
     var pending by remember { mutableStateOf<State?>(null) }
     var clear by remember { mutableStateOf(false) }
     val fileName = "smartlist-backup-${LocalDate.now()}.json"
@@ -475,8 +686,19 @@ fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit) {
                     TextButton(onClick = { if (lead < 7) { lead++; vm.repo.leadDays = lead } }) { Text("+") }
                 }
             }
+            Panel("AIChef") {
+                val installed = vm.aichefInstalled()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Send bought items to AIChef's pantry")
+                        Text(if (installed) "When you finish shopping, what you bought is added to AIChef. AIChef's \"running low\" and \"add missing\" buttons add to this list."
+                            else "AIChef isn't installed on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(toAichef && installed, { toAichef = it; vm.repo.sendToAichef = it }, enabled = installed)
+                }
+            }
             Panel("Backup & transfer") {
-                Text("Your list, all past trips and what you've taught SmartList, in one file — to move to another phone or keep a copy.", style = MaterialTheme.typography.bodySmall)
+                Text("All your lists, past trips, aisle orders and learned barcodes, in one file — to move to another phone or keep a copy.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { saver.launch(fileName) }) { Text("Save to file") }
                     FilledTonalButton(onClick = {
@@ -498,7 +720,7 @@ fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { pending = null },
             title = { Text("Import backup?") },
-            text = { Text("${b.trips.size} past trips and ${b.list.size} items on the list.\n\nReplace: this phone becomes exactly like the backup.\nMerge: adds trips and items you don't have (no duplicates).") },
+            text = { Text("${b.lists.size} lists (${b.lists.sumOf { it.items.size }} items) and ${b.trips.size} past trips.\n\nReplace: this phone becomes exactly like the backup.\nMerge: adds lists, items and trips you don't have (no duplicates).") },
             confirmButton = { TextButton(onClick = { vm.importBackup(b, true); pending = null; scope.launch { snackbar.showSnackbar("Replaced with the backup") } }) { Text("Replace", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { Row { TextButton(onClick = { pending = null }) { Text("Cancel") }; TextButton(onClick = { vm.importBackup(b, false); pending = null; scope.launch { snackbar.showSnackbar("Merged") } }) { Text("Merge") } } },
         )

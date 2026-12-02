@@ -366,7 +366,7 @@ fun AtHomeTab(vm: PantryViewModel, pad: PaddingValues, snackbar: SnackbarHostSta
         vm.delete(it)
         scope.launch { if (snackbar.showSnackbar("${it.name} used up", actionLabel = "Undo", duration = androidx.compose.material3.SnackbarDuration.Short) == androidx.compose.material3.SnackbarResult.ActionPerformed) vm.upsert(it) }
     }
-    fun low(it: Item) { vm.addToShopping(listOf(it.name to "running low")); scope.launch { snackbar.showSnackbar("${it.name} added to shopping list") } }
+    fun low(it: Item) { vm.addToShopping(listOf(it.name to "running low")); scope.launch { snackbar.showSnackbar("${it.name} added to " + if (vm.usesSmartList()) "SmartList" else "shopping list") } }
 
     val cat = category
     Box(Modifier.fillMaxSize()) {
@@ -610,7 +610,7 @@ fun RecipeScreen(vm: PantryViewModel, json: JSONObject, onBack: () -> Unit) {
                         }
                     }
                     if (r.missing.isNotEmpty()) FilledTonalButton(onClick = {
-                        vm.addToShopping(r.missing.map { it.name to "for ${r.title}" }); scope.launch { snackbar.showSnackbar("Added ${r.missing.size} to your shopping list") }
+                        vm.addToShopping(r.missing.map { it.name to "for ${r.title}" }); scope.launch { snackbar.showSnackbar("Added ${r.missing.size} to " + if (vm.usesSmartList()) "SmartList" else "your shopping list") }
                     }) { Text("Add ${r.missing.size} missing to shopping list") }
                 }
             }
@@ -657,12 +657,22 @@ fun ShoppingTab(vm: PantryViewModel, pad: PaddingValues, snackbar: SnackbarHostS
     val scope = rememberCoroutineScope()
     val list by vm.shopping.collectAsStateWithLifecycle()
     var text by remember { mutableStateOf("") }
-    fun add() { if (text.isNotBlank()) { vm.addToShopping(listOf(text.trim() to "")); text = "" } }
+    val ctx = LocalContext.current
+    val smart = vm.usesSmartList()
+    fun add() { if (text.isNotBlank()) { vm.addToShopping(listOf(text.trim() to "")); if (smart) scope.launch { snackbar.showSnackbar("Added ${text.trim()} to SmartList") }; text = "" } }
     LazyColumn(
         Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 4.dp, bottom = pad.calculateBottomPadding() + 24.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        if (smart) item {
+            Panel(color = MaterialTheme.colorScheme.primaryContainer) {
+                Text("Your shopping list is in SmartList", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text("\"Running low\" and missing recipe ingredients go there, and what you buy comes back into your pantry when you finish shopping.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Button(onClick = { com.aicodeplace.pantry.data.SmartListBridge.open(ctx) }) { Text("Open SmartList") }
+            }
+        }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(text, { text = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Add to shopping list") },
@@ -780,6 +790,7 @@ fun SettingsScreen(vm: PantryViewModel, onBack: () -> Unit) {
     var language by remember { mutableStateOf(s.language) }
     var diet by remember { mutableStateOf(s.diet) }
     var servings by remember { mutableIntStateOf(s.servings) }
+    var useSmart by remember { mutableStateOf(s.useSmartList) }
     fun save() {
         s.provider = provider; s.claudeKey = claudeKey.trim(); s.claudeModel = claudeModel.trim().ifEmpty { ClaudeVision.DEFAULT_MODEL }
         s.geminiKey = geminiKey.trim(); s.geminiModel = geminiModel.trim().ifEmpty { GeminiVision.DEFAULT_MODEL }
@@ -794,6 +805,18 @@ fun SettingsScreen(vm: PantryViewModel, onBack: () -> Unit) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BackupPanel(vm)
+            Panel("Shopping list") {
+                val ctx = LocalContext.current
+                val installed = remember { com.aicodeplace.pantry.data.SmartListBridge.installed(ctx) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use the SmartList app")
+                        Text(if (installed) "Missing and running-low items go to SmartList; what you buy there comes back into your pantry."
+                            else "Install SmartList to share one shopping list with AIChef.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(useSmart && installed, { useSmart = it; s.useSmartList = it }, enabled = installed)
+                }
+            }
             Panel("Cooking") {
                 OutlinedTextField(diet, { diet = it }, Modifier.fillMaxWidth(), label = { Text("Diet & allergies, e.g. vegetarian, no nuts") })
                 Row(verticalAlignment = Alignment.CenterVertically) {

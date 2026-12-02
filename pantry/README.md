@@ -22,6 +22,8 @@ Download **[AIChef.apk](https://github.com/AICodePlace/electonics/releases/downl
 ## Shopping
 Add items yourself or from recipes, tick them off in the shop, then tap **Bought: move ticked to pantry**.
 
+**With SmartList installed** (Settings → Shopping list → *Use the SmartList app*, on by default), running-low and missing recipe items go to SmartList instead. What you buy there comes back into the pantry automatically when you finish shopping.
+
 ## Backup & transfer (Settings)
 - **Save to file** or **Share…** writes everything to one file, `aichef-backup-<date>.json`: items at home (with categories, amounts and dates), the shopping list, favourite recipes and preferences. Save it to Downloads, Drive, USB or your NAS, or send it by email, Bluetooth or Nearby Share.
 - **Import from file…** on the other phone shows what's in the backup, then offers:

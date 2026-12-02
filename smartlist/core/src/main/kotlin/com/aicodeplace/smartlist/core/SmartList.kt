@@ -8,7 +8,7 @@ import java.util.UUID
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** Aisles, in a typical walk through a supermarket. */
+/** Aisles, in a typical walk through a supermarket (each list can reorder them). */
 val AISLES: LinkedHashMap<String, String> = linkedMapOf(
     "Fruit & veg" to "🥕", "Bakery" to "🍞", "Meat & fish" to "🥩", "Dairy & eggs" to "🧀", "Cupboard" to "🥫",
     "Herbs & spices" to "🧂", "Frozen" to "🧊", "Drinks" to "🧃", "Snacks & sweets" to "🍫", "Household" to "🧽",
@@ -20,7 +20,7 @@ fun aisleIcon(a: String) = AISLES[a] ?: "🛒"
 /** Same item, however it was typed: "Olive Oil " and "olive oil" are one item. */
 fun keyOf(name: String) = name.trim().lowercase().replace(Regex("\\s+"), " ")
 
-/** A line on the current shopping list. [auto] = added because it's due by your usual rhythm. */
+/** A line on a shopping list. [auto] = added because it's due by your usual rhythm. */
 data class ListItem(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
@@ -41,14 +41,44 @@ data class ListItem(
     }
 }
 
-/** One finished shopping trip: what was bought, on which day. */
-data class Trip(val id: String = UUID.randomUUID().toString(), val date: LocalDate, val items: List<ListItem>) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("date", date.toString()).put("items", JSONArray(items.map { it.toJson() }))
+/** One shopping list (e.g. "Supermarket", "Pharmacy"), with the aisle order of that shop. */
+data class ShopList(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val items: List<ListItem> = emptyList(),
+    val aisleOrder: List<String> = AISLES.keys.toList(),
+) {
+    /** Aisle order with any aisles missing from a saved order appended. */
+    fun order(): List<String> = aisleOrder.filter { it in AISLES } + AISLES.keys.filter { it !in aisleOrder }
+
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("aisleOrder", JSONArray(aisleOrder))
+        .put("items", JSONArray(items.map { it.toJson() }))
+
+    companion object {
+        fun fromJson(o: JSONObject) = ShopList(
+            o.optString("id").ifBlank { UUID.randomUUID().toString() }, o.optString("name", "Shopping"),
+            o.optJSONArray("items")?.let { a -> (0 until a.length()).map { ListItem.fromJson(a.getJSONObject(it)) } } ?: emptyList(),
+            o.optJSONArray("aisleOrder")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: AISLES.keys.toList(),
+        )
+    }
+}
+
+/** One finished shopping trip: what was bought, on which day, from which list. */
+data class Trip(
+    val id: String = UUID.randomUUID().toString(),
+    val date: LocalDate,
+    val items: List<ListItem>,
+    val listId: String = "",
+    val listName: String = "",
+) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("date", date.toString()).put("listId", listId).put("listName", listName)
+        .put("items", JSONArray(items.map { it.toJson() }))
 
     companion object {
         fun fromJson(o: JSONObject) = Trip(
             o.optString("id").ifBlank { UUID.randomUUID().toString() }, LocalDate.parse(o.getString("date")),
             o.optJSONArray("items")?.let { a -> (0 until a.length()).map { ListItem.fromJson(a.getJSONObject(it)) } } ?: emptyList(),
+            o.optString("listId"), o.optString("listName"),
         )
     }
 }
@@ -64,7 +94,10 @@ data class Rhythm(
     val lastBought: LocalDate,
     /** 0–1: how regular the purchases are (1 = like clockwork). */
     val regularity: Double,
+    /** The amount you usually buy (most common of your recent purchases), or "". */
     val usualQuantity: String,
+    /** The list it was last bought from. */
+    val lastListId: String,
 ) {
     fun nextDue(): LocalDate? = everyDays?.let { lastBought.plusDays(it.toLong()) }
     fun daysUntilDue(today: LocalDate): Long? = nextDue()?.let { ChronoUnit.DAYS.between(today, it) }
@@ -91,29 +124,44 @@ data class Suggestion(val rhythm: Rhythm, val daysUntil: Long) {
     val overdue get() = daysUntil < 0
 }
 
+/** Quantity helpers for the − / + buttons: "2" → "3", "2 kg" → "3 kg", "" → "2". */
+object Qty {
+    private val lead = Regex("^\\s*(\\d+)(.*)$")
+    fun step(q: String, by: Int): String {
+        val m = lead.find(q)
+        val (n, rest) = if (m != null) m.groupValues[1].toInt() to m.groupValues[2] else (if (q.isBlank()) 1 else return q) to ""
+        val next = (n + by).coerceAtLeast(1)
+        return if (next == 1 && rest.isBlank()) "" else "$next$rest"
+    }
+}
+
 /**
- * Learns how often you buy each item from finished trips and tells you what's due.
- *  - Several purchases on the same day count once.
- *  - The interval is the median gap between purchases (robust to the odd early / late trip).
- *  - An item is "due" when its next date is within [leadDays] (or within 15% of its interval, if
- *    that's longer) — so you buy it just before it runs out.
+ * Learns from finished trips:
+ *  - how often each item is bought (median gap between purchase days, robust to the odd early/late trip),
+ *  - when it's next due (suggested within [leadDays], or 15% of its interval if longer),
+ *  - how much you usually buy, which list you buy it from, and what you buy it together with.
  */
 object Predictor {
     fun rhythms(trips: List<Trip>): List<Rhythm> {
-        val byKey = HashMap<String, MutableList<Pair<LocalDate, ListItem>>>()
-        for (t in trips) for (i in t.items) byKey.getOrPut(keyOf(i.name)) { ArrayList() }.add(t.date to i)
+        val byKey = HashMap<String, MutableList<Pair<Trip, ListItem>>>()
+        for (t in trips) for (i in t.items) byKey.getOrPut(keyOf(i.name)) { ArrayList() }.add(t to i)
         return byKey.map { (key, list) ->
-            val dates = list.map { it.first }.distinct().sorted()
+            val sorted = list.sortedBy { it.first.date }
+            val dates = sorted.map { it.first.date }.distinct()
             val gaps = dates.zipWithNext { a, b -> ChronoUnit.DAYS.between(a, b).toInt() }.filter { it > 0 }
-            val latest = list.maxBy { it.first }.second
+            val (lastTrip, latest) = sorted.last()
             val every = if (gaps.isEmpty()) null else median(gaps).coerceAtLeast(1)
             val regularity = if (gaps.size < 2) (if (gaps.size == 1) 0.5 else 0.0) else {
                 val mean = gaps.average()
                 val sd = sqrt(gaps.sumOf { (it - mean) * (it - mean) } / gaps.size)
                 (1.0 - (sd / mean)).coerceIn(0.0, 1.0)
             }
-            Rhythm(key, latest.name, latest.aisle, dates.size, every, dates.last(), regularity,
-                list.map { it.second.quantity }.filter { it.isNotBlank() }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: "")
+            // Usual amount: most common among the last 5 purchases (newest wins a tie).
+            val recentQty = sorted.takeLast(5).map { it.second.quantity.trim() }.filter { it.isNotEmpty() }
+            val usual = recentQty.groupingBy { it }.eachCount().let { counts ->
+                recentQty.reversed().maxByOrNull { counts[it] ?: 0 } ?: ""
+            }
+            Rhythm(key, latest.name, latest.aisle, dates.size, every, dates.last(), regularity, usual, lastTrip.listId)
         }
     }
 
@@ -132,12 +180,26 @@ object Predictor {
     fun favourites(trips: List<Trip>, exclude: Set<String>, limit: Int = 12): List<Rhythm> =
         rhythms(trips).filter { it.key !in exclude }.sortedWith(compareByDescending<Rhythm> { it.timesBought }.thenByDescending { it.lastBought }).take(limit)
 
-    /** Names from history starting with / containing what's typed, best matches first. */
+    /** Names from history containing what's typed, those starting with it first. */
     fun complete(trips: List<Trip>, typed: String, exclude: Set<String>, limit: Int = 6): List<Rhythm> {
         val q = keyOf(typed)
         if (q.isEmpty()) return emptyList()
         return rhythms(trips).filter { it.key !in exclude && it.key.contains(q) }
             .sortedWith(compareBy<Rhythm> { !it.key.startsWith(q) }.thenByDescending { it.timesBought }).take(limit)
+    }
+
+    /**
+     * "Often bought with": items that were in the same trip as [key] at least [minTogether] times and in
+     * at least [minShare] of the trips that had [key]. Best first.
+     */
+    fun boughtWith(trips: List<Trip>, key: String, exclude: Set<String>, minTogether: Int = 2, minShare: Double = 0.4, limit: Int = 4): List<Rhythm> {
+        val withKey = trips.filter { t -> t.items.any { keyOf(it.name) == key } }
+        if (withKey.size < minTogether) return emptyList()
+        val counts = HashMap<String, Int>()
+        for (t in withKey) t.items.map { keyOf(it.name) }.toSet().filter { it != key }.forEach { counts[it] = (counts[it] ?: 0) + 1 }
+        val byKey = rhythms(trips).associateBy { it.key }
+        return counts.filter { (k, c) -> c >= minTogether && c.toDouble() / withKey.size >= minShare && k !in exclude }
+            .entries.sortedByDescending { it.value }.mapNotNull { byKey[it.key] }.take(limit)
     }
 
     /** When an auto-added item is removed: don't re-add it until halfway through its next cycle. */
@@ -175,52 +237,82 @@ object Aisles {
     fun guess(name: String, learned: Map<String, String> = emptyMap()): String {
         learned[keyOf(name)]?.let { return it }
         val n = " " + keyOf(name) + " "
-        // Longest matching keyword wins ("ice cream" before "cream", "olive oil" → oil → Cupboard).
+        // Longest matching keyword wins ("ice cream" before "cream").
         return words.flatMap { (aisle, ws) -> ws.map { it to aisle } }
             .filter { (w, _) -> n.contains(w) }
             .maxByOrNull { it.first.length }?.second ?: "Other"
     }
 }
 
-/** The whole app state, also the backup file format. */
+/** Items sent to / from AIChef are validated before use (another app is the sender). */
+object Incoming {
+    fun clean(names: List<String>?, max: Int = 50): List<String> =
+        names.orEmpty().map { it.replace(Regex("[\\p{Cntrl}]"), " ").trim().take(80) }.filter { it.isNotEmpty() }.distinctBy(::keyOf).take(max)
+}
+
+/** The whole app state; also the backup file format. */
 data class State(
-    val list: List<ListItem> = emptyList(),
+    val lists: List<ShopList> = listOf(ShopList(name = DEFAULT_LIST)),
+    val activeId: String = lists.first().id,
     val trips: List<Trip> = emptyList(),
     /** key → don't auto-add again before this date. */
     val snoozed: Map<String, LocalDate> = emptyMap(),
     /** key → aisle the user chose for that item. */
     val aisles: Map<String, String> = emptyMap(),
+    /** barcode → product name (learned from scans). */
+    val barcodes: Map<String, String> = emptyMap(),
 ) {
-    fun toJson(): JSONObject = JSONObject().put("kind", KIND).put("version", 1)
-        .put("list", JSONArray(list.map { it.toJson() })).put("trips", JSONArray(trips.map { it.toJson() }))
-        .put("snoozed", JSONObject(snoozed.mapValues { it.value.toString() })).put("aisles", JSONObject(aisles))
+    val active: ShopList get() = lists.firstOrNull { it.id == activeId } ?: lists.first()
 
-    /** Adds [incoming]'s trips (no duplicates), list items not already on the list, and aisle choices. */
+    /** Keys on any list (so nothing is suggested twice). */
+    fun onAnyList(): Set<String> = lists.flatMap { l -> l.items.map { keyOf(it.name) } }.toSet()
+
+    fun mapList(id: String, f: (ShopList) -> ShopList) = copy(lists = lists.map { if (it.id == id) f(it) else it })
+
+    /** Which list an item belongs on: where you last bought it, else the active list. */
+    fun listFor(r: Rhythm): ShopList = lists.firstOrNull { it.id == r.lastListId } ?: active
+
+    fun toJson(): JSONObject = JSONObject().put("kind", KIND).put("version", VERSION).put("activeId", activeId)
+        .put("lists", JSONArray(lists.map { it.toJson() })).put("trips", JSONArray(trips.map { it.toJson() }))
+        .put("snoozed", JSONObject(snoozed.mapValues { it.value.toString() })).put("aisles", JSONObject(aisles)).put("barcodes", JSONObject(barcodes))
+
+    /** Adds [incoming]'s trips (no duplicates), its lists' items (into the same-named list, no duplicates), and learned names/aisles. */
     fun mergedWith(incoming: State): State {
-        val tripKeys = trips.map { t -> t.date.toString() + "|" + t.items.map { keyOf(it.name) }.sorted().joinToString(",") }.toMutableSet()
-        val newTrips = incoming.trips.filter { t -> tripKeys.add(t.date.toString() + "|" + t.items.map { keyOf(it.name) }.sorted().joinToString(",")) }
-        val onList = list.map { keyOf(it.name) }.toMutableSet()
+        fun tripKey(t: Trip) = t.date.toString() + "|" + t.items.map { keyOf(it.name) }.sorted().joinToString(",")
+        val seen = trips.map(::tripKey).toMutableSet()
+        var lists = this.lists
+        for (l in incoming.lists) {
+            val target = lists.firstOrNull { it.name.equals(l.name, true) }
+            lists = if (target == null) lists + l else lists.map { t ->
+                if (t.id != target.id) t else {
+                    val have = t.items.map { keyOf(it.name) }.toMutableSet()
+                    t.copy(items = t.items + l.items.filter { have.add(keyOf(it.name)) })
+                }
+            }
+        }
         return copy(
-            list = list + incoming.list.filter { onList.add(keyOf(it.name)) },
-            trips = (trips + newTrips).sortedByDescending { it.date },
+            lists = lists,
+            trips = (trips + incoming.trips.filter { seen.add(tripKey(it)) }).sortedByDescending { it.date },
             aisles = incoming.aisles + aisles,
+            barcodes = incoming.barcodes + barcodes,
         )
     }
 
     companion object {
         const val KIND = "smartlist-backup"
+        const val VERSION = 2
+        const val DEFAULT_LIST = "Supermarket"
 
         fun fromJson(j: JSONObject): State {
             require(j.optString("kind", KIND) == KIND) { "That file isn't a SmartList backup" }
-            require(j.optInt("version", 1) <= 1) { "This backup was made by a newer SmartList — update the app first" }
+            require(j.optInt("version", 1) <= VERSION) { "This backup was made by a newer SmartList — update the app first" }
             fun <T> arr(k: String, f: (JSONObject) -> T) = j.optJSONArray(k)?.let { a -> (0 until a.length()).mapNotNull { runCatching { f(a.getJSONObject(it)) }.getOrNull() } } ?: emptyList()
-            val sn = j.optJSONObject("snoozed")
-            val ai = j.optJSONObject("aisles")
-            return State(
-                arr("list", ListItem::fromJson), arr("trips", Trip::fromJson).sortedByDescending { it.date },
-                sn?.keys()?.asSequence()?.associateWith { LocalDate.parse(sn.getString(it)) } ?: emptyMap(),
-                ai?.keys()?.asSequence()?.associateWith { ai.getString(it) } ?: emptyMap(),
-            )
+            fun map(k: String) = j.optJSONObject(k)?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: emptyMap()
+            // Version 1 had a single list in "list".
+            val lists = arr("lists", ShopList::fromJson).ifEmpty { listOf(ShopList(name = DEFAULT_LIST, items = arr("list", ListItem::fromJson))) }
+            val active = j.optString("activeId").takeIf { id -> lists.any { it.id == id } } ?: lists.first().id
+            val trips = arr("trips", Trip::fromJson).map { t -> if (t.listId.isEmpty() && lists.size == 1) t.copy(listId = lists[0].id, listName = lists[0].name) else t }
+            return State(lists, active, trips.sortedByDescending { it.date }, map("snoozed").mapValues { LocalDate.parse(it.value) }, map("aisles"), map("barcodes"))
         }
 
         /** Reads a backup file's text, with readable errors. */

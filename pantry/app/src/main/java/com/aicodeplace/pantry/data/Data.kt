@@ -56,6 +56,10 @@ class Settings(context: Context) {
     var servings: Int
         get() = p.getInt("servings", 2)
         set(v) = p.edit().putInt("servings", v).apply()
+    /** Send "running low" / missing recipe items to the SmartList app (when installed) instead of the built-in list. */
+    var useSmartList: Boolean
+        get() = p.getBoolean("useSmartList", true)
+        set(v) = p.edit().putBoolean("useSmartList", v).apply()
 
     private fun secret(k: String) = p.getString(k, null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: ""
     private fun setSecret(k: String, v: String) = p.edit().putString(k, if (v.isEmpty()) null else encrypt(v)).apply()
@@ -133,4 +137,47 @@ fun toJpeg(context: Context, uri: Uri, maxPx: Int = 1568): ByteArray {
         context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = s }) }!!
     }
     return ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()
+}
+
+/** Talks to the SmartList app: adds items to its shopping list. */
+object SmartListBridge {
+    private const val PACKAGE = "com.aicodeplace.smartlist"
+    private const val RECEIVER = "com.aicodeplace.smartlist.data.AddItemsReceiver"
+
+    fun installed(context: Context) = runCatching { context.packageManager.getPackageInfo(PACKAGE, 0) }.isSuccess
+
+    fun send(context: Context, names: List<String>) {
+        context.sendBroadcast(
+            android.content.Intent("com.aicodeplace.smartlist.ADD_ITEMS").setComponent(android.content.ComponentName(PACKAGE, RECEIVER))
+                .putStringArrayListExtra("names", ArrayList(names)).putExtra("source", "AIChef"),
+        )
+    }
+
+    fun open(context: Context) {
+        context.packageManager.getLaunchIntentForPackage(PACKAGE)?.let { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+}
+
+/**
+ * SmartList sends what you bought here when you finish shopping: new things are added to the
+ * pantry (category and storage place guessed from the name); things you already have are kept once.
+ * Another app is the sender, so names are cleaned and limited.
+ */
+class AddPantryReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        if (intent.action != "com.aicodeplace.aichef.ADD_PANTRY") return
+        val names = intent.getStringArrayListExtra("names").orEmpty()
+        val qty = intent.getStringArrayListExtra("quantities").orEmpty()
+        val clean = names.mapIndexed { i, n -> n.replace(Regex("[\\p{Cntrl}]"), " ").trim().take(80) to qty.getOrNull(i)?.trim()?.take(30).orEmpty() }
+            .filter { it.first.isNotEmpty() }.distinctBy { it.first.lowercase() }.take(100)
+        if (clean.isEmpty()) return
+        val store = PantryStore(context)
+        val items = store.items()
+        val today = java.time.LocalDate.now()
+        val add = clean.filter { (n, _) -> com.aicodeplace.pantry.core.Match.find(n, items) == null }.map { (n, q) ->
+            val cat = com.aicodeplace.pantry.core.normalizeCategory("", n)
+            Item(name = n, category = cat, location = com.aicodeplace.pantry.core.defaultLocationFor(cat), quantity = q, added = today, notes = "from SmartList")
+        }
+        if (add.isNotEmpty()) store.saveItems(items + add)
+    }
 }

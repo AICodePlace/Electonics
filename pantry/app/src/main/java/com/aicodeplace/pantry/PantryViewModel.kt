@@ -19,6 +19,7 @@ import com.aicodeplace.pantry.data.PantryStore
 import com.aicodeplace.pantry.data.Provider
 import com.aicodeplace.pantry.data.Settings
 import com.aicodeplace.pantry.data.ShopItem
+import com.aicodeplace.pantry.data.SmartListBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +65,14 @@ class PantryViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------- shopping
 
+    /** True when shopping items go to the SmartList app. */
+    fun usesSmartList() = settings.useSmartList && SmartListBridge.installed(getApplication())
+
+    /** Re-reads the pantry (SmartList may have added bought items while this app was in the background). */
+    fun reload() { _items.value = store.items().sortedBy { it.name.lowercase() }; _shopping.value = store.shopping() }
+
     fun addToShopping(names: List<Pair<String, String>>) {
+        if (usesSmartList()) { SmartListBridge.send(getApplication(), names.map { it.first }); return }
         val have = _shopping.value.map { it.name.lowercase() }.toSet()
         setShopping(_shopping.value + names.filter { it.first.lowercase() !in have }.map { ShopItem(it.first, it.second) })
     }

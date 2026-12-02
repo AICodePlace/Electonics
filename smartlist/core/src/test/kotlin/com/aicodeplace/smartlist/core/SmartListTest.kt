@@ -61,16 +61,74 @@ class SmartListTest {
         assertEquals("week", humanDays(7)); assertEquals("10 days", humanDays(10)); assertEquals("2 months", humanDays(61))
     }
 
-    @Test fun backupRoundTripAndMerge() {
-        val s = State(listOf(ListItem(name = "Bread", aisle = "Bakery")), trips, mapOf("milk" to today), mapOf("birthday cake" to "Bakery"))
+    @Test fun quantityLearningAndSteps() {
+        val t = listOf(
+            Trip(date = today.minusDays(30), items = listOf(ListItem(name = "Milk", quantity = "1"))),
+            Trip(date = today.minusDays(20), items = listOf(ListItem(name = "Milk", quantity = "2"))),
+            Trip(date = today.minusDays(10), items = listOf(ListItem(name = "Milk", quantity = "2"))),
+            Trip(date = today.minusDays(3), items = listOf(ListItem(name = "Milk", quantity = ""))),
+        )
+        assertEquals("2", Predictor.rhythms(t).single().usualQuantity)
+        assertEquals("2", Qty.step("", 1)); assertEquals("3 kg", Qty.step("2 kg", 1)); assertEquals("", Qty.step("2", -1))
+        assertEquals("a bunch", Qty.step("a bunch", 1)); assertEquals("", Qty.step("1", -1))
+    }
+
+    @Test fun boughtTogether() {
+        val t = listOf(
+            trip(40, "Spaghetti", "Tomato sauce", "Parmesan", "Milk"), trip(30, "Spaghetti", "Tomato sauce", "Bread"),
+            trip(20, "Spaghetti", "Tomato sauce", "Parmesan"), trip(10, "Milk", "Bread"), trip(5, "Spaghetti", "Basil"),
+        )
+        assertEquals(listOf("tomato sauce", "parmesan"), Predictor.boughtWith(t, "spaghetti", emptySet()).map { it.key })
+        assertEquals(listOf("parmesan"), Predictor.boughtWith(t, "spaghetti", setOf("tomato sauce")).map { it.key }) // already on list
+        assertTrue(Predictor.boughtWith(t, "basil", emptySet()).isEmpty()) // bought once: no pattern yet
+    }
+
+    @Test fun severalListsAndWhereDueItemsGo() {
+        val market = ShopList(name = "Market"); val pharmacy = ShopList(name = "Pharmacy")
+        val trips = listOf(
+            Trip(date = today.minusDays(60), items = listOf(ListItem(name = "Vitamins")), listId = pharmacy.id),
+            Trip(date = today.minusDays(30), items = listOf(ListItem(name = "Vitamins")), listId = pharmacy.id),
+        )
+        val st = State(lists = listOf(market, pharmacy), activeId = market.id, trips = trips)
+        val r = Predictor.due(st.trips, today).single().rhythm
+        assertEquals("Pharmacy", st.listFor(r).name) // goes on the list it's bought from, not the open one
+        assertEquals(setOf("bread"), st.mapList(market.id) { it.copy(items = listOf(ListItem(name = "Bread"))) }.onAnyList())
+        // Aisle order: saved order first, new aisles appended.
+        assertEquals(listOf("Bakery", "Drinks"), ShopList(name = "x", aisleOrder = listOf("Bakery", "Drinks")).order().take(2))
+        assertEquals(AISLES.size, ShopList(name = "x", aisleOrder = listOf("Bakery")).order().size)
+    }
+
+    @Test fun incomingFromOtherAppIsCleaned() {
+        assertEquals(listOf("Milk", "Eggs"), Incoming.clean(listOf(" Milk ", "milk", "", "Eggs\n")))
+        assertEquals(50, Incoming.clean((1..80).map { "item $it" }).size)
+        assertEquals(80, Incoming.clean(listOf("x".repeat(500))).single().length)
+    }
+
+    @Test fun backupRoundTripMigrationAndMerge() {
+        val a = ShopList(name = "Supermarket", items = listOf(ListItem(name = "Bread", aisle = "Bakery")), aisleOrder = listOf("Bakery", "Fruit & veg"))
+        val b = ShopList(name = "Pharmacy")
+        val s = State(listOf(a, b), b.id, trips, mapOf("milk" to today), mapOf("birthday cake" to "Bakery"), mapOf("5201234567890" to "Feta 400 g"))
         val back = State.parseBackup(s.toJson().toString(2))
-        assertEquals(s.list, back.list); assertEquals(trips.sortedByDescending { it.date }, back.trips)
-        assertEquals(today, back.snoozed["milk"]); assertEquals("Bakery", back.aisles["birthday cake"])
-        val merged = back.mergedWith(s)
-        assertEquals(back.trips.size, merged.trips.size) // no duplicate trips
-        assertEquals(1, merged.list.size)
+        assertEquals(s.lists, back.lists); assertEquals(b.id, back.activeId); assertEquals(trips.sortedByDescending { it.date }, back.trips)
+        assertEquals(today, back.snoozed["milk"]); assertEquals("Bakery", back.aisles["birthday cake"]); assertEquals("Feta 400 g", back.barcodes["5201234567890"])
+
+        // Version 1 files (single "list") still import.
+        val v1 = JSONObject().put("kind", "smartlist-backup").put("version", 1)
+            .put("list", org.json.JSONArray().put(ListItem(name = "Eggs").toJson()))
+            .put("trips", org.json.JSONArray().put(trips[0].copy(listId = "").toJson()))
+        val old = State.parseBackup(v1.toString())
+        assertEquals("Supermarket", old.lists.single().name); assertEquals("Eggs", old.active.items.single().name)
+        assertEquals(old.lists.single().id, old.trips.single().listId)
+
+        // Merge: same-named list gets the new items once, trips aren't duplicated.
+        val merged = back.mergedWith(old)
+        assertEquals(2, merged.lists.size)
+        assertEquals(listOf("Bread", "Eggs"), merged.lists.first { it.name == "Supermarket" }.items.map { it.name })
+        assertEquals(back.trips.size, merged.trips.size)
+        assertEquals(merged, merged.mergedWith(old)) // importing twice changes nothing
+
         try { State.parseBackup("{\"kind\":\"aichef-backup\"}"); fail() } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("SmartList")) }
         try { State.parseBackup("not json"); fail() } catch (e: IllegalArgumentException) {}
-        assertEquals(0, State.fromJson(JSONObject()).trips.size)
+        try { State.parseBackup("{\"kind\":\"smartlist-backup\",\"version\":9}"); fail() } catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("newer")) }
     }
 }

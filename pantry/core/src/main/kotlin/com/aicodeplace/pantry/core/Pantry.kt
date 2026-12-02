@@ -17,6 +17,15 @@ val CATEGORIES: List<String> = CATEGORY_ICONS.keys.toList()
 
 fun categoryIcon(c: String) = CATEGORY_ICONS[c] ?: "📦"
 
+/** Where things in a category are usually kept. */
+fun defaultLocationFor(category: String) = when (category) {
+    "Meat", "Fish & seafood", "Cheeses", "Milk, butter & yogurt", "Eggs", "Fresh herbs", "Vegetables" -> "Fridge"
+    "Frozen" -> "Freezer"
+    "Dried herbs & spices" -> "Spice rack"
+    "Fruit" -> "Fruit bowl"
+    else -> "Cupboard"
+}
+
 /**
  * Maps any category text (older app versions, or what the AI writes) onto [CATEGORIES]:
  * exact name first, then the older broad names, then keywords ("Spices" → Dried herbs & spices).

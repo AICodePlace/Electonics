@@ -58,6 +58,13 @@ private fun PantryApp(vm: PantryViewModel = viewModel()) {
     var settings by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val shopping by vm.shopping.collectAsStateWithLifecycle()
+    // SmartList may have added bought items to the pantry while we were in the background.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) vm.reload() }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
 
     recipe?.let { RecipeScreen(vm, it) { recipe = null }; return }
     if (settings) { SettingsScreen(vm) { settings = false }; return }
