@@ -693,8 +693,8 @@ fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit, onSetup: () -> Unit) {
                 val installed = vm.aichefInstalled()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Send bought items to AIChef's pantry")
-                        Text(if (installed) "When you finish shopping, what you bought is added to AIChef. AIChef's \"running low\" and \"add missing\" buttons add to this list."
+                        Text("Link with AIChef")
+                        Text(if (installed) "On: what you buy goes into AIChef's pantry when you finish shopping, and AIChef's \"running low\" / \"add missing\" items come to this list. Off: SmartList ignores AIChef. (AIChef has its own switch too — both must be on.)"
                             else "AIChef isn't installed on this phone.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(toAichef && installed, { toAichef = it; vm.repo.sendToAichef = it }, enabled = installed)

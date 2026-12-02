@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">SmartList</string>
+    <string name="widget_description">Your shopping list: tap an item to tick it off</string>
 </resources>

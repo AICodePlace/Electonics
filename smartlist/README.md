@@ -31,11 +31,14 @@ Download **[SmartList.apk](https://github.com/AICodePlace/electonics/releases/do
 - Items you seem to have stopped buying (overdue by more than 3 cycles) aren't suggested.
 - Settings let you turn auto-add or notifications off, and choose how many days before to remind you.
 
+## Home-screen widget
+Long-press the home screen → **Widgets** → **SmartList**. It shows the open list's items in aisle order: tap an item to tick it off, or tap the title or **+** to open the app. It updates by itself whenever the list changes (including auto-added items and items from AIChef).
+
 ## AIChef link
 If AIChef is installed, the two apps share one shopping list:
 - AIChef's **running low** and **add missing to shopping list** put items on your open SmartList list (marked *from AIChef*).
 - When you **finish shopping**, the bought items are added to AIChef's pantry, with category and storage place guessed. Things it already has aren't duplicated.
-- Either app works fine on its own. Turn the link off in either app's Settings.
+- Each app has a **Link** switch in Settings (on by default). The apps talk only when **both** are on; switching it off in either app stops that app from sending *and* receiving. Either app works fine on its own.
 
 ## History
 - Every finished list is kept. Open one to **Shop again**: tick what you want and it goes back on the current list, without duplicates.

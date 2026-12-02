@@ -56,7 +56,10 @@ class Settings(context: Context) {
     var servings: Int
         get() = p.getInt("servings", 2)
         set(v) = p.edit().putInt("servings", v).apply()
-    /** Send "running low" / missing recipe items to the SmartList app (when installed) instead of the built-in list. */
+    /**
+     * The SmartList link, from AIChef's side: when on, running-low / missing items go to SmartList and
+     * bought items from SmartList are accepted into the pantry; when off, AIChef ignores SmartList.
+     */
     var useSmartList: Boolean
         get() = p.getBoolean("useSmartList", true)
         set(v) = p.edit().putBoolean("useSmartList", v).apply()
@@ -166,6 +169,7 @@ object SmartListBridge {
 class AddPantryReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: android.content.Intent) {
         if (intent.action != "com.aicodeplace.aichef.ADD_PANTRY") return
+        if (!Settings(context).useSmartList) return // link switched off in AIChef
         val names = intent.getStringArrayListExtra("names").orEmpty()
         val qty = intent.getStringArrayListExtra("quantities").orEmpty()
         val clean = names.mapIndexed { i, n -> n.replace(Regex("[\\p{Cntrl}]"), " ").trim().take(80) to qty.getOrNull(i)?.trim()?.take(30).orEmpty() }

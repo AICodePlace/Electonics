@@ -810,8 +810,8 @@ fun SettingsScreen(vm: PantryViewModel, onBack: () -> Unit) {
                 val installed = remember { com.aicodeplace.pantry.data.SmartListBridge.installed(ctx) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Use the SmartList app")
-                        Text(if (installed) "Missing and running-low items go to SmartList; what you buy there comes back into your pantry."
+                        Text("Link with SmartList")
+                        Text(if (installed) "On: missing and running-low items go to SmartList, and what you buy there comes back into your pantry. Off: AIChef uses its own shopping list and ignores SmartList. (SmartList has its own switch too — both must be on.)"
                             else "Install SmartList to share one shopping list with AIChef.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     androidx.compose.material3.Switch(useSmart && installed, { useSmart = it; s.useSmartList = it }, enabled = installed)

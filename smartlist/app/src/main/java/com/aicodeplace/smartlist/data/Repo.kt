@@ -22,6 +22,7 @@ import com.aicodeplace.smartlist.core.State
 import com.aicodeplace.smartlist.core.Suggestion
 import com.aicodeplace.smartlist.core.keyOf
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
@@ -59,7 +60,10 @@ class Repo private constructor(private val context: Context) {
         tmp.writeText(next.toJson().toString())
         tmp.renameTo(file) // atomic replace
         _state.value = next
+        widgetScope.launch { runCatching { com.aicodeplace.smartlist.widget.ListWidget.refresh(context) } }
     }
+
+    private val widgetScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     fun onList(s: State = _state.value) = s.onAnyList()
 
@@ -68,7 +72,10 @@ class Repo private constructor(private val context: Context) {
         get() = prefs.getBoolean("setupDone", false)
         set(v) = prefs.edit().putBoolean("setupDone", v).apply()
 
-    /** After "Finish shopping", send the bought items to AIChef's pantry (if installed and enabled). */
+    /**
+     * The AIChef link, from SmartList's side: when on, bought items go to AIChef's pantry and items
+     * AIChef sends are accepted; when off, SmartList ignores AIChef completely.
+     */
     var sendToAichef: Boolean
         get() = prefs.getBoolean("sendToAichef", true)
         set(v) = prefs.edit().putBoolean("sendToAichef", v).apply()
@@ -151,6 +158,7 @@ class DueWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
 class AddItemsReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION) return
+        if (!Repo.get(context).sendToAichef) return // link switched off in SmartList
         val names = Incoming.clean(intent.getStringArrayListExtra(EXTRA_NAMES))
         if (names.isEmpty()) return
         val source = intent.getStringExtra(EXTRA_SOURCE)?.take(30) ?: "another app"
