@@ -40,3 +40,8 @@ See [`photowise/README.md`](photowise/README.md).
 Keeps your herbs and food with expiry dates (add them by photo), suggests recipes from what you have (use-soon items first), and builds a shopping list.
 Download [AIChef.apk](https://github.com/AICodePlace/electonics/releases/download/aichef-latest/AIChef.apk).
 See [`pantry/README.md`](pantry/README.md).
+
+# SmartList: shopping list that learns (`smartlist/`)
+Learns how often you buy each item from past lists and adds things before they run out, with a daily reminder. Keeps every past list so you can shop it again, and has backup and transfer.
+Download [SmartList.apk](https://github.com/AICodePlace/electonics/releases/download/smartlist-latest/SmartList.apk).
+See [`smartlist/README.md`](smartlist/README.md).
