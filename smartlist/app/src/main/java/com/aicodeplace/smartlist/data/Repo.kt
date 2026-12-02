@@ -63,6 +63,11 @@ class Repo private constructor(private val context: Context) {
 
     fun onList(s: State = _state.value) = s.onAnyList()
 
+    /** False until the first-start setup has been completed or skipped. */
+    var setupDone: Boolean
+        get() = prefs.getBoolean("setupDone", false)
+        set(v) = prefs.edit().putBoolean("setupDone", v).apply()
+
     /** After "Finish shopping", send the bought items to AIChef's pantry (if installed and enabled). */
     var sendToAichef: Boolean
         get() = prefs.getBoolean("sendToAichef", true)

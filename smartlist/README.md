@@ -3,6 +3,12 @@
 ## Install
 Download **[SmartList.apk](https://github.com/AICodePlace/electonics/releases/download/smartlist-latest/SmartList.apk)** on your phone and open it. Each push to `smartlist/` builds a new APK at the same link.
 
+## First start: "What do you buy regularly?"
+- On first launch, tick the things you buy regularly from a list of common items (milk, bread, eggs, coffee, olive oil, toilet paper, detergent, …) or add your own.
+- For each one, choose **Last bought** (today … 2 months ago) and **Usually every** (3 days … 3 months). Sensible amounts are pre-filled.
+- Your answers are saved as *estimated* past trips, so reminders and auto-add work from day one. For example, "olive oil every 3 weeks, last bought 2 weeks ago" means it's due in a week. Your real shopping then gradually takes over.
+- **Skip** is fine. You can reopen it any time from History or Settings (**Set up regular items**).
+
 ## Lists
 - Keep **several lists**, e.g. Supermarket, Pharmacy or Market. Tap the list name at the top to switch, create, rename or delete lists.
 - Each list has its own **aisle order**: drag ≡ (or use ↑ ↓) to match the order you walk through that shop. Items that become due are added to the list you usually buy them from.
@@ -44,4 +50,4 @@ Everything stays on the phone. There's no account, AI or internet connection nee
 ```
 cd smartlist && ./gradlew :core:test
 ```
-The tests cover several lists (and which list due items go on), "often bought with", amount learning and the − / + steps, cleaning of items received from AIChef, version-1 backup migration, rhythm learning (median gaps, merging spellings), due and overdue detection with snoozes and items already on the list, not nagging about items you stopped buying, type-ahead and favourites, aisle guessing (the user's choice wins), and the backup format and merge.
+The tests cover the first-start setup (estimates become a working rhythm that real trips then refine), several lists (and which list due items go on), "often bought with", amount learning and the − / + steps, cleaning of items received from AIChef, version-1 backup migration, rhythm learning (median gaps, merging spellings), due and overdue detection with snoozes and items already on the list, not nagging about items you stopped buying, type-ahead and favourites, aisle guessing (the user's choice wins), and the backup format and merge.

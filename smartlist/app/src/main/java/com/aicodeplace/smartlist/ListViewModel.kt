@@ -138,6 +138,18 @@ class ListViewModel(app: Application) : AndroidViewModel(app) {
 
     fun rememberBarcode(code: String, name: String) = repo.update { it.copy(barcodes = it.barcodes + (code to name.trim())) }
 
+    // ---------------- first-start setup
+
+    /** Saves the setup answers as estimated past trips on the open list, then adds anything already due. */
+    fun seed(entries: List<com.aicodeplace.smartlist.core.SeedEntry>): Int {
+        if (entries.isNotEmpty()) repo.update { s ->
+            s.copy(trips = (s.trips + com.aicodeplace.smartlist.core.Seed.trips(entries, today(), s.active.id, s.active.name)).sortedByDescending { it.date })
+        }
+        repo.setupDone = true
+        autoAddNow()
+        return entries.size
+    }
+
     // ---------------- history
 
     /** Adds a past trip by hand (one item per line) to the open list's history. */

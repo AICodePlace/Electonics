@@ -530,7 +530,7 @@ fun SuggestionsTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHost
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostState) {
+fun HistoryTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostState, onSetup: () -> Unit) {
     val scope = rememberCoroutineScope()
     val state by vm.state.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf<Trip?>(null) }
@@ -545,6 +545,9 @@ fun HistoryTab(vm: ListViewModel, pad: PaddingValues, snackbar: SnackbarHostStat
                 Text("${state.trips.size} past lists", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = { addPast = true }) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); Text(" Add a past trip") }
             }
+        }
+        item {
+            OutlinedButton(onClick = onSetup, modifier = Modifier.fillMaxWidth()) { Text("Set up regular items (how often you buy them)") }
         }
         if (state.trips.isEmpty()) item {
             Text("Every finished shopping list is kept here. Open one to shop it again.", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
@@ -629,7 +632,7 @@ private fun PastTripDialog(onDismiss: () -> Unit, onSave: (LocalDate, String) ->
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit) {
+fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit, onSetup: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -712,6 +715,7 @@ fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit) {
                 OutlinedButton(onClick = { opener.launch(arrayOf("application/json", "text/*", "application/octet-stream")) }) { Text("Import from file…") }
             }
             Panel("History") {
+                OutlinedButton(onClick = onSetup) { Text("Set up regular items…") }
                 OutlinedButton(onClick = { clear = true }) { Text("Delete all past trips") }
             }
         }
@@ -734,3 +738,102 @@ fun SettingsScreen(vm: ListViewModel, onBack: () -> Unit) {
     )
 }
 
+
+// ---------------------------------------------------------------- first-start setup
+
+private class SeedRow(val name: String, on: Boolean, every: Int, last: Int) {
+    var on by mutableStateOf(on)
+    var every by mutableIntStateOf(every)
+    var last by mutableIntStateOf(last)
+}
+
+/**
+ * "What do you buy regularly?" — tick items and say when you last bought each and how often, so
+ * SmartList can suggest things from day one (saved as estimated past trips).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SetupScreen(vm: ListViewModel, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val known = remember { vm.state.value.trips.flatMap { t -> t.items.map { keyOf(it.name) } }.toSet() }
+    val rows = remember {
+        mutableStateListOf(*com.aicodeplace.smartlist.core.Seed.STAPLES.filter { keyOf(it.first) !in known }
+            .map { (n, every) -> SeedRow(n, false, every, com.aicodeplace.smartlist.core.Seed.defaultLast(every)) }.toTypedArray())
+    }
+    var custom by remember { mutableStateOf("") }
+    BackHandler { vm.repo.setupDone = true; onDone() }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbar) },
+        topBar = { TopAppBar(title = { Text("What do you buy regularly?") }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+        bottomBar = {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(16.dp).imePadding(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.repo.setupDone = true; onDone() }) { Text("Skip") }
+                Spacer(Modifier.weight(1f))
+                val n = rows.count { it.on }
+                Button(enabled = n > 0, onClick = {
+                    vm.seed(rows.filter { it.on }.map { com.aicodeplace.smartlist.core.SeedEntry(it.name, it.last, it.every) })
+                    onDone()
+                }) { Text(if (n == 0) "Tick what you buy" else "Save $n items") }
+            }
+        },
+    ) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Panel(color = MaterialTheme.colorScheme.primaryContainer) {
+                    Text("Tick the things you buy, and say roughly when you last bought each and how often. SmartList then reminds you — and adds them to your list — just before they run out. Your real shopping refines it over time.",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            items(rows, key = { it.name }) { r ->
+                Card(colors = CardDefaults.cardColors(containerColor = if (r.on) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { r.on = !r.on }) {
+                            Checkbox(r.on, { r.on = it })
+                            Text("${aisleIcon(com.aicodeplace.smartlist.core.Aisles.guess(r.name))}  ${r.name}", style = MaterialTheme.typography.titleSmall)
+                        }
+                        if (r.on) Row(Modifier.padding(start = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Last bought", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Choice(com.aicodeplace.smartlist.core.Seed.LAST_OPTIONS, r.last) { r.last = it }
+                            Text("· every", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Choice(com.aicodeplace.smartlist.core.Seed.EVERY_OPTIONS, r.every) { r.every = it }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(custom, { custom = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Something else, e.g. cat food") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            val n = custom.trim()
+                            if (n.isNotEmpty() && rows.none { keyOf(it.name) == keyOf(n) }) rows.add(SeedRow(n.replaceFirstChar { it.uppercase() }, true, 14, 7))
+                            custom = ""
+                        }))
+                    IconButton(onClick = {
+                        val n = custom.trim()
+                        if (n.isNotEmpty() && rows.none { keyOf(it.name) == keyOf(n) }) rows.add(SeedRow(n.replaceFirstChar { it.uppercase() }, true, 14, 7))
+                        else if (n.isNotEmpty()) scope.launch { snackbar.showSnackbar("$n is already in the list") }
+                        custom = ""
+                    }) { Icon(Icons.Filled.Add, "Add") }
+                }
+            }
+        }
+    }
+}
+
+/** A small "value ▾" button with a dropdown of options. */
+@Composable
+private fun Choice(options: List<Pair<Int, String>>, value: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+            Text((options.firstOrNull { it.first == value }?.second ?: "$value days") + " ▾", style = MaterialTheme.typography.labelLarge)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (v, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { onPick(v); open = false }) }
+        }
+    }
+}

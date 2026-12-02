@@ -323,3 +323,34 @@ data class State(
         }
     }
 }
+
+/** One answer from the first-start setup: "bought [lastAgoDays] ago, usually every [everyDays]". */
+data class SeedEntry(val name: String, val lastAgoDays: Int, val everyDays: Int, val aisle: String = Aisles.guess(name))
+
+/**
+ * Turns the setup answers into estimated past trips (three purchases per item, [everyDays] apart,
+ * the last one [lastAgoDays] ago), so the buying rhythm works from the first day. Real trips added
+ * later gradually take over, since the rhythm uses the median gap.
+ */
+object Seed {
+    /** Common things people buy regularly, with a typical "every N days" to pre-fill. */
+    val STAPLES: List<Pair<String, Int>> = listOf(
+        "Milk" to 7, "Bread" to 4, "Eggs" to 10, "Coffee" to 14, "Olive oil" to 21, "Sugar" to 30, "Pasta" to 14, "Rice" to 21,
+        "Toilet paper" to 21, "Dish soap" to 30, "Laundry detergent" to 30, "Toothpaste" to 30, "Shampoo" to 30, "Butter" to 14,
+        "Cheese" to 10, "Yogurt" to 7, "Bananas" to 7, "Tomatoes" to 7, "Onions" to 14, "Water" to 7,
+    )
+    val LAST_OPTIONS = listOf(0 to "today", 3 to "3 days ago", 7 to "1 week ago", 14 to "2 weeks ago", 21 to "3 weeks ago", 30 to "1 month ago", 60 to "2 months ago")
+    val EVERY_OPTIONS = listOf(3 to "3 days", 7 to "week", 10 to "10 days", 14 to "2 weeks", 21 to "3 weeks", 30 to "month", 42 to "6 weeks", 60 to "2 months", 90 to "3 months")
+
+    /** A sensible "last bought" to pre-fill: about half a cycle ago, rounded to an option. */
+    fun defaultLast(everyDays: Int): Int = LAST_OPTIONS.map { it.first }.minBy { kotlin.math.abs(it - everyDays / 2) }
+
+    fun trips(entries: List<SeedEntry>, today: LocalDate, listId: String, listName: String): List<Trip> {
+        val byDate = LinkedHashMap<LocalDate, MutableList<ListItem>>()
+        for (e in entries.filter { it.name.isNotBlank() && it.everyDays > 0 }.distinctBy { keyOf(it.name) }) {
+            val last = today.minusDays(e.lastAgoDays.toLong())
+            for (k in 0..2) byDate.getOrPut(last.minusDays(e.everyDays.toLong() * k)) { ArrayList() }.add(ListItem(name = e.name.trim(), aisle = e.aisle, note = "estimated"))
+        }
+        return byDate.map { (d, items) -> Trip(date = d, items = items, listId = listId, listName = "$listName (estimated)") }.sortedByDescending { it.date }
+    }
+}

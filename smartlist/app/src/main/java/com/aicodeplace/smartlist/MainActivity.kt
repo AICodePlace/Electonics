@@ -49,6 +49,7 @@ import com.aicodeplace.smartlist.ui.HistoryTab
 import com.aicodeplace.smartlist.ui.ListSwitcher
 import com.aicodeplace.smartlist.ui.ListTab
 import com.aicodeplace.smartlist.ui.SettingsScreen
+import com.aicodeplace.smartlist.ui.SetupScreen
 import com.aicodeplace.smartlist.ui.SmartListTheme
 import com.aicodeplace.smartlist.ui.SuggestionsTab
 
@@ -83,7 +84,10 @@ private fun SmartListApp(vm: ListViewModel = viewModel()) {
         onDispose { lifecycle.removeObserver(obs) }
     }
 
-    if (settings) { SettingsScreen(vm) { settings = false }; return }
+    // First start (or reopened from Settings / History): "What do you buy regularly?"
+    var setup by remember { mutableStateOf(!vm.repo.setupDone && state.trips.isEmpty()) }
+    if (setup) { SetupScreen(vm) { setup = false; tab = 0 }; return }
+    if (settings) { SettingsScreen(vm, onBack = { settings = false }, onSetup = { settings = false; setup = true }); return }
     BackHandler(enabled = tab != 0) { tab = 0 }
 
     val todo = state.active.items.count { !it.done }
@@ -109,7 +113,7 @@ private fun SmartListApp(vm: ListViewModel = viewModel()) {
         when (tab) {
             0 -> ListTab(vm, pad, snackbar) { tab = 1 }
             1 -> SuggestionsTab(vm, pad, snackbar)
-            else -> HistoryTab(vm, pad, snackbar)
+            else -> HistoryTab(vm, pad, snackbar) { setup = true }
         }
     }
 }

@@ -104,6 +104,20 @@ class SmartListTest {
         assertEquals(80, Incoming.clean(listOf("x".repeat(500))).single().length)
     }
 
+    @Test fun firstStartSetupBuildsARhythm() {
+        val seeded = Seed.trips(listOf(SeedEntry("Olive oil", 14, 21), SeedEntry("Milk", 7, 7), SeedEntry("", 3, 7)), today, "L1", "Supermarket")
+        val r = Predictor.rhythms(seeded).associateBy { it.key }
+        assertEquals(setOf("olive oil", "milk"), r.keys) // blank names ignored
+        assertEquals(21, r["olive oil"]!!.everyDays); assertEquals(today.minusDays(14), r["olive oil"]!!.lastBought)
+        assertEquals(7L, r["olive oil"]!!.daysUntilDue(today)) // every 3 weeks, bought 2 weeks ago → due in a week
+        assertEquals(listOf("milk"), Predictor.due(seeded, today).map { it.rhythm.key }) // milk: weekly, bought a week ago → due now
+        assertTrue(seeded.all { it.listId == "L1" && it.listName.contains("estimated") })
+        assertEquals(7, Seed.defaultLast(14)); assertEquals(14, Seed.defaultLast(30))
+        // Real purchases then pull the rhythm towards reality (gaps 21, 21, 11, 10 → median 16).
+        val real = seeded + Trip(date = today.minusDays(3), items = listOf(ListItem(name = "Olive oil"))) + Trip(date = today.plusDays(7), items = listOf(ListItem(name = "Olive oil")))
+        assertEquals(16, Predictor.rhythms(real).first { it.key == "olive oil" }.everyDays)
+    }
+
     @Test fun backupRoundTripMigrationAndMerge() {
         val a = ShopList(name = "Supermarket", items = listOf(ListItem(name = "Bread", aisle = "Bakery")), aisleOrder = listOf("Bakery", "Fruit & veg"))
         val b = ShopList(name = "Pharmacy")
