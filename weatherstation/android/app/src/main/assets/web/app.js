@@ -19,7 +19,12 @@
   const TITLES = { esp: "Station", server: "Forecast", history: "History" };
 
   // ================================================================ settings + cache
-  const cfg = Object.assign({ esp: "weather-esp.local", server: "", device: "" }, safeParse(localStorage.getItem("cfg")));
+  const cfg = Object.assign({ esp: "weather-esp.local", server: "", device: "", alertFrost: true, frostBelow: 3, alertRain: true }, safeParse(localStorage.getItem("cfg")));
+  // Alerts run natively (also in the background), so the app hands the settings to Android.
+  function syncNative() {
+    if (!(window.Native && Native.setConfig)) return;
+    Native.setConfig(JSON.stringify({ esp: espBase(), frost: !!cfg.alertFrost, frostBelow: Number(cfg.frostBelow), rain: !!cfg.alertRain }));
+  }
   function safeParse(s) { try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
   const saveCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
   function base(u) {
@@ -544,6 +549,7 @@
       st.at = Date.now() / 1000;
       st.err = null;
       cache.set("esp:" + espBase(), st.data);
+      if (Native && Native.evaluate) Native.evaluate(JSON.stringify(st.data)); // alerts right away while the app is open
     } catch (e) {
       st.err = e.message || "no answer";
     }
@@ -1021,6 +1027,10 @@
     hideTip();
     $("set-esp").value = cfg.esp;
     $("set-server").value = cfg.server;
+    $("set-frost").checked = !!cfg.alertFrost;
+    $("set-frost-below").value = cfg.frostBelow;
+    $("set-rain").checked = !!cfg.alertRain;
+    alertHint();
     fillDevices();
     $("testOut").replaceChildren();
     $("scrim").hidden = false;
@@ -1063,7 +1073,13 @@
     cfg.esp = $("set-esp").value.trim() || "weather-esp.local";
     cfg.server = $("set-server").value.trim();
     if (!$("set-device-wrap").hidden) cfg.device = $("set-device").value;
+    cfg.alertFrost = $("set-frost").checked;
+    const fb = parseFloat($("set-frost-below").value);
+    cfg.frostBelow = isNaN(fb) ? 3 : Math.max(-30, Math.min(30, fb));
+    cfg.alertRain = $("set-rain").checked;
     saveCfg();
+    syncNative();
+    if ((cfg.alertFrost || cfg.alertRain) && Native && Native.requestNotifications) Native.requestNotifications();
     closeSettings();
     if (espChanged) { Object.assign(state.esp, { data: null, at: 0, err: null }); loadEsp(true); }
     if (srvChanged || devChanged) {
@@ -1109,8 +1125,30 @@
     },
   };
 
+  function alertHint() {
+    const h = $("alertHint"), b = $("testNotify");
+    if (!(Native && Native.setConfig)) {
+      h.textContent = "Alerts work in the Android app.";
+      b.hidden = true;
+      return;
+    }
+    const allowed = !Native.notificationsAllowed || Native.notificationsAllowed();
+    h.className = "hint" + (allowed ? "" : " warn");
+    h.textContent = allowed
+      ? "Checked every 15 minutes in the background while the phone is on the station’s Wi-Fi, and on every refresh while the app is open."
+      : "Notifications are turned off for this app. Allow them when asked, or in Android Settings → Apps → Weather Station → Notifications.";
+  }
+  $("testNotify").addEventListener("click", () => {
+    if (!(Native && Native.testNotification)) return;
+    if (Native.notificationsAllowed && !Native.notificationsAllowed()) { Native.requestNotifications(); return; }
+    Native.testNotification();
+  });
+  App.notifyPermission = () => alertHint();
+
   // ================================================================ start
   initSky();
+  syncNative();
+  if ((cfg.alertFrost || cfg.alertRain) && Native && Native.requestNotifications) Native.requestNotifications();
   $("about").textContent = `Weather Station app ${Native && Native.version ? Native.version() : "(browser)"} · data stays on your network`;
   // show cached data immediately, then refresh
   const ce = cache.get("esp:" + espBase());

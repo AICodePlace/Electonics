@@ -25,6 +25,24 @@ Every push to `main` that changes `weatherstation/android/` builds the app on Gi
 2. Open the file. Android asks you to allow installing apps from your browser or file manager the first time: allow it.
 3. Later builds install as updates over the old one (they are all signed with the same key, `app/sideload.keystore`).
 
+## Alerts (frost and rain)
+
+The app can notify you from the **station's own readings** (no server, no internet weather service):
+
+| Alert | When it fires | When it can fire again |
+|---|---|---|
+| **Frost** | The station's temperature drops below 3 °C (you can change the value). | After the temperature has been back at least 1 °C above it. |
+| **Rain** | The station's 12-hour outlook turns to showers, rain or storm, **or** pressure falls 2 hPa or more in 3 h while humidity is 85 % or higher. | After the signal has gone away, and at most once every 3 hours. |
+
+Both are on by default and can be switched off, or the frost value changed, in **Settings → Alerts from the station**.
+On Android 13 and newer the app asks for permission to send notifications. *Send a test notification* shows what an
+alert looks like.
+
+The check runs every 15 minutes in the background (Android's shortest interval for background work) and on every
+refresh while the app is open. It only works while the phone can reach the station, so on your home Wi-Fi. Android may
+delay background checks when the phone has been idle for a long time (battery saving). For more reliable checks, set
+the app's battery use to *Unrestricted* in Android Settings → Apps → Weather Station → Battery.
+
 ## First start
 
 Open **Settings** (the gear, top right):

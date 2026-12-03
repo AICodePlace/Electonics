@@ -132,6 +132,17 @@
     <span>Station on the server</span>
     <select id="set-device"></select>
   </label>
+  <h3 class="sub">Alerts from the station</h3>
+  <div class="toggle-row">
+    <div><b>Frost alert</b><small>When the station's temperature drops below <input id="set-frost-below" type="number" step="0.5" inputmode="decimal" class="mini"> °C</small></div>
+    <label class="switch"><input type="checkbox" id="set-frost"><i></i></label>
+  </div>
+  <div class="toggle-row">
+    <div><b>Rain alert</b><small>When the station's readings show rain is about to start: the outlook turns to rain or showers, or pressure falls fast while the air is very humid.</small></div>
+    <label class="switch"><input type="checkbox" id="set-rain"><i></i></label>
+  </div>
+  <p class="hint" id="alertHint">Checked every 15 minutes in the background while the phone is on the station's Wi-Fi, and on every refresh while the app is open.</p>
+  <button class="btn ghost small" id="testNotify" type="button">Send a test notification</button>
   <div class="test" id="testOut"></div>
   <div class="sheet-actions">
     <button class="btn ghost" id="testBtn" type="button">Test connection</button>

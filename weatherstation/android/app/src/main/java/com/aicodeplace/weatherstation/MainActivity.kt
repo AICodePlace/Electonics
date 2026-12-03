@@ -1,8 +1,10 @@
 package com.aicodeplace.weatherstation
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
@@ -24,6 +26,7 @@ import java.util.concurrent.Executors
  * `.local` names work (see Mdns) and the station does not need CORS headers.
  */
 class MainActivity : Activity() {
+    private companion object { const val REQ_NOTIFY = 7 }
     private lateinit var web: WebView
     private val pool = Executors.newFixedThreadPool(4)
     private var insetTop = 0
@@ -113,6 +116,11 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFY) web.evaluateJavascript("window.App && App.notifyPermission && App.notifyPermission()", null)
+    }
+
     override fun onDestroy() {
         pool.shutdownNow()
         web.destroy()
@@ -139,6 +147,27 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun version(): String = BuildConfig.VERSION_NAME
+
+        @JavascriptInterface
+        fun setConfig(json: String) = runCatching { Alerts.saveConfig(this@MainActivity, json) }.let { }
+
+        @JavascriptInterface
+        fun evaluate(json: String) {
+            pool.execute { runCatching { Alerts.evaluate(this@MainActivity, JSONObject(json)) } }
+        }
+
+        @JavascriptInterface
+        fun notificationsAllowed(): Boolean = Alerts.allowed(this@MainActivity)
+
+        @JavascriptInterface
+        fun requestNotifications() {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY) }
+        }
+
+        @JavascriptInterface
+        fun testNotification() = Alerts.test(this@MainActivity)
 
         private fun reply(id: Int, status: Int, body: String, err: String?) {
             val js = "window.__nativeResp($id,$status,${JSONObject.quote(body)},${if (err == null) "null" else JSONObject.quote(err)})"
