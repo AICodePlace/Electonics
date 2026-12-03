@@ -14,6 +14,8 @@
 #include <ESP8266WebServer.h>
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
+#include <ArduinoOTA.h>
+#include <ESP8266Ping.h>
 #include <LittleFS.h>
 #include <WiFiClientSecureBearSSL.h>
 #include <Wire.h>
@@ -27,6 +29,10 @@
 #include "station_config.example.h"
 #endif
 
+#ifndef OTA_PASSWORD  // older station_config.h without the OTA block
+#define OTA_PASSWORD "change-me-ota-password"
+#endif
+
 #include "forecast.h"
 #include "web_ui.h"
 
@@ -35,7 +41,7 @@
 SSD1306Wire oled(0x3c, I2C_SDA_PIN, I2C_SCL_PIN);
 #endif
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.2.0"
 
 // ---------------------------------------------------------------------------
 // State
@@ -300,6 +306,29 @@ static void queuePush(const QueuedReading& r) {
   if (qCount < QUEUE_LEN) qCount++;  // oldest is overwritten when full
 }
 
+// Unsent readings survive a watchdog restart: saved just before ESP.restart(),
+// loaded (and the file removed) at boot.
+static const char* QUEUE_FILE = "/queue.bin";
+
+static void queueSave() {
+  File f = LittleFS.open(QUEUE_FILE, "w");
+  if (!f) return;
+  int start = (qHead - qCount + QUEUE_LEN) % QUEUE_LEN;
+  for (int i = 0; i < qCount; i++)
+    f.write((const uint8_t*)&queue[(start + i) % QUEUE_LEN], sizeof(QueuedReading));
+  f.close();
+}
+
+static void queueLoad() {
+  File f = LittleFS.open(QUEUE_FILE, "r");
+  if (!f) return;
+  QueuedReading r;
+  while (f.read((uint8_t*)&r, sizeof(r)) == sizeof(r)) queuePush(r);
+  f.close();
+  LittleFS.remove(QUEUE_FILE);
+  if (qCount) Serial.printf("queue: restored %d unsent readings\n", qCount);
+}
+
 static void maybeSetClockFromServer(JsonDocument& resp) {
   if (timeValid()) return;
   uint32_t st = resp["server_time"] | 0u;
@@ -451,6 +480,74 @@ static void drawOled() {
 #endif
 
 // ---------------------------------------------------------------------------
+// Wi-Fi watchdog. The board restarts when
+//  - Wi-Fi has been disconnected for WIFI_RESTART_AFTER_S, or
+//  - it says it is connected but the router has stopped answering pings
+//    (checked every GW_PING_EVERY_S, restart after GW_PING_FAILS misses in a row).
+// After a restart the same rules apply, so it keeps retrying about once a minute
+// until Wi-Fi is back. The ping check only arms once the router has answered at
+// least once, so a router that ignores pings never causes restarts.
+#ifndef WIFI_RESTART_AFTER_S
+#define WIFI_RESTART_AFTER_S 60
+#endif
+#define GW_PING_EVERY_S 60
+#define GW_PING_FAILS   3
+
+static uint32_t wifiLostAt = 0, lastGwPing = 0;
+static uint8_t gwPingFails = 0;
+static bool gwPingArmed = false;
+
+static void watchdogRestart(const char* why) {
+  Serial.printf("watchdog: %s -> restarting\n", why);
+  histSave();
+  queueSave();
+  delay(200);
+  ESP.restart();
+}
+
+static void wifiWatchdog(uint32_t now) {
+  if (WiFi.status() != WL_CONNECTED) {
+    gwPingFails = 0;
+    if (!wifiLostAt) {
+      wifiLostAt = now ? now : 1;
+      Serial.printf("wifi: lost, restarting in %d s unless it comes back\n", WIFI_RESTART_AFTER_S);
+    } else if (now - wifiLostAt >= WIFI_RESTART_AFTER_S * 1000UL) {
+      watchdogRestart("wifi down");
+    }
+    return;
+  }
+  if (wifiLostAt) Serial.println("wifi: back");
+  wifiLostAt = 0;
+
+  if (now - lastGwPing < GW_PING_EVERY_S * 1000UL) return;
+  lastGwPing = now;
+  if (Ping.ping(WiFi.gatewayIP(), 2)) {
+    gwPingArmed = true;
+    gwPingFails = 0;
+  } else if (gwPingArmed && ++gwPingFails >= GW_PING_FAILS) {
+    watchdogRestart("router not answering");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Over-the-air updates: `pio run -e nodemcu_ota -t upload` (see platformio.ini)
+static void setupOta() {
+  ArduinoOTA.setHostname(HOSTNAME);  // reuses the mDNS responder started above
+  ArduinoOTA.setPassword(OTA_PASSWORD);
+  ArduinoOTA.onStart([]() {
+    histSave();
+    LittleFS.end();
+    Serial.println("ota: start");
+  });
+  ArduinoOTA.onEnd([]() { Serial.println("ota: done, rebooting"); });
+  ArduinoOTA.onError([](ota_error_t e) {
+    Serial.printf("ota: error %u\n", e);
+    LittleFS.begin();
+  });
+  ArduinoOTA.begin(false);  // false: MDNS.begin() was already called
+}
+
+// ---------------------------------------------------------------------------
 void setup() {
   Serial.begin(115200);
   delay(200);
@@ -474,6 +571,7 @@ void setup() {
     LittleFS.begin();
   }
   histLoad();
+  queueLoad();
 
   WiFi.mode(WIFI_STA);
   WiFi.hostname(HOSTNAME);
@@ -492,6 +590,7 @@ void setup() {
   }
   MDNS.begin(HOSTNAME);
   setupWeb();
+  setupOta();
 
   histDropOld();
   readSensors();
@@ -500,10 +599,12 @@ void setup() {
 }
 
 void loop() {
+  ArduinoOTA.handle();
   web.handleClient();
   MDNS.update();
 
   uint32_t now = millis();
+  wifiWatchdog(now);
   if (!seededFromServer && WiFi.status() == WL_CONNECTED && timeValid()) {
     seedHistoryFromServer();
     updateForecast();

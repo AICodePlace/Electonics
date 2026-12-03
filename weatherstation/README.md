@@ -104,6 +104,19 @@ What it does:
 - Recomputes the forecast every 5 minutes and sends it along with the readings.
 - Web page at `http://weather-esp.local/` (or its IP) shows the current readings and the forecast. JSON is at `/api/forecast`.
 - With the OLED build: current values plus 3 days on the display.
+- **Wi-Fi watchdog:** if Wi-Fi stays down for 60 s, or the board is "connected" but the router stops answering pings 3 minutes in a row, it restarts. It keeps doing that about once a minute until Wi-Fi is back. Unsent readings are saved to flash before each restart and sent after it. The ping check only switches on after the router has answered once, so a router that ignores pings never causes restarts.
+
+### Flashing over Wi-Fi (OTA)
+
+After the first USB flash, the board accepts new firmware over Wi-Fi. Set `OTA_PASSWORD` in `station_config.h`, then:
+
+```bash
+export WEATHER_OTA_PASSWORD=...     # same value as OTA_PASSWORD
+pio run -e nodemcu_ota -t upload    # finds the board as weather-esp.local
+# if .local names don't resolve:  ... -t upload --upload-port <board IP>
+```
+
+The board connects back to your PC on TCP port **38266**, so allow that port in the PC's firewall if the upload stops at "Waiting for device". The OTA build is the plain NodeMCU one; for the OLED board, copy the `nodemcu_ota` env and extend `env:nodemcu_oled` instead.
 
 Forecaster unit tests run on your PC with `pio test -e native`.
 

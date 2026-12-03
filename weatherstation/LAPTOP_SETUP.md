@@ -61,6 +61,8 @@ pio run -e nodemcu_oled -t upload   # ideaspark board with the 0.96" OLED
 pio device monitor                  # shows the board's log (speed 115200), Ctrl+C to quit
 ```
 
+After this first USB upload you can also flash over Wi-Fi: set `OTA_PASSWORD` in `station_config.h`, `export WEATHER_OTA_PASSWORD=<same value>`, then `pio run -e nodemcu_ota -t upload`. See the README's *Flashing over Wi-Fi* section.
+
 **In VS Code** you can use the buttons on the bottom bar instead: ✓ build, → upload, 🔌 serial monitor. To build for the OLED board there, pick the `env:nodemcu_oled` environment in the bottom bar first.
 
 ### What you should see

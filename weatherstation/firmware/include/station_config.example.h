@@ -13,6 +13,11 @@
 #define DEVICE_ID      "esp-garden"
 #define DEVICE_API_KEY "change-me-device-key"   // must be in the server's DEVICE_API_KEYS
 
+// ---------------- OTA (Wi-Fi flashing) ----------------
+// Password for `pio run -e nodemcu_ota -t upload`. Export the same value as
+// WEATHER_OTA_PASSWORD in your shell before uploading.
+#define OTA_PASSWORD   "change-me-ota-password"
+
 // ---------------- Location -------------
 // Altitude of the station in metres: needed to convert station pressure to
 // sea-level pressure (the forecast relies on it). Look it up on a map.
