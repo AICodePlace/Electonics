@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- sun behind a cloud, inside the 66dp safe zone of the adaptive icon -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="46" android:pivotY="44">
+        <path android:strokeColor="#FFD34E" android:strokeWidth="3.2" android:strokeLineCap="round"
+            android:pathData="M46,24v-5 M46,69v-5 M26,44h-5 M71,44h-5 M31.9,29.9l-3.5,-3.5 M63.6,61.6l-3.5,-3.5 M60.1,29.9l3.5,-3.5 M28.4,61.6l3.5,-3.5" />
+    </group>
+    <path android:fillColor="#FFC93C" android:pathData="M46,44m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M40,80h34a11,11 0,0 0,0 -22a15,15 0,0 0,-28.6 3.6A9.2,9.2 0,0 0,40 80z" />
+</vector>

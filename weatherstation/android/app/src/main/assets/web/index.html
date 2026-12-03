@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#1b3f73">
+<title>Weather</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="scene-cloudy-day">
+<div class="sky" aria-hidden="true">
+  <div class="glow"></div>
+  <div class="stars" id="stars"></div>
+  <div class="clouds" id="clouds"></div>
+  <div class="rainfall"></div>
+  <div class="flash"></div>
+</div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"></span>
+    <div><div class="title" id="title">Station</div><div class="subtitle" id="subtitle">&nbsp;</div></div>
+  </div>
+  <div class="actions">
+    <span class="live" id="live"><i></i></span>
+    <button class="iconbtn" id="refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <button class="iconbtn" id="openSettings" aria-label="Settings"><svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="12" r="3.2" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4L5.3 5.3" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+<div class="ptr" id="ptr" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+
+<main class="app">
+  <!-- ============================================================ ESP station -->
+  <section class="page" id="page-esp">
+    <div class="banner" id="esp-banner" hidden></div>
+    <section class="hero">
+      <div class="hero-main">
+        <div class="place" id="esp-place">&nbsp;</div>
+        <div class="temp" id="esp-temp"><span class="skeleton">--</span></div>
+        <div class="cond" id="esp-cond">&nbsp;</div>
+        <div class="hilo" id="esp-hilo">&nbsp;</div>
+      </div>
+      <div class="hero-icon" id="esp-icon"></div>
+    </section>
+    <p class="summary" id="esp-summary"></p>
+    <section class="metrics" id="esp-metrics"></section>
+    <section class="glass">
+      <div class="card-title"><h2>Next 12 hours</h2><span class="badge" id="esp-letter"></span></div>
+      <div class="outlook" id="esp-outlook"></div>
+    </section>
+    <section class="glass">
+      <div class="card-title"><h2 id="esp-dtitle">Forecast</h2><span class="badge">on-device</span></div>
+      <div class="daily" id="esp-daily"></div>
+      <p class="note" id="esp-note"></p>
+    </section>
+  </section>
+
+  <!-- ============================================================ server -->
+  <section class="page" id="page-server" hidden>
+    <div class="banner" id="srv-banner" hidden></div>
+    <section class="hero">
+      <div class="hero-main">
+        <div class="place" id="srv-place">&nbsp;</div>
+        <div class="temp" id="srv-temp"><span class="skeleton">--</span></div>
+        <div class="cond" id="srv-cond">&nbsp;</div>
+        <div class="hilo" id="srv-hilo">&nbsp;</div>
+      </div>
+      <div class="hero-icon" id="srv-icon"></div>
+    </section>
+    <p class="summary" id="srv-summary"></p>
+    <section class="glass">
+      <div class="card-title"><h2>Next 48 hours</h2><span class="badge" id="srv-hsrc"></span></div>
+      <div class="hourly-scroll" id="srv-hscroll"><div id="srv-hourly"></div></div>
+    </section>
+    <section class="glass">
+      <div class="card-title"><h2 id="srv-dtitle">Forecast</h2><span class="badge">blended</span></div>
+      <div class="daily" id="srv-daily"></div>
+      <p class="note" id="srv-note"></p>
+    </section>
+    <h2 class="section">Right now</h2>
+    <section class="metrics" id="srv-metrics"></section>
+  </section>
+
+  <!-- ============================================================ history -->
+  <section class="page" id="page-history" hidden>
+    <div class="banner" id="hist-banner" hidden></div>
+    <div class="seg wide" id="ranges" role="radiogroup" aria-label="Time range">
+      <button data-h="24">24 h</button>
+      <button data-h="72" class="on">3 days</button>
+      <button data-h="168">7 days</button>
+      <button data-h="720">30 days</button>
+      <button data-h="2160">90 days</button>
+    </div>
+    <section class="stats" id="stats"></section>
+    <section class="glass charts" id="charts"></section>
+    <section class="glass">
+      <div class="card-title"><h2>Readings</h2><button id="tableToggle" class="chip" type="button" aria-pressed="false">Show table</button></div>
+      <div id="tableWrap" class="table-wrap" hidden></div>
+      <p class="note" id="hist-note"></p>
+    </section>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <button data-tab="esp" class="on" aria-label="Station">
+    <svg viewBox="0 0 24 24"><path d="M12 3v10.5a3.5 3.5 0 1 1-3 0V5a1.5 1.5 0 0 1 3 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" transform="translate(1.5 0)"/><circle cx="12" cy="17" r="1.6" fill="currentColor"/><path d="M17 6h3M17 9.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>Station</span></button>
+  <button data-tab="server" aria-label="Forecast">
+    <svg viewBox="0 0 24 24"><circle cx="8.5" cy="8.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 2v1.2M2 8.5h1.2M3.9 3.9l.9.9M13.1 3.9l-.9.9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 20h10a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.6 1.2A3 3 0 0 0 8 20z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+    <span>Forecast</span></button>
+  <button data-tab="history" aria-label="History">
+    <svg viewBox="0 0 24 24"><path d="M3 20h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M4 16l4.5-5 4 3 7-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>History</span></button>
+</nav>
+
+<!-- ============================================================ settings sheet -->
+<div class="scrim" id="scrim" hidden></div>
+<aside class="sheet" id="sheet" aria-hidden="true">
+  <div class="grab"></div>
+  <h2>Settings</h2>
+  <label class="field">
+    <span>Station address (ESP8266)</span>
+    <input id="set-esp" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="weather-esp.local">
+    <small>The name from <code>HOSTNAME</code> plus <code>.local</code>, or the board's IP address, e.g. 192.168.68.113.</small>
+  </label>
+  <label class="field">
+    <span>Server address</span>
+    <input id="set-server" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8000">
+    <small>Where the weather server runs. Used by the Forecast and History tabs.</small>
+  </label>
+  <label class="field" id="set-device-wrap" hidden>
+    <span>Station on the server</span>
+    <select id="set-device"></select>
+  </label>
+  <div class="test" id="testOut"></div>
+  <div class="sheet-actions">
+    <button class="btn ghost" id="testBtn" type="button">Test connection</button>
+    <button class="btn" id="saveBtn" type="button">Save</button>
+  </div>
+  <p class="about" id="about"></p>
+</aside>
+
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

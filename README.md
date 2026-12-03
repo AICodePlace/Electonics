@@ -49,6 +49,7 @@ See [`smartlist/README.md`](smartlist/README.md).
 # Weather station: ESP8266 + forecast server (`weatherstation/`)
 An ESP8266 with DHT11, BMP180 and BH1750 sensors forecasts the next 1–5 days on the device and uploads its readings to a FastAPI server. The server stores the history, makes a better forecast and has a web dashboard. Wiring diagrams are included.
 See [`weatherstation/README.md`](weatherstation/README.md). To set up your laptop to build and flash it, see [`weatherstation/LAPTOP_SETUP.md`](weatherstation/LAPTOP_SETUP.md).
+Phone app: download [WeatherStation.apk](https://github.com/AICodePlace/electonics/releases/download/weatherstation-latest/WeatherStation.apk). See [`weatherstation/android/README.md`](weatherstation/android/README.md).
 # Signing keys and building the apps yourself
 All the keys needed to build the Android apps are in this repo, so a build here (GitHub Actions), in a Claude session or on your laptop is signed with the **same key**. That means a new APK always installs as an update over the old one and your app data stays.
 

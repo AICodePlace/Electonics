@@ -23,6 +23,7 @@ flowchart LR
 |---|---|---|
 | Firmware | [`firmware/`](firmware) | Reads the sensors, stores hourly history, makes a 1-5 day forecast **on the ESP**, uploads to the server (and queues readings while offline), serves a small forecast-only page. |
 | Backend + UI | [`server/`](server) | REST API, SQLite storage, a forecast that blends the local model, your own history and the Open-Meteo weather model, and a weather-app style dashboard. |
+| Phone app | [`android/`](android) | Android app with three tabs: live data and forecast from the ESP, the server's blended forecast, and history charts. Install from the `weatherstation-latest` release. |
 | Wiring | [`docs/`](docs) | Connection diagrams (SVG + PNG). |
 
 ![dashboard](docs/ui-desktop.png)

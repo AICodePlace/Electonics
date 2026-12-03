@@ -1,0 +1,45 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.aicodeplace.weatherstation"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.aicodeplace.weatherstation"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    // A committed sideload key so every build installs as an update (personal use only).
+    signingConfigs {
+        create("sideload") {
+            storeFile = file("sideload.keystore")
+            storePassword = "weatherstation-sideload"
+            keyAlias = "weatherstation"
+            keyPassword = "weatherstation-sideload"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("sideload")
+        }
+        debug { signingConfig = signingConfigs.getByName("sideload") }
+    }
+    buildFeatures { buildConfig = true }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("androidx.webkit:webkit:1.12.1")
+}
