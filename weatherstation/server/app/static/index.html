@@ -2,58 +2,84 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b3f73">
 <title>Weather station</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
-<main class="viz-root">
-  <header class="top">
-    <div>
-      <h1>Weather station</h1>
-      <div class="muted" id="subtitle">Loading&hellip;</div>
+<body class="scene-cloudy-day">
+<div class="sky" id="sky" aria-hidden="true">
+  <div class="glow"></div>
+  <div class="stars" id="stars"></div>
+  <div class="clouds" id="clouds"></div>
+  <div class="rainfall"></div>
+  <div class="flash"></div>
+</div>
+
+<main class="app">
+  <header class="topbar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>Weather station</div>
+    <div class="controls">
+      <span class="live" id="live"><i></i><span>connecting&hellip;</span></span>
+      <label class="station"><span class="sr">Station</span><select id="device" aria-label="Station"></select></label>
     </div>
-    <button id="theme" class="btn ghost" type="button" title="Toggle light/dark">Theme</button>
   </header>
 
-  <div class="filters" role="toolbar" aria-label="Filters">
-    <div class="seg" id="ranges" role="radiogroup" aria-label="Time range">
-      <button data-h="24">24 h</button>
-      <button data-h="72" class="on">3 days</button>
-      <button data-h="168">7 days</button>
-      <button data-h="720">30 days</button>
-      <button data-h="2160">90 days</button>
+  <section class="hero" id="hero" aria-live="polite">
+    <div class="hero-main">
+      <div class="place" id="place">&nbsp;</div>
+      <div class="temp" id="temp"><span class="skeleton">--</span></div>
+      <div class="cond" id="cond">&nbsp;</div>
+      <div class="hilo" id="hilo">&nbsp;</div>
+      <p class="summary" id="summary"></p>
     </div>
-    <label class="sel">Station
-      <select id="device"></select>
-    </label>
-  </div>
-
-  <section class="tiles" id="tiles" aria-label="Current conditions"></section>
-
-  <section class="card">
-    <div class="card-head">
-      <h2>Forecast</h2>
-      <div class="seg small" id="fcsrc" role="radiogroup" aria-label="Forecast source">
-        <button data-src="server" class="on">Server</button>
-        <button data-src="device">Device</button>
-      </div>
-    </div>
-    <div id="nowcast" class="nowcast"></div>
-    <div class="days" id="days"></div>
-    <p class="muted small-text" id="fcnote"></p>
+    <div class="hero-icon" id="heroIcon"></div>
   </section>
 
-  <section class="card">
-    <div class="card-head">
+  <section class="metrics" id="metrics" aria-label="Current conditions"></section>
+
+  <section class="glass">
+    <div class="card-title">
+      <h2>Next 48 hours</h2>
+      <span class="badge" id="hourlySrc"></span>
+    </div>
+    <div class="hourly-scroll" id="hourlyScroll"><div id="hourly"></div></div>
+  </section>
+
+  <section class="glass">
+    <div class="card-title">
+      <h2 id="dailyTitle">Forecast</h2>
+      <div class="seg" id="fcsrc" role="radiogroup" aria-label="Forecast source">
+        <button data-src="server" class="on" role="radio" aria-checked="true">Blended</button>
+        <button data-src="device" role="radio" aria-checked="false">On-device</button>
+      </div>
+    </div>
+    <div id="daily" class="daily"></div>
+    <p class="note" id="fcnote"></p>
+  </section>
+
+  <section class="glass">
+    <div class="card-title">
       <h2>History</h2>
-      <button id="tableToggle" class="btn ghost" type="button" aria-pressed="false">Table view</button>
+      <div class="title-tools">
+        <div class="seg" id="ranges" role="radiogroup" aria-label="Time range">
+          <button data-h="24">24h</button>
+          <button data-h="72" class="on">3d</button>
+          <button data-h="168">7d</button>
+          <button data-h="720">30d</button>
+          <button data-h="2160">90d</button>
+        </div>
+        <button id="tableToggle" class="chip" type="button" aria-pressed="false">Table</button>
+      </div>
     </div>
     <div class="charts" id="charts"></div>
     <div id="tableWrap" class="table-wrap" hidden></div>
   </section>
 
-  <footer class="muted small-text">API: <a href="/docs">/docs</a></footer>
+  <footer class="foot">
+    <span id="footInfo"></span>
+    <a href="/docs">API</a>
+  </footer>
   <div id="tip" class="tip" role="tooltip" hidden></div>
 </main>
 <script src="/static/app.js"></script>
