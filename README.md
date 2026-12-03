@@ -49,3 +49,47 @@ See [`smartlist/README.md`](smartlist/README.md).
 # Weather station: ESP8266 + forecast server (`weatherstation/`)
 An ESP8266 with DHT11, BMP180 and BH1750 sensors forecasts the next 1–5 days on the device and uploads its readings to a FastAPI server. The server stores the history, makes a better forecast and has a web dashboard. Wiring diagrams are included.
 See [`weatherstation/README.md`](weatherstation/README.md).
+# Signing keys and building the apps yourself
+All the keys needed to build the Android apps are in this repo, so a build here (GitHub Actions), in a Claude session or on your laptop is signed with the **same key**. That means a new APK always installs as an update over the old one and your app data stays.
+
+Each app has its own keystore at `<folder>/app/sideload.keystore`. Its passwords are written in `<folder>/app/build.gradle.kts` under `signingConfigs`, so nothing has to be set up.
+
+| App | Folder | Package | Key alias | Store and key password | SHA-256 fingerprint |
+|---|---|---|---|---|---|
+| Boards | `boards/` | `com.aicodeplace.boards` | `boards` | `boards-sideload` | `35:9B:06:0E:03:2B:0E:44:CE:1A:DA:AA:87:67:75:B5:5D:12:04:CB:AE:22:47:4D:FE:E9:3C:B7:EF:4F:84:39` |
+| Files | `filemanager/` | `com.aicodeplace.files` | `files` | `files-sideload` | `4C:AF:67:32:48:EC:99:11:1B:DF:26:B4:1E:5E:C5:72:CC:3F:3E:F7:9B:71:D4:10:0D:A7:9E:3B:AA:76:CE:DB` |
+| Gallery | `gallery/` | `com.aicodeplace.gallery` | `gallery` | `gallery-sideload` | `01:D9:87:E3:73:4E:3E:11:F0:11:76:A0:86:22:83:A8:A4:E8:3E:0E:17:12:6D:DF:7D:42:18:04:ED:FB:2C:47` |
+| Net Tools | `nettools/` | `com.aicodeplace.nettools` | `nettools` | `nettools-sideload` | `AB:F1:DA:D9:6F:F9:D3:30:1E:AA:0A:DC:1F:6C:73:0D:D2:E2:72:BF:B3:9C:39:DD:2D:1A:F9:DD:DB:F3:6D:D2` |
+| AIChef | `pantry/` | `com.aicodeplace.aichef` | `pantry` | `pantry-sideload` | `E1:B4:8D:7F:59:9F:C4:7A:33:F7:01:4B:7B:73:0D:9E:82:AF:CB:75:FF:DD:7F:1C:C5:9F:79:BE:67:4D:E4:E0` |
+| PhotoWise | `photowise/` | `com.aicodeplace.photowise` | `photowise` | `photowise-sideload` | `99:13:10:94:3D:34:29:86:75:A8:62:F4:01:6B:FF:E9:17:0C:66:D2:42:F5:62:11:7B:BA:6A:7C:05:50:32:63` |
+| SmartList | `smartlist/` | `com.aicodeplace.smartlist` | `smartlist` | `smartlist-sideload` | `08:3C:F8:24:60:66:9C:A8:CA:5F:C9:5A:D1:BF:BA:50:F9:B1:ED:05:C1:65:E0:87:5C:42:FA:FF:80:AA:09:5C` |
+
+To check a keystore: `keytool -list -v -keystore smartlist/app/sideload.keystore -storepass smartlist-sideload`.
+To check which key signed an APK: `apksigner verify --print-certs SmartList.apk`.
+
+**Important:** don't change or regenerate these keystores. An APK signed with a different key won't install over the existing app. Android then makes you uninstall it first, which deletes the app's data. Export a backup first if the app has one.
+
+These are sideload keys made for personal use, and anyone who can read this repo can sign an APK as these apps. If you ever publish to Google Play, make a new private key for it and keep it out of the repo.
+
+**AI keys (Claude, Gemini) are not in the repo and never will be.** You type them into each app's Settings, where they're stored encrypted on the phone (Android Keystore). They aren't included in the apps' backup files either.
+
+## Build on your laptop
+You need:
+- **JDK 17**, for example Temurin 17.
+- **The Android SDK**, Platform 35 and Build-Tools 35. Android Studio installs both.
+
+Then, for each app:
+1. Go into the app's folder, for example `cd smartlist`.
+2. Tell Gradle where the SDK is, in either of two ways:
+   - create `local.properties` containing `sdk.dir=/path/to/Android/Sdk` (on Windows, `sdk.dir=C\:\\Users\\<you>\\AppData\\Local\\Android\\Sdk`);
+   - or set `ANDROID_HOME`.
+
+   `local.properties` is git-ignored, so don't commit it.
+3. Run the tests: `./gradlew :core:test` (`gradlew.bat` on Windows).
+4. Build: `./gradlew :app:assembleRelease`.
+
+The signed APK is at `app/build/outputs/apk/release/app-release.apk`. Install it with `adb install -r app/build/outputs/apk/release/app-release.apk`, or copy it to the phone.
+
+You can also open an app's folder (for example `smartlist/`, not the repo root) in Android Studio and use **Build → Generate APKs**.
+
+Each app's workflow in `.github/workflows/` builds and publishes its APK automatically when you push changes to its folder.
