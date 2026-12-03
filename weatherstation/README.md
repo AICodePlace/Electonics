@@ -22,10 +22,14 @@ flowchart LR
 | Part | Folder | What it does |
 |---|---|---|
 | Firmware | [`firmware/`](firmware) | Reads the sensors, stores hourly history, makes a 1-5 day forecast **on the ESP**, uploads to the server (and queues readings while offline), serves a small forecast-only page. |
-| Backend + UI | [`server/`](server) | REST API, SQLite storage, a better forecast that uses the full history, and the dashboard with past readings and both forecasts. |
+| Backend + UI | [`server/`](server) | REST API, SQLite storage, a forecast that blends the local model, your own history and the Open-Meteo weather model, and a weather-app style dashboard. |
 | Wiring | [`docs/`](docs) | Connection diagrams (SVG + PNG). |
 
-![dashboard](docs/ui-light.png)
+![dashboard](docs/ui-desktop.png)
+
+The dashboard: the sky background follows the current weather and day/night. It has animated weather icons, live gauges (humidity, pressure trend, light, wind, sun, feels-like, station health), a 48-hour strip with temperature curve and rain chance, a 5-day list with temperature range bars (tap a day for rain mm, wind, UV, sunrise/sunset and how each source contributed), and history charts for 24 h to 90 days with a table view. It works on phones too.
+
+<img src="docs/ui-mobile.png" width="320" alt="mobile dashboard">
 
 ---
 
@@ -113,7 +117,7 @@ docker compose up -d --build
 cd server
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-DEVICE_API_KEYS=change-me-device-key TZ_NAME=Europe/Athens uvicorn app.main:app --host 0.0.0.0 --port 8000
+DEVICE_API_KEYS=change-me-device-key TZ_NAME=Europe/Athens LOCATION=Athens uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 ### Try it without hardware
@@ -132,7 +136,10 @@ python tools/simulate_device.py --url http://localhost:8000 --key change-me-devi
 | `FORECAST_DAYS` | `5` | 1-7 |
 | `DB_PATH` | `data/weather.db` | SQLite file (`/data/weather.db` in Docker) |
 | `RETENTION_DAYS` | `730` | Older readings are deleted at startup |
-| `OPENMETEO_ENABLED`, `LATITUDE`, `LONGITUDE`, `OPENMETEO_WEIGHT` | off | Optional blend with the free Open-Meteo forecast model (see below) |
+| `LATITUDE` + `LONGITUDE`, or `LOCATION` | *(none)* | Station location (`LOCATION=Athens` is looked up once). **Set it**: it turns on the Open-Meteo blend |
+| `LOCATION_NAME` | | Name shown in the UI |
+| `OPENMETEO_ENABLED` | `true` | Blend in the Open-Meteo weather model (free, no API key) |
+| `OPENMETEO_WEIGHT_DAY1` / `OPENMETEO_WEIGHT_MAX` | `0.55` / `0.9` | Model weight for tomorrow, rising linearly to day 5 |
 
 ### API
 
@@ -143,7 +150,8 @@ python tools/simulate_device.py --url http://localhost:8000 --key change-me-devi
 | `GET` | `/api/devices/{id}/latest` | |
 | `GET` | `/api/devices/{id}/readings?hours=72&bucket=auto\|raw\|hour\|day` | History |
 | `GET` | `/api/devices/{id}/hourly?hours=168` | Compact hourly arrays (used by the ESP) |
-| `GET` | `/api/devices/{id}/forecast` | `{server: {...}, device: {...}}` |
+| `GET` | `/api/devices/{id}/forecast` | `{server: {now, today, days[], hourly[], location, method}, device: {...}}` |
+| `GET` | `/api/config` | Time zone, location, whether the model blend is active |
 | `GET` | `/api/health` | |
 
 Tests: `pip install -r requirements-dev.txt && pytest`.
@@ -167,6 +175,6 @@ The ESP and the server share the same core algorithm: `firmware/lib/forecast/for
 
 The **server** adds:
 - **Analog forecasting**: once it has more than 10 days of data, it finds past moments with similar pressure, tendency, humidity and temperature. It then nudges the forecast toward what actually happened in the days after them. The forecast improves as your own history grows.
-- **Optional Open-Meteo blend** (`OPENMETEO_ENABLED=true` plus your coordinates). This uses a real numerical weather model, bias-corrected to your sensor's readings. It is by far the most accurate option for days 3-5.
+- **Open-Meteo blend for the long range** (on by default once the location is set). It uses a real numerical weather model, corrected for the difference between the model and your own sensor over the last 24 h. The model's share grows with lead time: 55% tomorrow, then 64%, 73%, 81% and 90% by day 5. Your local sensors matter most for the next day, and the model dominates days 3-5 where local methods can't see incoming weather systems. The model also provides the hourly outlook, wind, UV and sunrise/sunset. If the API is unreachable, the last good answer is reused for up to 12 h; after that the forecast falls back to local-only.
 
-**Honest expectations:** with only local sensors, pressure-based forecasting is good for about 12-24 h and gives a useful trend for 2-3 days. Days 4-5 lean heavily on persistence and climatology, which is why their confidence bars are low. For dependable 5-day forecasts, enable the Open-Meteo blend.
+**Honest expectations:** with only local sensors, pressure-based forecasting is good for about 12-24 h and gives a useful trend for 2-3 days. That's why the server blends in Open-Meteo for the long range. The ESP's own on-device forecast (the "On-device" tab) stays local-only, so it works without internet.

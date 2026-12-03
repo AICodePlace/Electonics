@@ -369,8 +369,12 @@ def analog_adjust(fc: dict, hist: Sequence[Hourly], now_ts: int, tz: int, northe
     return result or None
 
 
-def blend(fc: dict, analog: Optional[dict], nwp: Optional[dict], northern: bool, nwp_weight: float) -> dict:
-    """Merge physics + analog (+ NWP) into the final per-day forecast."""
+def blend(fc: dict, analog: Optional[dict], nwp: Optional[dict], northern: bool, nwp_weight=0.7) -> dict:
+    """Merge physics + analog (+ numerical model) into the final per-day forecast.
+
+    `nwp_weight` is a number or a function day -> weight (lead-time dependent).
+    """
+    weight = nwp_weight if callable(nwp_weight) else (lambda d: nwp_weight)
     base = fc["_base"]
     methods = ["physics"]
     if analog:
@@ -380,7 +384,8 @@ def blend(fc: dict, analog: Optional[dict], nwp: Optional[dict], northern: bool,
     prev_p = base["p_now"]
     for day in fc["days"]:
         d = day["day"]
-        sources = {"physics": {k: day[k] for k in ("t_min", "t_max", "rain_prob", "pressure")}}
+        day["icon"] = day["condition"]
+        sources = {"local": {k: day[k] for k in ("t_min", "t_max", "rain_prob", "pressure", "condition")}}
         a = analog.get(d) if analog else None
         if a:
             w = clamp(0.25 + 0.5 * a["quality"] * min(1.0, a["n"] / 10), 0, 0.6)
@@ -389,23 +394,25 @@ def blend(fc: dict, analog: Optional[dict], nwp: Optional[dict], northern: bool,
             letter, c, rain = classify_day(
                 day["pressure"], prev_p, month_of_day(base["today"] + d), northern, day["humidity"], day["confidence"] / 100
             )
-            day.update(zambretti=letter, text=Z_TEXT[ord(letter) - 65], condition=COND_NAMES[c], rain_prob=rain)
+            day.update(zambretti=letter, text=Z_TEXT[ord(letter) - 65], condition=COND_NAMES[c], rain_prob=rain,
+                       icon=COND_NAMES[c])
             day["confidence"] = int(min(95, day["confidence"] + 10 * w))
             sources["analog"] = {k: a[k] for k in ("t_min", "t_max", "humidity", "pressure", "n")}
         n = nwp.get(d) if nwp else None
         if n:
-            w = clamp(nwp_weight, 0, 1)
-            for k in ("t_min", "t_max"):
+            w = clamp(weight(d), 0, 1)
+            for k in ("t_min", "t_max", "humidity", "rain_prob", "pressure"):
                 if n.get(k) is not None:
                     day[k] = (1 - w) * day[k] + w * n[k]
-            if n.get("humidity") is not None:
-                day["humidity"] = (1 - w) * day["humidity"] + w * n["humidity"]
-            if n.get("rain_prob") is not None:
-                day["rain_prob"] = (1 - w) * day["rain_prob"] + w * n["rain_prob"]
-            if n.get("condition"):
-                day["condition"] = n["condition"]
-                day["text"] = n.get("text") or day["text"]
-            day["confidence"] = int(max(day["confidence"], 90 - 8 * (d - 1)))
+            if day["t_min"] > day["t_max"]:
+                day["t_min"], day["t_max"] = day["t_max"], day["t_min"]
+            if n.get("condition") and w >= 0.5:
+                day.update(condition=n["condition"], icon=n.get("icon") or n["condition"], text=n.get("text") or day["text"])
+            for k in ("precip_mm", "wind_max", "wind_dir", "uv", "sunrise", "sunset"):
+                if n.get(k) is not None:
+                    day[k] = n[k]
+            day["confidence"] = int(max(day["confidence"], 92 - 7 * (d - 1)))
+            day["model_weight"] = round(w, 2)
             sources["open-meteo"] = {k: n.get(k) for k in ("t_min", "t_max", "rain_prob", "condition")}
         day["sources"] = sources
         prev_p = day["pressure"]
@@ -424,6 +431,9 @@ def round_forecast(fc: dict) -> dict:
             d[k] = round(d[k], 1)
         d["humidity"] = round(d["humidity"])
         d["rain_prob"] = round(d["rain_prob"], 2)
+        for k in ("precip_mm", "wind_max", "uv"):
+            if isinstance(d.get(k), float):
+                d[k] = round(d[k], 1)
         for src in d.get("sources", {}).values():
             for k, v in list(src.items()):
                 if isinstance(v, float):

@@ -30,15 +30,28 @@ class Settings:
     northern: bool = field(default_factory=lambda: _bool("NORTHERN_HEMISPHERE", True))
     forecast_days: int = field(default_factory=lambda: max(1, min(7, int(os.getenv("FORECAST_DAYS", "5")))))
     retention_days: int = field(default_factory=lambda: int(os.getenv("RETENTION_DAYS", "730")))
-    # Optional: blend in a numerical weather model (Open-Meteo, free, no key)
+    # Location: LATITUDE/LONGITUDE, or LOCATION="Athens" (geocoded once)
     latitude: float | None = field(default_factory=lambda: _float("LATITUDE"))
     longitude: float | None = field(default_factory=lambda: _float("LONGITUDE"))
-    openmeteo_enabled: bool = field(default_factory=lambda: _bool("OPENMETEO_ENABLED", False))
-    openmeteo_weight: float = field(default_factory=lambda: _float("OPENMETEO_WEIGHT") or 0.7)
+    location: str = field(default_factory=lambda: os.getenv("LOCATION", "").strip())
+    location_name: str = field(default_factory=lambda: os.getenv("LOCATION_NAME", "").strip())
+    # Blend with the Open-Meteo numerical model (free, no key). Its weight grows
+    # with lead time: local sensors win for tomorrow, the model for days 3-5+.
+    openmeteo_enabled: bool = field(default_factory=lambda: _bool("OPENMETEO_ENABLED", True))
+    openmeteo_weight_day1: float = field(default_factory=lambda: _float("OPENMETEO_WEIGHT_DAY1") or 0.55)
+    openmeteo_weight_max: float = field(default_factory=lambda: _float("OPENMETEO_WEIGHT_MAX") or 0.9)
+
+    def nwp_weight(self, day: int, ndays: int) -> float:
+        if ndays <= 1:
+            return self.openmeteo_weight_day1
+        f = min(1.0, (day - 1) / max(1, min(ndays, 5) - 1))
+        return self.openmeteo_weight_day1 + (self.openmeteo_weight_max - self.openmeteo_weight_day1) * f
 
     @property
     def use_openmeteo(self) -> bool:
-        return self.openmeteo_enabled and self.latitude is not None and self.longitude is not None
+        return self.openmeteo_enabled and (
+            (self.latitude is not None and self.longitude is not None) or bool(self.location)
+        )
 
 
 settings = Settings()

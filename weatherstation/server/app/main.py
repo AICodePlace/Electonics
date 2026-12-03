@@ -19,6 +19,8 @@ from . import openmeteo
 from .config import Settings, settings as default_settings
 from .db import Database, now_ts
 
+import utils.transport
+import utils.session
 log = logging.getLogger("weather")
 STATIC = Path(__file__).parent / "static"
 
@@ -54,6 +56,36 @@ class IngestBody(BaseModel):
         if v is not None and len(str(v)) > 16000:
             raise ValueError("too large")
         return v
+
+
+def _min(xs):
+    return round(min(xs), 1) if xs else None
+
+
+def _max(xs):
+    return round(max(xs), 1) if xs else None
+
+
+def _synthetic_hourly(days: list[dict], today: dict, now: int, off: int, hours: int = 72) -> list[dict]:
+    """Hourly curve from daily min/max (used when no model data is available)."""
+    by_day = {0: today, **{d["day"]: d for d in days}}
+    start = now - now % 3600
+    today_idx = (now + off) // 86400
+    out = []
+    for ts in range(start, start + hours * 3600, 3600):
+        local = ts + off
+        d = by_day.get(local // 86400 - today_idx)
+        if not d or d.get("t_min") is None or d.get("t_max") is None:
+            continue
+        hour = (local % 86400) / 3600
+        mid, half = (d["t_max"] + d["t_min"]) / 2, (d["t_max"] - d["t_min"]) / 2
+        cond = d.get("condition") or "cloudy"
+        out.append({
+            "ts": ts, "t": round(mid + half * math.sin(2 * math.pi * (hour - 9) / 24), 1),
+            "rain_prob": d.get("rain_prob"), "precip_mm": None, "humidity": d.get("humidity"), "wind": None,
+            "is_day": 6 <= hour < 18, "condition": cond, "icon": d.get("icon") or cond, "text": d.get("text"),
+        })
+    return out
 
 
 def create_app(cfg: Settings | None = None) -> FastAPI:
@@ -178,23 +210,80 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
             return {"device_id": device_id, "server": None, "device": device_fc,
                     "message": "no pressure data yet"}
         analog = fcmod.analog_adjust(fc, hist, now, off, cfg.northern)
-        nwp = None
-        if cfg.use_openmeteo:
-            data = openmeteo.fetch(cfg.latitude, cfg.longitude, cfg.timezone, ndays)
-            if data:
-                today = datetime.fromtimestamp(now, tz).date()
-                sensor = {h.ts: h.t for h in recent if h.t is not None}
-                nwp = openmeteo.daily_by_offset(data, today, sensor)
-        fc = fcmod.round_forecast(fcmod.blend(fc, analog, nwp, cfg.northern, cfg.openmeteo_weight))
         today = datetime.fromtimestamp(now, tz).date()
+        loc = location()
+        nwp = data = None
+        bias = 0.0
+        if loc:
+            data = openmeteo.fetch(loc["lat"], loc["lon"], cfg.timezone, ndays)
+            if data:
+                sensor = {h.ts: h.t for h in recent if h.t is not None}
+                bias = openmeteo.sensor_bias(data, sensor, now)
+                nwp = openmeteo.daily_by_offset(data, today, bias)
+        fc = fcmod.blend(fc, analog, nwp, cfg.northern, lambda d: cfg.nwp_weight(d, ndays))
+        fc = fcmod.round_forecast(fc)
         for d in fc["days"]:
             d["date"] = (today + timedelta(days=d["day"])).isoformat()
-        fc.update(source="server", generated_at=now, timezone=cfg.timezone)
-        db.save_forecast(device_id, "server", now, fc)
+
+        # today: what the sensor has seen so far + the model's expectation
+        seen = [h.t for h in recent if h.t is not None and fcmod.local_day(h.ts, off) == fcmod.local_day(now, off)]
+        if cur.get("temperature") is not None:
+            seen.append(cur["temperature"])
+        t0 = (nwp or {}).get(0) or {}
+        today_block = {
+            "date": today.isoformat(),
+            "t_min": _min(seen + ([t0["t_min"]] if t0.get("t_min") is not None else [])),
+            "t_max": _max(seen + ([t0["t_max"]] if t0.get("t_max") is not None else [])),
+            **{k: t0.get(k) for k in ("rain_prob", "precip_mm", "wind_max", "wind_dir", "uv",
+                                       "sunrise", "sunset", "condition", "icon", "text")},
+        }
+        if nwp:
+            hourly = openmeteo.hourly_series(data, now, bias, 72)
+            hourly_src = "open-meteo"
+            fc["now"]["model"] = openmeteo.current(data, bias)
+        else:
+            hourly = _synthetic_hourly(fc["days"], today_block, now, off)
+            hourly_src = "estimated"
+
+        fc.update(
+            source="server", generated_at=now, timezone=cfg.timezone, today=today_block,
+            hourly=hourly, hourly_source=hourly_src, model_bias=round(bias, 1) if nwp else None,
+            location=loc and {"name": loc.get("name"), "lat": loc["lat"], "lon": loc["lon"]},
+            model_weights=[round(cfg.nwp_weight(d["day"], ndays), 2) for d in fc["days"]] if nwp else None,
+        )
+        db.save_forecast(device_id, "server", now, {k: v for k, v in fc.items() if k != "hourly"})
         if device_fc:
             for d in device_fc.get("days", []):
                 d.setdefault("date", (today + timedelta(days=d.get("day", 0))).isoformat())
         return {"device_id": device_id, "server": fc, "device": device_fc}
+
+    _loc_cache: dict = {}
+
+    def location() -> Optional[dict]:
+        """Resolved station location (or None if the model blend is disabled/unknown)."""
+        if not cfg.use_openmeteo:
+            return None
+        if cfg.latitude is not None and cfg.longitude is not None:
+            return {"lat": cfg.latitude, "lon": cfg.longitude, "name": cfg.location_name or cfg.location or None}
+        if "geo" not in _loc_cache:
+            g = openmeteo.geocode(cfg.location)
+            if g is None:
+                return None
+            _loc_cache["geo"] = g
+        g = dict(_loc_cache["geo"])
+        if cfg.location_name:
+            g["name"] = cfg.location_name
+        return g
+
+    @app.get("/api/config")
+    def public_config():
+        loc = location()
+        return {
+            "timezone": cfg.timezone,
+            "forecast_days": cfg.forecast_days,
+            "model_blend": bool(loc),
+            "location": loc and {"name": loc.get("name"), "lat": loc["lat"], "lon": loc["lon"]},
+        }
 
     # ------------------------------------------------------------------ UI
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
