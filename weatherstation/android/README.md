@@ -25,9 +25,25 @@ Every push to `main` that changes `weatherstation/android/` builds the app on Gi
 2. Open the file. Android asks you to allow installing apps from your browser or file manager the first time: allow it.
 3. Later builds install as updates over the old one (they are all signed with the same key, `app/sideload.keystore`).
 
+## Away from home
+
+When the phone can't reach the station (you're not on the home Wi-Fi), the **Station** tab shows a switch,
+*Use the server*. With it on, the tab shows the same readings and the station's own forecast from the server, as the
+station uploaded them (every 5 minutes), with "measured … ago". The frost and rain alerts use the same data, so they
+keep working on mobile data. The switch is on by default, and is also in Settings.
+
+For this the phone needs to reach the server from outside your home. Your home address (`http://192.168.x.x:8000`)
+only works on the home Wi-Fi, so add a second one in **Settings → Server address away from home**. Options:
+
+- **Tailscale** (free, easiest): install it on the server machine and on the phone, then use the server's Tailscale
+  address, e.g. `http://100.x.y.z:8000`. Nothing is exposed to the internet.
+- A public address: a port forward on your router, or a small VPS / cloud host running the server. Use `https` if you do this.
+
+The app tries the address that worked last time first, then the other one, so it switches between home and away by itself.
+
 ## Alerts (frost and rain)
 
-The app can notify you from the **station's own readings** (no server, no internet weather service):
+The app can notify you from the **station's own readings** (no internet weather service). At home they come straight from the ESP8266; away from home from the server's copy of them (see above):
 
 | Alert | When it fires | When it can fire again |
 |---|---|---|
@@ -39,7 +55,7 @@ On Android 13 and newer the app asks for permission to send notifications. *Send
 alert looks like.
 
 The check runs every 15 minutes in the background (Android's shortest interval for background work) and on every
-refresh while the app is open. It only works while the phone can reach the station, so on your home Wi-Fi. Android may
+refresh while the app is open. Away from home it needs the server (above); a server copy older than 90 minutes is ignored, so a station that stopped uploading doesn't trigger alerts. Android may
 delay background checks when the phone has been idle for a long time (battery saving). For more reliable checks, set
 the app's battery use to *Unrestricted* in Android Settings → Apps → Weather Station → Battery.
 

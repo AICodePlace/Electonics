@@ -19,11 +19,12 @@
   const TITLES = { esp: "Station", server: "Forecast", history: "History" };
 
   // ================================================================ settings + cache
-  const cfg = Object.assign({ esp: "weather-esp.local", server: "", device: "", alertFrost: true, frostBelow: 3, alertRain: true }, safeParse(localStorage.getItem("cfg")));
+  const cfg = Object.assign({ esp: "weather-esp.local", server: "", serverRemote: "", device: "", useServer: true, alertFrost: true, frostBelow: 3, alertRain: true }, safeParse(localStorage.getItem("cfg")));
   // Alerts run natively (also in the background), so the app hands the settings to Android.
   function syncNative() {
     if (!(window.Native && Native.setConfig)) return;
-    Native.setConfig(JSON.stringify({ esp: espBase(), frost: !!cfg.alertFrost, frostBelow: Number(cfg.frostBelow), rain: !!cfg.alertRain }));
+    Native.setConfig(JSON.stringify({ esp: espBase(), servers: srvList(), device: cfg.device || (state.srv.dev && state.srv.dev.id) || "",
+      useServer: !!cfg.useServer, frost: !!cfg.alertFrost, frostBelow: Number(cfg.frostBelow), rain: !!cfg.alertRain }));
   }
   function safeParse(s) { try { return JSON.parse(s) || {}; } catch (e) { return {}; } }
   const saveCfg = () => localStorage.setItem("cfg", JSON.stringify(cfg));
@@ -34,7 +35,11 @@
     return u.replace(/\/+$/, "");
   }
   const espBase = () => base(cfg.esp || "weather-esp.local");
-  const srvBase = () => base(cfg.server);
+  // Up to two server addresses: the home one and one that works away from home (public name, VPN ...).
+  const srvList = () => [...new Set([base(cfg.server), base(cfg.serverRemote)].filter(Boolean))];
+  let srvActive = "";
+  const srvBase = () => (srvList().includes(srvActive) ? srvActive : srvList()[0] || "");
+  const srvKey = () => srvList()[0] || "";
   const hostOf = (u) => u.replace(/^https?:\/\//i, "");
   const cache = {
     get(k) { const v = safeParse(localStorage.getItem("c:" + k)); return v.data ? v : null; },
@@ -66,6 +71,22 @@
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .catch((e) => { throw new Error(e.name === "AbortError" ? "timed out" : e.message); })
       .finally(() => clearTimeout(t));
+  }
+
+  // GET from the server: the address that worked last first, then the other one.
+  async function srvGet(path, timeout = 15000) {
+    const list = srvList();
+    if (!list.length) throw new Error("no server set");
+    const order = [srvBase(), ...list.filter((u) => u !== srvBase())];
+    let err;
+    for (const u of order) {
+      try {
+        const r = await getJSON(u + path, order.length > 1 && u === order[0] ? Math.min(timeout, 7000) : timeout);
+        srvActive = u;
+        return r;
+      } catch (e) { err = e; }
+    }
+    throw err;
   }
 
   // ================================================================ helpers
@@ -470,10 +491,14 @@
   function renderEsp() {
     const st = state.esp, j = st.data;
     const host = hostOf(espBase());
-    if (st.err) {
+    const via = j && j.via_server;
+    sourceRow();
+    if (st.err && !(srvList().length && (cfg.useServer || via))) {
       banner("esp-banner", "err", `Can’t reach the station (${host})`,
-        `${st.err}. Check that the phone is on the same Wi-Fi as the station.${j ? " Showing the last data, from " + ago(st.at) + "." : " If it keeps failing, put the board’s IP address in Settings."}`,
+        `${st.err}. Check that the phone is on the same Wi-Fi as the station.${j ? " Showing the last data, from " + ago(st.at) + "." : srvList().length ? "" : " Away from home? Add your server in Settings to see the station through it."}`,
         ["Settings", openSettings]);
+    } else if (st.err && cfg.useServer) {
+      banner("esp-banner", "err", "Can’t reach the station or the server", `${st.err}.${j ? " Showing the last data, from " + ago(st.at) + "." : ""}`, ["Settings", openSettings]);
     } else banner("esp-banner");
     if (!j) {
       $("esp-place").textContent = host;
@@ -483,7 +508,7 @@
     const c = j.current || {}, n = j.now || {}, days = j.days || [];
     const kind = espKind(j), day = espIsDay(j);
     scenes.esp = sceneFor(kind, day);
-    $("esp-place").textContent = (j.device_id ? j.device_id + " · " : "") + host;
+    $("esp-place").textContent = (j.device_id ? j.device_id + " · " : "") + (via ? "via server" : host);
     setTemp($("esp-temp"), c.temperature);
     $("esp-cond").textContent = n.condition ? COND[kind] || "" : "Collecting data…";
     const fl = feelsLike(c.temperature, c.humidity), dp = dewPoint(c.temperature, c.humidity);
@@ -506,10 +531,12 @@
         <path d="M18 4 C18 4 6 18 6 26 a12 12 0 0 0 24 0 C30 18 18 4 18 4Z" fill="#7cc6ff" clip-path="url(#dropc)"/>`, 36, 40));
       cards.push(rc);
     }
-    const hs = card("Station", st.err ? "Offline" : "Online", null,
-      [j.history_hours != null ? j.history_hours + " h of history" : null, j.time_valid === false ? "clock not synced" : null].filter(Boolean).join(" · "));
+    const staleVia = via && j.measured_at && Date.now() / 1000 - j.measured_at > 30 * 60;
+    const hs = card("Station", st.err ? "Offline" : via ? (staleVia ? "Not uploading" : "Via server") : "Online", null,
+      [via && j.measured_at ? "measured " + ago(j.measured_at) : null, j.history_hours != null ? j.history_hours + " h of history" : null,
+        j.time_valid === false ? "clock not synced" : null].filter(Boolean).join(" · "));
     hs.querySelector(".value").classList.add("sm");
-    hs.append(viz(`<circle cx="9" cy="9" r="6" fill="${st.err ? "#ff6b6b" : "#5ee39b"}"/>`, 18, 18));
+    hs.append(viz(`<circle cx="9" cy="9" r="6" fill="${st.err || staleVia ? "#ff6b6b" : via ? "#ffc857" : "#5ee39b"}"/>`, 18, 18));
     cards.push(hs);
     $("esp-metrics").replaceChildren(...cards);
 
@@ -533,7 +560,7 @@
     // days
     $("esp-dtitle").textContent = days.length ? `${days.length}-day forecast` : "Forecast";
     renderDays($("esp-daily"), days, { key: "esp" });
-    $("esp-note").textContent = `Computed on the ESP8266 from its own sensors. ${j.generated_at && j.time_valid !== false ? "Updated " + ago(j.generated_at) + ". " : ""}Accuracy drops after the first day or two — the dots show confidence. Tap a day for details.`;
+    $("esp-note").textContent = `Computed on the ESP8266 from its own sensors${via ? " (the copy it uploaded to the server)" : ""}. ${j.generated_at && j.time_valid !== false ? "Updated " + ago(j.generated_at) + ". " : ""}Accuracy drops after the first day or two — the dots show confidence. Tap a day for details.`;
   }
   async function loadEsp(force) {
     const st = state.esp;
@@ -544,19 +571,69 @@
       if (c) { st.data = c.data; st.at = c.at; }
     }
     busyUI();
-    try {
-      st.data = await getJSON(espBase() + "/api/forecast", 9000);
+    const fallback = cfg.useServer && srvList().length > 0;
+    // Away from home: ask the server at the same time as the station, so the tab doesn't wait for the station's timeout.
+    const early = fallback && (st.data && st.data.via_server || st.espErr) ? stationFromServer().catch((e) => e) : null;
+    const got = (data) => {
+      st.data = data;
       st.at = Date.now() / 1000;
       st.err = null;
-      cache.set("esp:" + espBase(), st.data);
-      if (Native && Native.evaluate) Native.evaluate(JSON.stringify(st.data)); // alerts right away while the app is open
+      cache.set("esp:" + espBase(), data);
+      if (Native && Native.evaluate) Native.evaluate(JSON.stringify(data)); // alerts right away while the app is open
+    };
+    try {
+      got(await getJSON(espBase() + "/api/forecast", fallback ? 6000 : 9000));
+      st.espErr = null;
     } catch (e) {
-      st.err = e.message || "no answer";
+      st.espErr = e.message || "no answer";
+      if (fallback) {
+        try {
+          const d = early ? await early : await stationFromServer();
+          if (d instanceof Error) throw d;
+          got(d);
+        } catch (e2) {
+          st.err = `station: ${st.espErr}; server: ${e2.message || "no answer"}`;
+        }
+      } else st.err = st.espErr;
     }
     st.busy = false;
     busyUI();
     renderEsp();
     if (state.tab === "esp") { applyScene(); header(); }
+  }
+
+  // The station's data as the server keeps it (latest reading + the forecast the ESP uploaded),
+  // in the same shape as the ESP's own /api/forecast answer.
+  async function stationFromServer() {
+    let dev = state.srv.dev;
+    const list = await srvGet("/api/devices", 12000);
+    state.srv.devices = list;
+    dev = list.find((d) => d.id === cfg.device) || list[0];
+    if (!dev) throw new Error("the server has no station yet");
+    state.srv.dev = dev;
+    const fc = await srvGet(`/api/devices/${encodeURIComponent(dev.id)}/forecast`, 15000);
+    const L = dev.latest || {}, dfc = fc.device || {}, sfc = fc.server || {};
+    const now = dfc.now || (sfc.now ? { ...sfc.now, model: undefined } : {});
+    return {
+      device_id: dev.id, via_server: true, time_valid: true, measured_at: L.ts || dev.last_seen,
+      current: { temperature: L.temperature, humidity: L.humidity, pressure: L.pressure, pressure_sea: L.pressure_sea, lux: num(L.lux) ? L.lux : -1 },
+      generated_at: dfc.generated_at || dfc.issued_at || sfc.generated_at, history_hours: dfc.history_hours != null ? dfc.history_hours : sfc.history_hours,
+      now, days: dfc.days || [], fw: dev.status && dev.status.fw,
+    };
+  }
+  function sourceRow() {
+    const st = state.esp, j = st.data, via = j && j.via_server, row = $("esp-source");
+    const show = srvList().length > 0 && (st.espErr || via || (st.err && !cfg.useServer));
+    row.hidden = !show;
+    if (!show) return;
+    $("esp-use-server").checked = !!cfg.useServer;
+    if (via && cfg.useServer) {
+      $("esp-src-title").textContent = "Station not reachable — using the server";
+      $("esp-src-text").textContent = `Same readings, as the station uploaded them${j.measured_at ? ` (measured ${ago(j.measured_at)})` : ""}. Alerts use them too.`;
+    } else {
+      $("esp-src-title").textContent = "Station not reachable";
+      $("esp-src-text").textContent = "Turn on to see its latest readings from the server.";
+    }
   }
 
   // ================================================================ server tab
@@ -736,8 +813,9 @@
   }
   async function loadDevices() {
     const st = state.srv;
-    st.devices = await getJSON(srvBase() + "/api/devices");
+    st.devices = await srvGet("/api/devices");
     st.dev = st.devices.find((d) => d.id === cfg.device) || st.devices[0] || null;
+    syncNative(); // the background alerts need to know which station to read from the server
     return st.dev;
   }
   async function loadServer() {
@@ -745,7 +823,7 @@
     if (!srvBase()) { renderServer(); if (state.tab === "server") header(); return; }
     if (st.busy) return;
     st.busy = true;
-    const ck = "srv:" + srvBase() + ":" + (cfg.device || "");
+    const ck = "srv:" + srvKey() + ":" + (cfg.device || "");
     if (!st.fc) {
       const c = cache.get(ck);
       if (c) { Object.assign(st, c.data); st.at = c.at; }
@@ -756,8 +834,8 @@
       if (dev) {
         const id = encodeURIComponent(dev.id);
         const [fc, spark] = await Promise.all([
-          getJSON(`${srvBase()}/api/devices/${id}/forecast`, 15000),
-          getJSON(`${srvBase()}/api/devices/${id}/readings?hours=24&bucket=hour`, 15000),
+          srvGet(`/api/devices/${id}/forecast`, 15000),
+          srvGet(`/api/devices/${id}/readings?hours=24&bucket=hour`, 15000),
         ]);
         st.fc = fc;
         st.spark = spark.rows;
@@ -919,10 +997,10 @@
       if (!state.srv.dev) await loadDevices();
       const dev = state.srv.dev;
       if (dev) {
-        const ck = `hist:${srvBase()}:${dev.id}:${st.hours}`;
+        const ck = `hist:${srvKey()}:${dev.id}:${st.hours}`;
         if (!st.data || st.key !== ck) { const c = cache.get(ck); if (c) st.data = c.data; }
         st.key = ck;
-        st.data = await getJSON(`${srvBase()}/api/devices/${encodeURIComponent(dev.id)}/readings?hours=${st.hours}`, 20000);
+        st.data = await srvGet(`/api/devices/${encodeURIComponent(dev.id)}/readings?hours=${st.hours}`, 20000);
         cache.set(ck, st.data);
       }
       st.err = null;
@@ -941,7 +1019,8 @@
     let sub = "";
     if (state.tab === "esp") {
       const st = state.esp;
-      sub = hostOf(espBase()) + (st.at ? " · " + (st.err ? "offline" : "updated " + ago(st.at)) : "");
+      const via = st.data && st.data.via_server;
+      sub = (via ? "via server" : hostOf(espBase())) + (st.at ? " · " + (st.err ? "offline" : via && st.data.measured_at ? "measured " + ago(st.data.measured_at) : "updated " + ago(st.at)) : "");
     } else if (state.tab === "server") {
       const f = state.srv.fc && state.srv.fc.server;
       sub = srvBase() ? ((f && f.location && f.location.name) || hostOf(srvBase())) + (state.srv.at ? " · " + (state.srv.err ? "offline" : "updated " + ago(state.srv.at)) : "") : "server not set";
@@ -951,7 +1030,7 @@
     $("subtitle").textContent = sub || " ";
     const live = $("live");
     let cls = "";
-    if (state.tab === "esp") cls = state.esp.err ? "err" : state.esp.data ? "ok" : "";
+    if (state.tab === "esp") cls = state.esp.err ? "err" : state.esp.data ? (state.esp.data.via_server ? "stale" : "ok") : "";
     else {
       const d = state.srv.dev;
       if (state.srv.err) cls = "err";
@@ -1027,6 +1106,8 @@
     hideTip();
     $("set-esp").value = cfg.esp;
     $("set-server").value = cfg.server;
+    $("set-server-remote").value = cfg.serverRemote;
+    $("set-use-server").checked = !!cfg.useServer;
     $("set-frost").checked = !!cfg.alertFrost;
     $("set-frost-below").value = cfg.frostBelow;
     $("set-rain").checked = !!cfg.alertRain;
@@ -1068,10 +1149,12 @@
       .catch((e) => { b.className = "bad"; b.textContent = "✕"; b.parentNode.append(document.createTextNode(" — " + e.message)); });
   }
   function saveSettings() {
-    const espChanged = base($("set-esp").value) !== espBase(), srvChanged = base($("set-server").value) !== srvBase();
+    const espChanged = base($("set-esp").value) !== espBase(), srvChanged = base($("set-server").value) !== base(cfg.server) || base($("set-server-remote").value) !== base(cfg.serverRemote);
     const devChanged = !$("set-device-wrap").hidden && $("set-device").value !== cfg.device;
     cfg.esp = $("set-esp").value.trim() || "weather-esp.local";
     cfg.server = $("set-server").value.trim();
+    cfg.serverRemote = $("set-server-remote").value.trim();
+    cfg.useServer = $("set-use-server").checked;
     if (!$("set-device-wrap").hidden) cfg.device = $("set-device").value;
     cfg.alertFrost = $("set-frost").checked;
     const fb = parseFloat($("set-frost-below").value);
@@ -1138,6 +1221,13 @@
       ? "Checked every 15 minutes in the background while the phone is on the station’s Wi-Fi, and on every refresh while the app is open."
       : "Notifications are turned off for this app. Allow them when asked, or in Android Settings → Apps → Weather Station → Notifications.";
   }
+  $("esp-use-server").addEventListener("change", (e) => {
+    cfg.useServer = e.target.checked;
+    saveCfg();
+    syncNative();
+    if (!cfg.useServer && state.esp.data && state.esp.data.via_server) { state.esp.err = state.esp.espErr; renderEsp(); }
+    loadEsp(true);
+  });
   $("testNotify").addEventListener("click", () => {
     if (!(Native && Native.testNotification)) return;
     if (Native.notificationsAllowed && !Native.notificationsAllowed()) { Native.requestNotifications(); return; }

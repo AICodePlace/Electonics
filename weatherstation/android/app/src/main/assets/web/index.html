@@ -32,6 +32,10 @@
 <main class="app">
   <!-- ============================================================ ESP station -->
   <section class="page" id="page-esp">
+    <div class="source-row" id="esp-source" hidden>
+      <div><b id="esp-src-title"></b><small id="esp-src-text"></small></div>
+      <label class="switch" aria-label="Use the server"><input type="checkbox" id="esp-use-server"><i></i></label>
+    </div>
     <div class="banner" id="esp-banner" hidden></div>
     <section class="hero">
       <div class="hero-main">
@@ -128,6 +132,15 @@
     <input id="set-server" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8000">
     <small>Where the weather server runs. Used by the Forecast and History tabs.</small>
   </label>
+  <label class="field">
+    <span>Server address away from home (optional)</span>
+    <input id="set-server-remote" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://weather.example.com">
+    <small>An address that reaches the same server from mobile data, e.g. a public name or a VPN (Tailscale) address. Used when the home address doesn't answer.</small>
+  </label>
+  <div class="toggle-row">
+    <div><b>Use the server when the station can’t be reached</b><small>Away from home, the Station tab and the alerts use the readings the station uploaded to the server.</small></div>
+    <label class="switch"><input type="checkbox" id="set-use-server"><i></i></label>
+  </div>
   <label class="field" id="set-device-wrap" hidden>
     <span>Station on the server</span>
     <select id="set-device"></select>

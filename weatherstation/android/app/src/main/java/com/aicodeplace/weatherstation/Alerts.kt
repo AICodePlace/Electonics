@@ -15,6 +15,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -29,7 +31,8 @@ import java.util.concurrent.TimeUnit
  *   it goes away, and never more often than every 3 hours.
  *
  * Checked by [AlertWorker] every 15 minutes (Android's minimum for background work) and by the
- * app on every refresh while it is open.
+ * app on every refresh while it is open. Away from home the readings come from the server's copy
+ * of the station's uploads (see [fetchStation]), so the alerts keep working on mobile data.
  */
 object Alerts {
     private const val PREFS = "alerts"
@@ -40,6 +43,7 @@ object Alerts {
     private const val RAIN_DROP_HPA = -2.0
     private const val RAIN_HUMIDITY = 85.0
     private val RAIN_CONDITIONS = setOf("showers", "rain", "storm")
+    private const val STALE_S = 90 * 60L
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -48,6 +52,9 @@ object Alerts {
         val j = JSONObject(json)
         prefs(ctx).edit()
             .putString("esp", j.optString("esp", "http://weather-esp.local"))
+            .putString("servers", (j.optJSONArray("servers") ?: JSONArray()).toString())
+            .putString("device", j.optString("device", ""))
+            .putBoolean("useServer", j.optBoolean("useServer", true))
             .putBoolean("frost", j.optBoolean("frost", true))
             .putFloat("frostBelow", j.optDouble("frostBelow", 3.0).toFloat())
             .putBoolean("rain", j.optBoolean("rain", true))
@@ -70,6 +77,53 @@ object Alerts {
 
     fun espUrl(ctx: Context): String = prefs(ctx).getString("esp", "http://weather-esp.local")!!.trimEnd('/')
 
+    /**
+     * The station's data: straight from the ESP8266 on the home Wi-Fi, otherwise (if allowed) the
+     * copy on the server, rebuilt in the same shape as the ESP's /api/forecast answer.
+     */
+    fun fetchStation(ctx: Context): JSONObject? {
+        val p = prefs(ctx)
+        val useServer = p.getBoolean("useServer", true)
+        val servers = runCatching { JSONArray(p.getString("servers", "[]")) }.getOrDefault(JSONArray())
+        val fallback = useServer && servers.length() > 0
+        try {
+            val r = Http.get(ctx, espUrl(ctx) + "/api/forecast", if (fallback) 6000 else 10000)
+            if (r.status in 200..299) return JSONObject(r.body)
+        } catch (e: Exception) { /* not on the home Wi-Fi */ }
+        if (!fallback) return null
+        for (i in 0 until servers.length()) {
+            val base = servers.optString(i).trimEnd('/')
+            if (base.isEmpty()) continue
+            try { return fromServer(ctx, base, p.getString("device", "") ?: "") } catch (e: Exception) { /* next */ }
+        }
+        return null
+    }
+
+    private fun fromServer(ctx: Context, base: String, want: String): JSONObject {
+        val list = JSONArray(Http.get(ctx, "$base/api/devices", 12000).also { require(it.status in 200..299) }.body)
+        var dev: JSONObject? = null
+        for (i in 0 until list.length()) {
+            val d = list.getJSONObject(i)
+            if (dev == null || d.optString("id") == want) dev = d
+            if (d.optString("id") == want) break
+        }
+        if (dev == null) throw IllegalStateException("no station on the server")
+        val id = Uri.encode(dev.optString("id"))
+        val fc = JSONObject(Http.get(ctx, "$base/api/devices/$id/forecast", 15000).also { require(it.status in 200..299) }.body)
+        val latest = dev.optJSONObject("latest") ?: JSONObject()
+        val dfc = fc.optJSONObject("device")
+        val now = dfc?.optJSONObject("now") ?: fc.optJSONObject("server")?.optJSONObject("now") ?: JSONObject()
+        return JSONObject()
+            .put("device_id", dev.optString("id"))
+            .put("via_server", true)
+            .put("measured_at", latest.optLong("ts", dev.optLong("last_seen")))
+            .put("current", JSONObject()
+                .put("temperature", latest.opt("temperature"))
+                .put("humidity", latest.opt("humidity"))
+                .put("pressure_sea", latest.opt("pressure_sea")))
+            .put("now", now)
+    }
+
     fun allowed(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -81,6 +135,8 @@ object Alerts {
     @Synchronized
     fun evaluate(ctx: Context, data: JSONObject) {
         val p = prefs(ctx)
+        // A copy from the server that is old means the station stopped uploading: don't alert on it.
+        if (data.optBoolean("via_server") && System.currentTimeMillis() / 1000 - data.optLong("measured_at", 0) > STALE_S) return
         val cur = data.optJSONObject("current") ?: JSONObject()
         val now = data.optJSONObject("now") ?: JSONObject()
         val t = cur.optDouble("temperature", Double.NaN)
@@ -156,10 +212,9 @@ object Alerts {
 class AlertWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         try {
-            val r = Http.get(applicationContext, Alerts.espUrl(applicationContext) + "/api/forecast", 10000)
-            if (r.status in 200..299) Alerts.evaluate(applicationContext, JSONObject(r.body))
+            Alerts.fetchStation(applicationContext)?.let { Alerts.evaluate(applicationContext, it) }
         } catch (e: Exception) {
-            // station not reachable (not on the home Wi-Fi): try again at the next run
+            // neither the station nor the server answered: try again at the next run
         }
         return Result.success()
     }
