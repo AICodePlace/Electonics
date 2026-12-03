@@ -64,6 +64,13 @@ The on-board OLED already uses **D6 (SDA) / D5 (SCL)**, so the sensors join that
 | SCL (BMP180, BH1750) | **D5** (GPIO14) |
 | DHT11 DATA | **D7** (GPIO13) |
 
+### Powering the board
+
+- **USB (easiest):** any 5 V USB phone charger (1 A or more) into the micro-USB port.
+- **5 V on pins:** +5 V to **VIN** and - to **GND**. These are the bottom-left pins next to the USB port, shown in purple in the diagrams. Don't power it from VIN and USB at the same time.
+- **Never connect 5 V to a 3V3 pin.** It bypasses the regulator and destroys the ESP8266 and the sensors.
+- The station draws about 80 mA (about 0.4 W). A 10,000 mAh power bank lasts roughly 3-4 days.
+
 Tips
 - The sensor pin headers in the kit come unsoldered, so solder them first. Loose breadboard contacts are the most common cause of "sensor MISSING".
 - Keep the DHT11 and BMP180 a few cm away from the ESP board, which warms up. Mount the station in the shade, outdoors, with free airflow. The BH1750 should face the sky.

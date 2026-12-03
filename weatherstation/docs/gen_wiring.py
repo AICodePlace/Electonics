@@ -3,8 +3,11 @@
 from pathlib import Path
 
 HERE = Path(__file__).parent
-W, H = 1000, 600
-COL = {"3V3": "#d62728", "GND": "#222222", "SDA": "#e69500", "SCL": "#1a9a3a", "DATA": "#1f6fd1"}
+W, H = 1130, 640
+OX = 130  # board+sensors drawing is shifted right to make room for the power supply
+LEFT = ["A0", "RSV", "RSV", "SD3", "SD2", "SD1", "CMD", "SD0", "CLK", "GND", "3V3", "EN", "RST", "GND", "VIN"]
+C5V = "#8e44ad"
+COL = {"5V": "#8e44ad", "3V3": "#d62728", "GND": "#222222", "SDA": "#e69500", "SCL": "#1a9a3a", "DATA": "#1f6fd1"}
 # right-hand header of a NodeMCU v2/v3 (antenna at the top, USB at the bottom)
 HEADER = ["D0", "D1", "D2", "D3", "D4", "3V3", "GND", "D5", "D6", "D7", "D8", "RX", "TX", "GND", "3V3"]
 GPIO = {"D0": 16, "D1": 5, "D2": 4, "D3": 0, "D4": 2, "D5": 14, "D6": 12, "D7": 13, "D8": 15, "RX": 3, "TX": 1}
@@ -30,17 +33,18 @@ def diagram(title, subtitle, sda, scl, dht, board_note, oled=False):
     a(f'<text x="30" y="34" font-size="20" font-weight="600" fill="#191919">{esc(title)}</text>')
     a(f'<text x="30" y="56" font-size="13" fill="#555">{esc(subtitle)}</text>')
 
+    a(f'<g transform="translate({OX} 0)">')
     # board
     a('<rect x="60" y="80" width="240" height="420" rx="14" fill="#1d2a3a"/>')
     a('<rect x="110" y="92" width="120" height="70" rx="4" fill="#c9ced6"/>')
     a('<text x="170" y="132" font-size="12" text-anchor="middle" fill="#1d2a3a">ESP-12E</text>')
     if oled:
-        a('<rect x="95" y="200" width="150" height="80" rx="4" fill="#0b0f16" stroke="#4aa3ff"/>')
-        a('<text x="170" y="236" font-size="12" text-anchor="middle" fill="#4aa3ff">0.96" OLED</text>')
-        a('<text x="170" y="254" font-size="10" text-anchor="middle" fill="#4aa3ff">(on D6/D5 internally)</text>')
+        a('<rect x="110" y="200" width="150" height="80" rx="4" fill="#0b0f16" stroke="#4aa3ff"/>')
+        a('<text x="185" y="236" font-size="12" text-anchor="middle" fill="#4aa3ff">0.96" OLED</text>')
+        a('<text x="185" y="254" font-size="10" text-anchor="middle" fill="#4aa3ff">(on D6/D5 internally)</text>')
     a('<rect x="140" y="470" width="60" height="30" rx="4" fill="#9aa3ad"/>')
     a('<text x="170" y="490" font-size="11" text-anchor="middle" fill="#1d2a3a">USB</text>')
-    a(f'<text x="170" y="430" font-size="13" text-anchor="middle" fill="#fff">{esc(board_note)}</text>')
+    a(f'<text x="205" y="430" font-size="12.5" text-anchor="middle" fill="#fff">{esc(board_note)}</text>')
     used = {sda: "SDA", scl: "SCL", dht: "DATA"}
     for i, p in enumerate(HEADER):
         y = PIN_Y0 + PIN_DY * i
@@ -101,15 +105,38 @@ def diagram(title, subtitle, sda, scl, dht, board_note, oled=False):
     dot(BUS_X["GND"], bh["ADDR"], COL["GND"])
     a(f'<text x="{MOD_X - 8}" y="{bh["ADDR"] - 6}" font-size="10" fill="#666" text-anchor="end">optional</text>')
 
+    # left header (power pins)
+    for i, p in enumerate(LEFT):
+        y = PIN_Y0 + PIN_DY * i
+        kind = "5V" if p == "VIN" else ("G5" if p == "GND" and i == 13 else None)
+        fill = C5V if kind == "5V" else ("#222222" if kind else "#8a94a0")
+        a(f'<circle cx="60" cy="{y}" r="5" fill="{fill}" stroke="#fff" stroke-width="1.5"/>')
+        a(f'<text x="72" y="{y + 4}" font-size="11" fill="{"#fff" if kind else "#9aa3ad"}" font-weight="{600 if kind else 400}">{p}</text>')
+    a("</g>")
+
+    # 5 V supply (alternative to USB)
+    yv, yg = PIN_Y0 + PIN_DY * 14, PIN_Y0 + PIN_DY * 13
+    a('<rect x="14" y="366" width="118" height="146" rx="10" fill="#f3eefa" stroke="#8e44ad" stroke-width="1.5"/>')
+    a('<text x="73" y="388" font-size="12" font-weight="600" text-anchor="middle" fill="#4a235a">5 V supply</text>')
+    a('<text x="73" y="405" font-size="10" text-anchor="middle" fill="#6c3483">USB charger, cut USB</text>')
+    a('<text x="73" y="418" font-size="10" text-anchor="middle" fill="#6c3483">cable or breakout</text>')
+    a(f'<text x="124" y="{yg + 4}" font-size="11" text-anchor="end" fill="#222" font-weight="600">GND (-)</text>')
+    a(f'<text x="124" y="{yv + 4}" font-size="11" text-anchor="end" fill="{C5V}" font-weight="600">+5 V (red)</text>')
+    for y, c in ((yg, "#222222"), (yv, C5V)):
+        wire([(132, y), (OX + 55, y)], c)
+        dot(OX + 60, y, c)
+    a(f'<text x="14" y="532" font-size="10.5" fill="#555">Optional: instead of the USB port.</text>')
+    a(f'<text x="14" y="546" font-size="10.5" fill="#555">Never 5 V on a 3V3 pin!</text>')
+
     # legend
-    ly = 560
-    items = [("3V3", "3.3 V"), ("GND", "GND"), ("SDA", f"I2C SDA ({sda})"), ("SCL", f"I2C SCL ({scl})"), ("DATA", f"DHT data ({dht})")]
+    ly = 590
+    items = [("5V", "5 V in (VIN)"), ("3V3", "3.3 V"), ("GND", "GND"), ("SDA", f"I2C SDA ({sda})"), ("SCL", f"I2C SCL ({scl})"), ("DATA", f"DHT data ({dht})")]
     x = 30
     for k, lab in items:
         a(f'<line x1="{x}" y1="{ly}" x2="{x + 26}" y2="{ly}" stroke="{COL[k]}" stroke-width="4" stroke-linecap="round"/>')
         a(f'<text x="{x + 34}" y="{ly + 4}" font-size="12" fill="#333">{esc(lab)}</text>')
         x += 40 + 8 * len(lab) + 24
-    a(f'<text x="30" y="{ly + 28}" font-size="11" fill="#666">Power everything from 3V3 (not Vin/5V): the ESP8266 I2C/GPIO pins are 3.3 V only. Dots = connection; crossing lines without a dot are not connected.</text>')
+    a(f'<text x="30" y="{ly + 28}" font-size="11" fill="#666">Board power: USB port, or 5 V on VIN + GND (bottom-left pins, next to USB). Sensors always on 3V3: the ESP8266 pins are 3.3 V only. Dots = connection; crossing lines without a dot are not connected.</text>')
     a("</svg>")
     return "\n".join(o)
 
