@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 600" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+<rect width="1000" height="600" fill="#ffffff"/>
+<text x="30" y="34" font-size="20" font-weight="600" fill="#191919">Wiring - ideaspark ESP8266 board with 0.96" OLED</text>
+<text x="30" y="56" font-size="13" fill="#555">firmware env: nodemcu_oled   |   sensors share the OLED's I2C bus (D6/D5)   |   follow the pin labels printed on your board</text>
+<rect x="60" y="80" width="240" height="420" rx="14" fill="#1d2a3a"/>
+<rect x="110" y="92" width="120" height="70" rx="4" fill="#c9ced6"/>
+<text x="170" y="132" font-size="12" text-anchor="middle" fill="#1d2a3a">ESP-12E</text>
+<rect x="95" y="200" width="150" height="80" rx="4" fill="#0b0f16" stroke="#4aa3ff"/>
+<text x="170" y="236" font-size="12" text-anchor="middle" fill="#4aa3ff">0.96" OLED</text>
+<text x="170" y="254" font-size="10" text-anchor="middle" fill="#4aa3ff">(on D6/D5 internally)</text>
+<rect x="140" y="470" width="60" height="30" rx="4" fill="#9aa3ad"/>
+<text x="170" y="490" font-size="11" text-anchor="middle" fill="#1d2a3a">USB</text>
+<text x="170" y="430" font-size="13" text-anchor="middle" fill="#fff">ideaspark ESP8266 OLED</text>
+<circle cx="300" cy="110" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="114" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">D0</text>
+<circle cx="300" cy="136" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="140" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">D1</text>
+<circle cx="300" cy="162" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="166" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">D2</text>
+<circle cx="300" cy="188" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="192" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">D3</text>
+<circle cx="300" cy="214" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="218" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">D4</text>
+<circle cx="300" cy="240" r="5" fill="#d62728" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="244" font-size="11" text-anchor="end" fill="#fff" font-weight="600">3V3</text>
+<circle cx="300" cy="266" r="5" fill="#222222" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="270" font-size="11" text-anchor="end" fill="#fff" font-weight="600">GND</text>
+<circle cx="300" cy="292" r="5" fill="#1a9a3a" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="296" font-size="11" text-anchor="end" fill="#fff" font-weight="600">D5 (GPIO14)</text>
+<circle cx="300" cy="318" r="5" fill="#e69500" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="322" font-size="11" text-anchor="end" fill="#fff" font-weight="600">D6 (GPIO12)</text>
+<circle cx="300" cy="344" r="5" fill="#1f6fd1" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="348" font-size="11" text-anchor="end" fill="#fff" font-weight="600">D7 (GPIO13)</text>
+<circle cx="300" cy="370" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="374" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">D8</text>
+<circle cx="300" cy="396" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="400" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">RX</text>
+<circle cx="300" cy="422" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="426" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">TX</text>
+<circle cx="300" cy="448" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="452" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">GND</text>
+<circle cx="300" cy="474" r="5" fill="#8a94a0" stroke="#fff" stroke-width="1.5"/>
+<text x="290" y="478" font-size="11" text-anchor="end" fill="#9aa3ad" font-weight="400">3V3</text>
+<rect x="620" y="90" width="250" height="130" rx="10" fill="#2453a6"/>
+<text x="770" y="114" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">BMP180 (GY-68)</text>
+<text x="770" y="132" font-size="11" fill="#dde6f5" text-anchor="middle">pressure + temperature, I2C 0x77</text>
+<text x="630" y="120" font-size="11" fill="#fff" font-weight="600">VIN</text>
+<text x="630" y="146" font-size="11" fill="#fff" font-weight="600">GND</text>
+<text x="630" y="172" font-size="11" fill="#fff" font-weight="600">SCL</text>
+<text x="630" y="198" font-size="11" fill="#fff" font-weight="600">SDA</text>
+<rect x="620" y="250" width="250" height="156" rx="10" fill="#2a62c2"/>
+<text x="770" y="274" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">BH1750 (GY-30)</text>
+<text x="770" y="292" font-size="11" fill="#dde6f5" text-anchor="middle">light, I2C 0x23 (ADDR low)</text>
+<text x="630" y="280" font-size="11" fill="#fff" font-weight="600">VCC</text>
+<text x="630" y="306" font-size="11" fill="#fff" font-weight="600">GND</text>
+<text x="630" y="332" font-size="11" fill="#fff" font-weight="600">SCL</text>
+<text x="630" y="358" font-size="11" fill="#fff" font-weight="600">SDA</text>
+<text x="630" y="384" font-size="11" fill="#fff" font-weight="600">ADDR</text>
+<rect x="620" y="440" width="250" height="104" rx="10" fill="#1b7fbf"/>
+<text x="770" y="464" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">DHT11 module</text>
+<text x="770" y="482" font-size="11" fill="#dde6f5" text-anchor="middle">temperature + humidity</text>
+<text x="630" y="470" font-size="11" fill="#fff" font-weight="600">DATA/OUT</text>
+<text x="630" y="496" font-size="11" fill="#fff" font-weight="600">VCC (+)</text>
+<text x="630" y="522" font-size="11" fill="#fff" font-weight="600">GND (-)</text>
+<path d="M400,116 L400,492" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M305,240 L400,240" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="400" cy="240" r="5" fill="#d62728" stroke="#fff" stroke-width="1.5"/>
+<path d="M400,116 L620,116" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="400" cy="116" r="5" fill="#d62728" stroke="#fff" stroke-width="1.5"/>
+<path d="M400,276 L620,276" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="400" cy="276" r="5" fill="#d62728" stroke="#fff" stroke-width="1.5"/>
+<path d="M400,492 L620,492" fill="none" stroke="#d62728" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="400" cy="492" r="5" fill="#d62728" stroke="#fff" stroke-width="1.5"/>
+<path d="M430,142 L430,518" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M305,266 L430,266" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="430" cy="266" r="5" fill="#222222" stroke="#fff" stroke-width="1.5"/>
+<path d="M430,142 L620,142" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="430" cy="142" r="5" fill="#222222" stroke="#fff" stroke-width="1.5"/>
+<path d="M430,302 L620,302" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="430" cy="302" r="5" fill="#222222" stroke="#fff" stroke-width="1.5"/>
+<path d="M430,518 L620,518" fill="none" stroke="#222222" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="430" cy="518" r="5" fill="#222222" stroke="#fff" stroke-width="1.5"/>
+<path d="M460,194 L460,354" fill="none" stroke="#e69500" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M305,318 L460,318" fill="none" stroke="#e69500" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="460" cy="318" r="5" fill="#e69500" stroke="#fff" stroke-width="1.5"/>
+<path d="M460,194 L620,194" fill="none" stroke="#e69500" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="460" cy="194" r="5" fill="#e69500" stroke="#fff" stroke-width="1.5"/>
+<path d="M460,354 L620,354" fill="none" stroke="#e69500" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="460" cy="354" r="5" fill="#e69500" stroke="#fff" stroke-width="1.5"/>
+<path d="M490,168 L490,328" fill="none" stroke="#1a9a3a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M305,292 L490,292" fill="none" stroke="#1a9a3a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="490" cy="292" r="5" fill="#1a9a3a" stroke="#fff" stroke-width="1.5"/>
+<path d="M490,168 L620,168" fill="none" stroke="#1a9a3a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="490" cy="168" r="5" fill="#1a9a3a" stroke="#fff" stroke-width="1.5"/>
+<path d="M490,328 L620,328" fill="none" stroke="#1a9a3a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="490" cy="328" r="5" fill="#1a9a3a" stroke="#fff" stroke-width="1.5"/>
+<path d="M305,344 L520,344 L520,466 L620,466" fill="none" stroke="#1f6fd1" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M620,380 L430,380" fill="none" stroke="#888" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 5"/>
+<circle cx="430" cy="380" r="5" fill="#222222" stroke="#fff" stroke-width="1.5"/>
+<text x="612" y="374" font-size="10" fill="#666" text-anchor="end">optional</text>
+<line x1="30" y1="560" x2="56" y2="560" stroke="#d62728" stroke-width="4" stroke-linecap="round"/>
+<text x="64" y="564" font-size="12" fill="#333">3.3 V</text>
+<line x1="134" y1="560" x2="160" y2="560" stroke="#222222" stroke-width="4" stroke-linecap="round"/>
+<text x="168" y="564" font-size="12" fill="#333">GND</text>
+<line x1="222" y1="560" x2="248" y2="560" stroke="#e69500" stroke-width="4" stroke-linecap="round"/>
+<text x="256" y="564" font-size="12" fill="#333">I2C SDA (D6)</text>
+<line x1="382" y1="560" x2="408" y2="560" stroke="#1a9a3a" stroke-width="4" stroke-linecap="round"/>
+<text x="416" y="564" font-size="12" fill="#333">I2C SCL (D5)</text>
+<line x1="542" y1="560" x2="568" y2="560" stroke="#1f6fd1" stroke-width="4" stroke-linecap="round"/>
+<text x="576" y="564" font-size="12" fill="#333">DHT data (D7)</text>
+<text x="30" y="588" font-size="11" fill="#666">Power everything from 3V3 (not Vin/5V): the ESP8266 I2C/GPIO pins are 3.3 V only. Dots = connection; crossing lines without a dot are not connected.</text>
+</svg>

@@ -45,3 +45,7 @@ See [`pantry/README.md`](pantry/README.md).
 Learns how often you buy each item from past lists and adds things before they run out, with a daily reminder. Keeps every past list so you can shop it again, and has backup and transfer.
 Download [SmartList.apk](https://github.com/AICodePlace/electonics/releases/download/smartlist-latest/SmartList.apk).
 See [`smartlist/README.md`](smartlist/README.md).
+
+# Weather station: ESP8266 + forecast server (`weatherstation/`)
+An ESP8266 with DHT11, BMP180 and BH1750 sensors forecasts the next 1–5 days on the device and uploads its readings to a FastAPI server. The server stores the history, makes a better forecast and has a web dashboard. Wiring diagrams are included.
+See [`weatherstation/README.md`](weatherstation/README.md).
