@@ -73,6 +73,8 @@ Tips
 
 ## 2. Firmware (ESP8266)
 
+> **First time?** [LAPTOP_SETUP.md](LAPTOP_SETUP.md) covers what to install on your laptop (USB driver, VS Code + PlatformIO, Git), plus troubleshooting.
+
 You need [PlatformIO](https://platformio.org/install): the VS Code extension, or `pip install platformio`.
 
 ```bash
