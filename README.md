@@ -94,3 +94,7 @@ The signed APK is at `app/build/outputs/apk/release/app-release.apk`. Install it
 You can also open an app's folder (for example `smartlist/`, not the repo root) in Android Studio and use **Build → Generate APKs**.
 
 Each app's workflow in `.github/workflows/` builds and publishes its APK automatically when you push changes to its folder.
+
+# Laptop: Lenovo LOQ 15AHP10 on Ubuntu (`laptop/`)
+Specs, drivers and control tools (fans, thermal modes, GPU, battery, RGB, NPU) for the Lenovo LOQ 15AHP10 with the Ryzen 7 250.
+See [`laptop/LOQ-15AHP10-UBUNTU.md`](laptop/LOQ-15AHP10-UBUNTU.md).
