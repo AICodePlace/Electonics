@@ -17,6 +17,15 @@
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
   </header>
+  <header class="topbar selbar" id="selbar" hidden>
+    <button class="icon" id="selCancel" aria-label="Cancel selection">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="selcount" id="selCount">Select pages</div>
+    <button class="icon" id="selGroup" aria-label="Add selected to group">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </header>
   <div class="searchwrap" id="searchwrap">
     <svg viewBox="0 0 24 24" class="si"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.2-3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     <input id="search" type="search" inputmode="search" placeholder="Search saved pages" autocomplete="off">
@@ -102,6 +111,17 @@
   <input id="addInput" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…">
   <p class="hint">Tip: usually you’ll share straight from Chrome instead — open a page, tap Share, choose <b>Save to PageKeeper</b>.</p>
   <div class="add-actions"><button class="btn ghost" id="addCancel">Cancel</button><button class="btn" id="addSave">Save</button></div>
+</div>
+
+<div class="sheet-scrim" id="renameScrim" hidden></div>
+<div class="panel renamesheet" id="renameSheet" hidden>
+  <div class="grab"></div>
+  <h3>Group</h3>
+  <input id="renameInput" type="text" inputmode="text" autocomplete="off" placeholder="Group name">
+  <div class="add-actions">
+    <button class="btn ghost" id="ungroupAll">Ungroup all</button>
+    <button class="btn" id="renameSave">Rename</button>
+  </div>
 </div>
 
 <div class="sheet-scrim" id="groupScrim" hidden></div>

@@ -24,6 +24,9 @@ stores it on the phone. No account, no server — everything stays on the device
 - **Groups.** Collect related pages (a book's chapters, a series) under one **collapsible header** via ⋯ → *Add to
   group*. Tap the header to show/hide its pages; within a group they order by the chapter number in the title. Tap a
   page to read it. Star, pause/resume and full-text search keep working inside groups.
+- **Select several at once.** Long-press a page to start selecting, tap more to add/remove them, then tap the group
+  button to drop them all into one group in a single step. A group header's ⋯ lets you **rename** the group or
+  **ungroup** all its pages.
 - **Remembers your place.** Open a page and come back and the library is right where you left it — no scrolling back
   down to find where you were.
 - **Library.** A searchable list with the title, site, reading time and a thumbnail. Swipe into a page, or use the

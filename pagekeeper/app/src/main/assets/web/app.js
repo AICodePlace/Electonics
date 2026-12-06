@@ -49,6 +49,7 @@
 
   // ---- state ---------------------------------------------------------------
   const state = { view: "library", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
+    selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null, renameOld: null,
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
   // Which groups are expanded (collapsed by default, so the library stays compact).
@@ -124,8 +125,12 @@
          <div class="gname">${anyStar ? `<span class="star-badge">${STAR}</span>` : ""}${esc(g.name)}</div>
          <div class="gsub">${members.length} page${members.length > 1 ? "s" : ""}${busy ? ` · ${busy} in progress` : ""}</div>
        </div>
-       <span class="gcount">${members.length}</span>`;
-    head.addEventListener("click", () => toggleGroup(g.name));
+       <span class="gcount">${members.length}</span>
+       <button class="icon gkebab" aria-label="Group options">
+         <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
+       </button>`;
+    head.addEventListener("click", (e) => { if (e.target.closest(".gkebab")) return; toggleGroup(g.name); });
+    head.querySelector(".gkebab").addEventListener("click", (e) => { e.stopPropagation(); openRename(g.name); });
     wrap.append(head);
     const body = document.createElement("div");
     body.className = "gbody";
@@ -141,38 +146,50 @@
     document.scrollingElement.scrollTop = y;
   }
   const STAR = `<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg>`;
+  const CHECK = `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   function cardEl(it) {
     const c = document.createElement("div");
     const hasImg = it.state === "ready" && it.image;
-    c.className = "card" + (hasImg ? "" : " full");
+    const selecting = state.selecting, picked = selecting && state.selected.has(it.id);
+    c.className = "card" + (hasImg ? "" : " full") + (selecting ? " selectable" : "") + (picked ? " picked" : "");
     const saving = it.state === "saving", error = it.state === "error", paused = it.state === "paused";
     const busy = saving || error || paused;
     c.innerHTML =
-      `<div class="c-main">
+      `${selecting ? `<span class="selmark">${picked ? CHECK : ""}</span>` : ""}
+      <div class="c-main">
         <div class="c-site">${it.starred ? `<span class="star-badge" aria-label="Starred">${STAR}</span>` : ""}<span class="fav">${esc(initial(it.site))}</span>${esc(it.site || "")}</div>
         <h3 class="c-title">${esc(it.title || it.url)}</h3>
         ${it.excerpt ? `<div class="c-ex">${esc(it.excerpt)}</div>` : ""}
         <div class="c-foot">
-          ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span><button class="cact" data-act="pause">Pause</button>` : ""}
-          ${paused ? `<span class="chip paused">Paused</span><button class="cact" data-act="resume">Resume</button>` : ""}
-          ${error ? `<span class="chip error">Couldn’t save</span><button class="cact" data-act="retry">Retry</button>` : ""}
+          ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span>${selecting ? "" : `<button class="cact" data-act="pause">Pause</button>`}` : ""}
+          ${paused ? `<span class="chip paused">Paused</span>${selecting ? "" : `<button class="cact" data-act="resume">Resume</button>`}` : ""}
+          ${error ? `<span class="chip error">Couldn’t save</span>${selecting ? "" : `<button class="cact" data-act="retry">Retry</button>`}` : ""}
           ${it.readingMin && !busy ? `<span>${it.readingMin} min read</span>` : ""}
           <span>${ago(it.savedAt)}</span>
         </div>
       </div>
       ${hasImg ? `<img class="c-thumb" src="${esc(it.image)}" alt="" loading="lazy">` : ""}
-      <button class="icon kebab" aria-label="More">
+      ${selecting ? "" : `<button class="icon kebab" aria-label="More">
         <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
-      </button>`;
-    c.querySelector(".kebab").addEventListener("click", (e) => { e.stopPropagation(); openMenu(it); });
+      </button>`}`;
+    const kb = c.querySelector(".kebab");
+    if (kb) kb.addEventListener("click", (e) => { e.stopPropagation(); openMenu(it); });
     const act = c.querySelector(".cact");
     if (act) act.addEventListener("click", (e) => { e.stopPropagation(); cardAction(it, act.dataset.act); });
     c.addEventListener("click", () => {
+      if (state.suppressClick) return;
+      if (state.selecting) { toggleSelect(it.id); return; }
       if (error) { cardAction(it, "retry"); return; }
       if (saving) { toast("Still saving…"); return; }
       if (paused) { toast("Paused — tap Resume to finish"); return; }
       openReader(it.id);
     });
+    // Long-press to start selecting (desktop: right-click).
+    c.addEventListener("contextmenu", (e) => { e.preventDefault(); enterSelect(it.id); });
+    let lp;
+    const clearLp = () => { if (lp) { clearTimeout(lp); lp = null; } };
+    c.addEventListener("touchstart", () => { clearLp(); lp = setTimeout(() => { lp = null; enterSelect(it.id); if (navigator.vibrate) navigator.vibrate(15); }, 450); }, { passive: true });
+    ["touchend", "touchmove", "touchcancel"].forEach((ev) => c.addEventListener(ev, clearLp, { passive: true }));
     return c;
   }
   function cardAction(it, act) {
@@ -181,6 +198,36 @@
     else if (act === "retry") { bridge.retry(it.id); it.state = "saving"; toast("Trying again…"); }
     renderList();
     clearTimeout(refresh._t); refresh._t = setTimeout(refresh, 2500);
+  }
+
+  // ---- multi-select --------------------------------------------------------
+  function enterSelect(id) {
+    if (!state.selecting) { state.selecting = true; state.selected = new Set(); }
+    state.selected.add(id);
+    // swallow the click that follows a long-press / the one that opened this
+    state.suppressClick = true; setTimeout(() => (state.suppressClick = false), 450);
+    updateSelUI();
+    renderList();
+  }
+  function toggleSelect(id) {
+    if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+    if (!state.selected.size) { exitSelect(); return; }
+    updateSelUI();
+    renderList();
+  }
+  function exitSelect() {
+    state.selecting = false; state.selected.clear();
+    updateSelUI();
+    renderList();
+  }
+  function updateSelUI() {
+    const on = state.selecting;
+    $("libbar").hidden = on;
+    $("selbar").hidden = !on;
+    $("searchwrap").style.display = on || state.items.length <= 3 ? "none" : "";
+    const n = state.selected.size;
+    $("selCount").textContent = n ? n + " selected" : "Select pages";
+    $("selGroup").style.visibility = n ? "" : "hidden";
   }
 
   // ---- reader --------------------------------------------------------------
@@ -258,7 +305,7 @@
       document.scrollingElement.scrollTop = 0;
     }
   }
-  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["addScrim", "addSheet"], ["groupScrim", "groupSheet"]];
+  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["addScrim", "addSheet"], ["groupScrim", "groupSheet"], ["renameScrim", "renameSheet"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -275,12 +322,17 @@
   }
 
   // ---- grouping ------------------------------------------------------------
-  function openGroupSheet() {
-    if (!menuItem) return;
-    const it = menuItem;
-    $("groupSheetTitle").textContent = it.group ? "Move to group" : "Add to group";
+  // Opens the picker for one page (from its ⋯ menu) or for all currently selected pages.
+  function openGroupSheet(ids) {
+    state.groupTargets = ids;
+    if (!ids.length) return;
+    const metas = ids.map((id) => state.items.find((x) => x.id === id)).filter(Boolean);
+    const groups = new Set(metas.map((m) => m.group || ""));
+    const common = groups.size === 1 ? [...groups][0] : "";
+    state.groupCurrent = common || null;
+    $("groupSheetTitle").textContent = ids.length > 1 ? `Group ${ids.length} pages` : (common ? "Move to group" : "Add to group");
     $("groupInput").value = "";
-    $("groupRemove").hidden = !it.group;
+    $("groupRemove").hidden = !metas.some((m) => m.group);
     const chips = $("gchips");
     chips.replaceChildren();
     const names = groupNames();
@@ -291,30 +343,63 @@
     }
     for (const name of names) {
       const b = document.createElement("button");
-      b.className = "gchip" + (name === it.group ? " on" : "");
+      b.className = "gchip" + (name === common ? " on" : "");
       b.textContent = name;
-      b.addEventListener("click", () => assignGroup(it, name));
+      b.addEventListener("click", () => assignGroup(name));
       chips.append(b);
     }
     openSheet("groupScrim", "groupSheet");
   }
-  function assignGroup(it, name) {
+  function setGroupOn(ids, name) {
+    for (const id of ids) {
+      bridge.setGroup(id, name);
+      const src = state.items.find((x) => x.id === id); if (src) { if (name) src.group = name; else src.group = undefined; }
+    }
+  }
+  function assignGroup(name) {
     name = (name || "").trim();
     if (!name) { toast("Type a group name"); return; }
-    bridge.setGroup(it.id, name);
-    it.group = name;
-    const src = state.items.find((x) => x.id === it.id); if (src) src.group = name;
+    const ids = state.groupTargets;
+    setGroupOn(ids, name);
     expanded.add(name); saveExpanded(); // show it so the move is visible
     closeSheets();
-    toast("Added to “" + name + "”");
+    if (state.selecting) exitSelect();
+    toast(ids.length > 1 ? `${ids.length} pages added to “${name}”` : `Added to “${name}”`);
     refresh();
   }
-  function removeFromGroup(it) {
-    bridge.setGroup(it.id, "");
-    it.group = undefined;
-    const src = state.items.find((x) => x.id === it.id); if (src) src.group = undefined;
+  function removeFromGroup() {
+    const ids = state.groupTargets;
+    setGroupOn(ids, "");
     closeSheets();
+    if (state.selecting) exitSelect();
     toast("Removed from group");
+    refresh();
+  }
+
+  // ---- rename / ungroup a whole group --------------------------------------
+  function openRename(name) {
+    state.renameOld = name;
+    $("renameInput").value = name;
+    openSheet("renameScrim", "renameSheet");
+    setTimeout(() => { $("renameInput").focus(); $("renameInput").select(); }, 250);
+  }
+  function doRename() {
+    const from = state.renameOld, to = $("renameInput").value.trim();
+    if (!to || to === from) { closeSheets(); return; }
+    for (const it of state.items) if (it.group === from) bridge.setGroup(it.id, to);
+    for (const it of state.items) if (it.group === from) it.group = to;
+    if (expanded.delete(from)) { expanded.add(to); saveExpanded(); }
+    closeSheets();
+    toast("Renamed to “" + to + "”");
+    refresh();
+  }
+  function doUngroupAll() {
+    const from = state.renameOld;
+    for (const it of state.items) if (it.group === from) bridge.setGroup(it.id, "");
+    for (const it of state.items) if (it.group === from) it.group = undefined;
+    expanded.delete(from); saveExpanded();
+    closeSheets();
+    toast("Ungrouped “" + from + "”");
     refresh();
   }
 
@@ -338,6 +423,12 @@
   $("menuScrim").addEventListener("click", closeSheets);
   $("addScrim").addEventListener("click", closeSheets);
   $("groupScrim").addEventListener("click", closeSheets);
+  $("renameScrim").addEventListener("click", closeSheets);
+  $("selCancel").addEventListener("click", exitSelect);
+  $("selGroup").addEventListener("click", () => { if (state.selected.size) openGroupSheet([...state.selected]); });
+  $("renameSave").addEventListener("click", doRename);
+  $("ungroupAll").addEventListener("click", doUngroupAll);
+  $("renameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") doRename(); });
   $("fontPlus").addEventListener("click", () => { state.font = Math.min(24, state.font + 1); localStorage.setItem("font", state.font); applyReader(); });
   $("fontMinus").addEventListener("click", () => { state.font = Math.max(14, state.font - 1); localStorage.setItem("font", state.font); applyReader(); });
   $("themes").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.theme = b.dataset.theme; localStorage.setItem("theme", state.theme); applyReader(); });
@@ -351,9 +442,9 @@
     toast(on ? "Starred" : "Star removed");
     refresh();
   });
-  $("miGroup").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); openGroupSheet(); });
-  $("groupSave").addEventListener("click", () => { if (menuItem) assignGroup(menuItem, $("groupInput").value); });
-  $("groupRemove").addEventListener("click", () => { if (menuItem) removeFromGroup(menuItem); });
+  $("miGroup").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openGroupSheet([menuItem.id]); });
+  $("groupSave").addEventListener("click", () => assignGroup($("groupInput").value));
+  $("groupRemove").addEventListener("click", () => removeFromGroup());
   $("groupInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("groupSave").click(); });
   $("miOriginal").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.openOriginal(menuItem.url); });
   $("miShare").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.share(menuItem.url, menuItem.title || ""); });
@@ -389,7 +480,8 @@
     reload() { refresh(); },
     open(id) { if (id) { try { openReader(id); } catch (e) {} } },
     back() {
-      if (!$("aaScrim").hidden || !$("menuScrim").hidden || !$("addScrim").hidden) { closeSheets(); return true; }
+      if (SHEETS.some(([s]) => !$(s).hidden)) { closeSheets(); return true; }
+      if (state.selecting) { exitSelect(); return true; }
       if (state.view === "reader" && state.mode === "original") { setMode("reader"); return true; }
       if (state.view === "reader") { show("library"); return true; }
       return false;
