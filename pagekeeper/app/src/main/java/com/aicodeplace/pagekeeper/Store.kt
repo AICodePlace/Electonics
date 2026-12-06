@@ -1,0 +1,93 @@
+package com.aicodeplace.pagekeeper
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Saved pages live under filesDir/pages/<id>/:
+ *   meta.json     - title, url, site, excerpt, state ...
+ *   content.html  - the sanitized article (reader view), images point at /pages/<id>/img_*
+ *   img_*         - downloaded images, so the page reads offline
+ *
+ * The same folder is served to the WebView at /pages/ by InternalStoragePathHandler,
+ * so content.html and its images load without file:// access.
+ */
+object Store {
+    const val SAVING = "saving"
+    const val READY = "ready"
+    const val ERROR = "error"
+
+    fun root(ctx: Context): File = File(ctx.filesDir, "pages").apply { mkdirs() }
+    fun dir(ctx: Context, id: String): File = File(root(ctx), id)
+    private fun metaFile(ctx: Context, id: String) = File(dir(ctx, id), "meta.json")
+    fun contentFile(ctx: Context, id: String) = File(dir(ctx, id), "content.html")
+
+    fun newId(): String = System.currentTimeMillis().toString(36) + "-" +
+        (Math.random() * 1_000_000).toInt().toString(36)
+
+    @Synchronized
+    fun createPending(ctx: Context, id: String, url: String, title: String?) {
+        dir(ctx, id).mkdirs()
+        val m = JSONObject()
+            .put("id", id)
+            .put("url", url)
+            .put("title", (title ?: url).trim())
+            .put("site", hostOf(url))
+            .put("savedAt", System.currentTimeMillis())
+            .put("state", SAVING)
+        writeMeta(ctx, id, m)
+    }
+
+    @Synchronized
+    fun finishReady(ctx: Context, id: String, patch: JSONObject) {
+        val m = readMeta(ctx, id) ?: JSONObject().put("id", id)
+        patch.keys().forEach { m.put(it, patch.get(it)) }
+        m.put("state", READY)
+        m.remove("error")
+        writeMeta(ctx, id, m)
+    }
+
+    @Synchronized
+    fun markError(ctx: Context, id: String, message: String) {
+        val m = readMeta(ctx, id) ?: JSONObject().put("id", id)
+        m.put("state", ERROR).put("error", message)
+        writeMeta(ctx, id, m)
+    }
+
+    fun readMeta(ctx: Context, id: String): JSONObject? {
+        val f = metaFile(ctx, id)
+        if (!f.exists()) return null
+        return runCatching { JSONObject(f.readText()) }.getOrNull()
+    }
+
+    private fun writeMeta(ctx: Context, id: String, m: JSONObject) {
+        dir(ctx, id).mkdirs()
+        metaFile(ctx, id).writeText(m.toString())
+    }
+
+    /** All saved pages, newest first, as a JSON array of their meta objects. */
+    fun list(ctx: Context): JSONArray {
+        val items = root(ctx).listFiles { f -> f.isDirectory }?.mapNotNull { readMeta(ctx, it.name) }
+            ?.sortedByDescending { it.optLong("savedAt") } ?: emptyList()
+        val arr = JSONArray()
+        items.forEach { arr.put(it) }
+        return arr
+    }
+
+    fun content(ctx: Context, id: String): String {
+        val f = contentFile(ctx, id)
+        return if (f.exists()) f.readText() else ""
+    }
+
+    @Synchronized
+    fun delete(ctx: Context, id: String) {
+        if (id.contains("/") || id.contains("..")) return
+        dir(ctx, id).deleteRecursively()
+    }
+
+    fun hostOf(url: String): String = runCatching {
+        java.net.URI(url).host?.removePrefix("www.") ?: url
+    }.getOrDefault(url)
+}

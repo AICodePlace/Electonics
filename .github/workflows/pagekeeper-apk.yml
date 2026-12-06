@@ -1,0 +1,42 @@
+name: Build PageKeeper APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['pagekeeper/**', '.github/workflows/pagekeeper-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pagekeeper-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: pagekeeper
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check the UI parses
+        run: node --check app/src/main/assets/web/app.js
+      - name: Build release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Publish to the "pagekeeper-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk PageKeeper.apk
+          gh release delete pagekeeper-latest --yes --cleanup-tag || true
+          gh release create pagekeeper-latest PageKeeper.apk \
+            --target "$GITHUB_SHA" \
+            --title "PageKeeper — latest build" \
+            --notes "Build #${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. On your phone, download PageKeeper.apk and open it to install or update."

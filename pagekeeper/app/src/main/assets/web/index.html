@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0F1726">
+<title>PageKeeper</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ============================================================ library -->
+<section class="screen" id="library">
+  <header class="topbar" id="libbar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>PageKeeper</div>
+    <button class="icon" id="addBtn" aria-label="Add a link">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <div class="searchwrap" id="searchwrap">
+    <svg viewBox="0 0 24 24" class="si"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.2-3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="search" type="search" inputmode="search" placeholder="Search saved pages" autocomplete="off">
+  </div>
+  <div class="list" id="list"></div>
+  <div class="empty" id="empty" hidden>
+    <div class="empty-art" aria-hidden="true">
+      <svg viewBox="0 0 64 64"><rect x="14" y="10" width="30" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M21 22h16M21 30h16M21 38h11" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M40 8h10v18l-5-4-5 4z" fill="currentColor"/></svg>
+    </div>
+    <h2>No saved pages yet</h2>
+    <p>In Chrome (or any app), open a page, tap <b>Share</b>, and choose <b>Save to PageKeeper</b>. It’s stored for offline reading, with a clean reader view.</p>
+    <button class="btn" id="addBtn2">Paste a link instead</button>
+  </div>
+</section>
+
+<!-- ============================================================ reader -->
+<section class="screen reader" id="reader" hidden>
+  <header class="topbar readerbar" id="readerbar">
+    <button class="icon" id="backBtn" aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="readerbar-title" id="rbTitle"></div>
+    <div class="readerbar-actions">
+      <button class="icon" id="aaBtn" aria-label="Text and theme"><span class="aa">Aa</span></button>
+      <button class="icon" id="moreBtn" aria-label="More">
+        <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="reading" id="reading">
+    <article class="article" id="article">
+      <div class="a-kicker" id="aKicker"></div>
+      <h1 class="a-title" id="aTitle"></h1>
+      <div class="a-meta" id="aMeta"></div>
+      <div class="a-body" id="aBody"></div>
+      <div class="a-foot" id="aFoot"></div>
+    </article>
+  </div>
+</section>
+
+<!-- Aa panel -->
+<div class="sheet-scrim" id="aaScrim" hidden></div>
+<div class="panel aapanel" id="aaPanel" hidden>
+  <div class="grab"></div>
+  <div class="row">
+    <button class="step" id="fontMinus" aria-label="Smaller text">A−</button>
+    <div class="fontbar"><div id="fontFill"></div></div>
+    <button class="step" id="fontPlus" aria-label="Bigger text">A+</button>
+  </div>
+  <div class="themes" id="themes">
+    <button data-theme="light" aria-label="Light"><span class="sw light"></span>Light</button>
+    <button data-theme="sepia" aria-label="Sepia"><span class="sw sepia"></span>Sepia</button>
+    <button data-theme="dark" aria-label="Dark"><span class="sw dark"></span>Dark</button>
+    <button data-theme="black" aria-label="Black"><span class="sw black"></span>OLED</button>
+  </div>
+</div>
+
+<!-- more menu / add sheet -->
+<div class="sheet-scrim" id="menuScrim" hidden></div>
+<div class="panel menu" id="menu" hidden>
+  <div class="grab"></div>
+  <button class="mi" id="miOriginal"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Open original in browser</button>
+  <button class="mi" id="miShare"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11l8-5M8 13l8 5" stroke="currentColor" stroke-width="2"/></svg>Share link</button>
+  <button class="mi danger" id="miDelete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Delete</button>
+</div>
+
+<div class="sheet-scrim" id="addScrim" hidden></div>
+<div class="panel addsheet" id="addSheet" hidden>
+  <div class="grab"></div>
+  <h3>Save a link</h3>
+  <input id="addInput" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…">
+  <p class="hint">Tip: usually you’ll share straight from Chrome instead — open a page, tap Share, choose <b>Save to PageKeeper</b>.</p>
+  <div class="add-actions"><button class="btn ghost" id="addCancel">Cancel</button><button class="btn" id="addSave">Save</button></div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

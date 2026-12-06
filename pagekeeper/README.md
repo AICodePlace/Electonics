@@ -1,0 +1,63 @@
+# PageKeeper — save pages for offline reading
+
+An Android app that saves web pages for **offline reading** with a clean **reader view**. Share a link
+from Chrome (or any app) and PageKeeper fetches the page, pulls out the article, downloads its images, and
+stores it on the phone. No account, no server — everything stays on the device.
+
+<p>
+<img src="docs/library.png" width="200"> <img src="docs/reader-dark.png" width="200">
+<img src="docs/aa.png" width="200"> <img src="docs/reader-sepia.png" width="200">
+</p>
+
+## What it does
+
+- **Share to save.** In Chrome, open a page → **Share** → **Save to PageKeeper**. It saves in the background and
+  the browser comes right back. You can also paste a link with the **+** button.
+- **Offline.** The article text and its images are stored on the phone, so saved pages open with no connection.
+- **Reader view.** The page is reduced to the article — no ads, menus or pop-ups — using the Mozilla Readability
+  engine. Adjust the text size and pick a theme: Light, Sepia, Dark or OLED black.
+- **Library.** A searchable list with the title, site, reading time and a thumbnail. Swipe into a page, or use the
+  ⋯ menu to open the original in the browser, share the link, or delete.
+- **Notification** when a shared page has finished saving (or if it couldn't be fetched — tap to retry).
+
+## Install
+
+Every push to `main` under `pagekeeper/` builds the app on GitHub Actions and publishes it as the
+**`pagekeeper-latest`** release. On the phone:
+
+1. Download [**PageKeeper.apk**](https://github.com/AICodePlace/Electonics/releases/download/pagekeeper-latest/PageKeeper.apk).
+2. Open the file and allow installing from your browser when Android asks.
+3. Later builds install as updates (all signed with the same key, `app/sideload.keystore`).
+
+On Android 13+ the app asks for permission to post the "saved" notifications; it still works if you decline.
+
+## How it works
+
+- The UI (library + reader) is a web page bundled in `app/src/main/assets/web/`, shown full-screen in a WebView.
+- **Saving** runs in a `WorkManager` job (`SaveWorker`): it downloads the HTML, runs
+  [readability4j](https://github.com/dankito/Readability4J) (a JVM port of Mozilla Readability) to extract the
+  article, sanitizes it with jsoup (scripts and junk removed), downloads the images, and writes
+  `content.html` + `meta.json` into `filesDir/pages/<id>/`.
+- The saved folder is served back to the WebView at `/pages/` by `WebViewAssetLoader.InternalStoragePathHandler`,
+  so the reader and its images load offline with no `file://` access.
+- Nothing leaves the phone except the requests to the sites you save.
+
+## Build it yourself
+
+JDK 17 + the Android SDK (Android Studio brings both).
+
+```bash
+cd pagekeeper
+./gradlew assembleRelease     # → app/build/outputs/apk/release/app-release.apk
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+To work on the UI in a desktop browser, serve `app/src/main/assets/web/` — it falls back to a small demo set
+when the native bridge isn't present.
+
+## Limits
+
+- Pages behind a login or a paywall save only what a logged-out visitor sees.
+- A few sites render their article entirely with JavaScript; there may be little to extract. "Open original"
+  always works.
+- Images are capped (about 40 per page, 25 MB total) to keep saves quick and small.

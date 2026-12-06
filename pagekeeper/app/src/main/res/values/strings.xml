@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">PageKeeper</string>
+    <string name="save_label">Save to PageKeeper</string>
+</resources>
