@@ -142,6 +142,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun setGroup(id: String, group: String) =
             Store.setGroup(this@MainActivity, id, group.ifBlank { null })
         @JavascriptInterface fun setTitle(id: String, title: String) = Store.setTitle(this@MainActivity, id, title)
+        @JavascriptInterface fun setPos(id: String, pos: Double) = Store.setPos(this@MainActivity, id, pos)
+        @JavascriptInterface fun setTags(id: String, tagsJson: String) = Store.setTags(this@MainActivity, id, tagsJson)
         @JavascriptInterface fun setRead(id: String, read: Boolean) = Store.setRead(this@MainActivity, id, read)
         @JavascriptInterface fun setBookmark(id: String, fraction: Double) = Store.setBookmark(this@MainActivity, id, fraction)
         @JavascriptInterface fun setRating(id: String, rating: Int) = Store.setRating(this@MainActivity, id, rating)

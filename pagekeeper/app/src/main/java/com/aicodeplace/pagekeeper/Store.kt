@@ -97,6 +97,25 @@ object Store {
         writeMeta(ctx, id, m)
     }
 
+    /** Manual sort position (smaller = higher in the list). */
+    @Synchronized
+    fun setPos(ctx: Context, id: String, pos: Double) {
+        val m = readMeta(ctx, id) ?: return
+        m.put("pos", pos)
+        writeMeta(ctx, id, m)
+    }
+
+    /** Replace a page's tags from a JSON array string; trimmed, de-duplicated, blanks dropped. */
+    @Synchronized
+    fun setTags(ctx: Context, id: String, tagsJson: String) {
+        val m = readMeta(ctx, id) ?: return
+        val arr = runCatching { JSONArray(tagsJson) }.getOrDefault(JSONArray())
+        val seen = LinkedHashSet<String>()
+        for (i in 0 until arr.length()) { val t = arr.optString(i).trim(); if (t.isNotEmpty()) seen.add(t) }
+        if (seen.isEmpty()) m.remove("tags") else m.put("tags", JSONArray(seen.toList()))
+        writeMeta(ctx, id, m)
+    }
+
     /** Rename a page (its display title). Ignores a blank title. */
     @Synchronized
     fun setTitle(ctx: Context, id: String, title: String) {
@@ -145,11 +164,14 @@ object Store {
         metaFile(ctx, id).writeText(m.toString())
     }
 
-    /** All saved pages — starred first, then newest first — as a JSON array of their meta objects. */
+    // Manual order when set ("pos"), otherwise newest first. Smaller sorts higher.
+    private fun orderKey(m: JSONObject): Double =
+        if (m.has("pos")) m.optDouble("pos") else -m.optLong("savedAt").toDouble()
+
+    /** All saved pages, in manual order (newest first until reordered), as a JSON array of their metas. */
     fun list(ctx: Context): JSONArray {
         val items = root(ctx).listFiles { f -> f.isDirectory }?.mapNotNull { readMeta(ctx, it.name) }
-            ?.sortedWith(compareByDescending<JSONObject> { it.optBoolean("starred") }
-                .thenByDescending { it.optLong("savedAt") }) ?: emptyList()
+            ?.sortedBy { orderKey(it) } ?: emptyList()
         val arr = JSONArray()
         items.forEach { arr.put(it) }
         return arr
@@ -160,12 +182,11 @@ object Store {
         return if (f.exists()) f.readText() else ""
     }
 
-    /** Ids of pages whose title/site/summary or full text contain every word of [query]; starred first. */
+    /** Ids of pages whose title/site/summary, tags or full text contain every word of [query]. */
     fun search(ctx: Context, query: String): JSONArray {
         val words = query.lowercase().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val metas = root(ctx).listFiles { f -> f.isDirectory }?.mapNotNull { readMeta(ctx, it.name) }
-            ?.sortedWith(compareByDescending<JSONObject> { it.optBoolean("starred") }
-                .thenByDescending { it.optLong("savedAt") }) ?: emptyList()
+            ?.sortedBy { orderKey(it) } ?: emptyList()
         val arr = JSONArray()
         for (m in metas) {
             val id = m.optString("id")
@@ -175,7 +196,10 @@ object Store {
                 append(m.optString("site")).append(' ')
                 append(m.optString("byline")).append(' ')
                 append(m.optString("excerpt")).append(' ')
+                append(m.optString("group")).append(' ')
                 append(m.optString("url")).append(' ')
+                val tags = m.optJSONArray("tags")
+                if (tags != null) for (i in 0 until tags.length()) append(tags.optString(i)).append(' ')
                 val sf = searchFile(ctx, id)
                 if (sf.exists()) append(sf.readText())
             }.lowercase()

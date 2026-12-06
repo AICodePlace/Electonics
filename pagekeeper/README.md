@@ -20,7 +20,13 @@ stores it on the phone. No account, no server — everything stays on the device
   reader article and the page **as it was** — its own layout, images and styles — captured for offline viewing too
   (scripts and trackers stripped). Both are stored on the phone.
 - **Full-text search.** The search box on the library matches your words against the **title and the whole article
-  text**, not just the title — so you can find a page by something it said inside.
+  text**, not just the title — so you can find a page by something it said inside. It also matches a page's **tags
+  and group name**, so a search like "recipe" finds everything you tagged that way.
+- **Tags.** Tag a page (⋯ → *Tags…*) to say what it's about, picking from tags you've used before or typing new ones.
+  Tags show on the card; tap one to find every page like it. The **tag button** in the header opens a **tag manager**
+  to rename or delete a tag across all pages at once.
+- **Reorder.** Put pages in the order you want with ⋯ → *Move up / Move down*. Moving a **group** moves the whole
+  block (all its pages) together; move a page inside a group to reorder its chapters. New saves still arrive on top.
 - **Groups.** Collect related pages (a book's chapters, a series) under one **collapsible header** via ⋯ → *Add to
   group*. Tap the header to show/hide its pages; within a group they order by the chapter number in the title. Tap a
   page to read it. Star, pause/resume and full-text search keep working inside groups.

@@ -13,6 +13,9 @@
 <section class="screen" id="library">
   <header class="topbar" id="libbar">
     <div class="brand"><span class="logo" aria-hidden="true"></span>PageKeeper</div>
+    <button class="icon" id="tagMgrBtn" aria-label="Manage tags">
+      <svg viewBox="0 0 24 24"><path d="M3 12l8-8h7a2 2 0 0 1 2 2v7l-8 8a2 2 0 0 1-2.8 0L3 14.8a2 2 0 0 1 0-2.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/></svg>
+    </button>
     <button class="icon" id="addBtn" aria-label="Add a link">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
@@ -106,11 +109,22 @@
   <div class="grab"></div>
   <button class="mi" id="miStar"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="miStarLabel">Star</span></button>
   <button class="mi" id="miGroup"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="miGroupLabel">Add to group…</span></button>
+  <button class="mi" id="miTags"><svg viewBox="0 0 24 24"><path d="M3 12l8-8h7a2 2 0 0 1 2 2v7l-8 8a2 2 0 0 1-2.8 0L3 14.8a2 2 0 0 1 0-2.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/></svg>Tags…</button>
+  <div class="mi-move"><button class="mi half" id="miMoveUp"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move up</button><button class="mi half" id="miMoveDown"><svg viewBox="0 0 24 24"><path d="M12 5v13M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move down</button></div>
   <button class="mi" id="miRead"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="miReadLabel">Mark as read</span></button>
   <button class="mi" id="miRename"><svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Rename</button>
   <button class="mi" id="miOriginal"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Open original in browser</button>
   <button class="mi" id="miShare"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11l8-5M8 13l8 5" stroke="currentColor" stroke-width="2"/></svg>Share link</button>
   <button class="mi danger" id="miDelete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Delete</button>
+</div>
+
+<!-- group header menu -->
+<div class="sheet-scrim" id="gmenuScrim" hidden></div>
+<div class="panel menu" id="gmenu" hidden>
+  <div class="grab"></div>
+  <div class="mi-move"><button class="mi half" id="gMoveUp"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move up</button><button class="mi half" id="gMoveDown"><svg viewBox="0 0 24 24"><path d="M12 5v13M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move down</button></div>
+  <button class="mi" id="gRename"><svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Rename group</button>
+  <button class="mi danger" id="gUngroup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Ungroup all</button>
 </div>
 
 <div class="sheet-scrim" id="addScrim" hidden></div>
@@ -122,25 +136,33 @@
   <div class="add-actions"><button class="btn ghost" id="addCancel">Cancel</button><button class="btn" id="addSave">Save</button></div>
 </div>
 
+<div class="sheet-scrim" id="tagScrim" hidden></div>
+<div class="panel tagsheet" id="tagSheet" hidden>
+  <div class="grab"></div>
+  <h3>Tags</h3>
+  <div class="gchips" id="tagChips"></div>
+  <input id="tagInput" type="text" inputmode="text" autocomplete="off" placeholder="New tag… (Enter to add)">
+  <div class="add-actions">
+    <button class="btn ghost" id="tagManageBtn">Manage tags</button>
+    <button class="btn" id="tagSave">Save</button>
+  </div>
+</div>
+
+<div class="sheet-scrim" id="tagMgrScrim" hidden></div>
+<div class="panel tagmgr" id="tagMgr" hidden>
+  <div class="grab"></div>
+  <h3>Manage tags</h3>
+  <div class="tagmgr-list" id="tagMgrList"></div>
+</div>
+
 <div class="sheet-scrim" id="titleScrim" hidden></div>
 <div class="panel titlesheet" id="titleSheet" hidden>
   <div class="grab"></div>
-  <h3>Rename page</h3>
+  <h3 id="titleSheetTitle">Rename page</h3>
   <input id="titleInput" type="text" inputmode="text" autocomplete="off" placeholder="Page title">
   <div class="add-actions">
     <button class="btn ghost" id="titleCancel">Cancel</button>
     <button class="btn" id="titleSave">Save</button>
-  </div>
-</div>
-
-<div class="sheet-scrim" id="renameScrim" hidden></div>
-<div class="panel renamesheet" id="renameSheet" hidden>
-  <div class="grab"></div>
-  <h3>Group</h3>
-  <input id="renameInput" type="text" inputmode="text" autocomplete="off" placeholder="Group name">
-  <div class="add-actions">
-    <button class="btn ghost" id="ungroupAll">Ungroup all</button>
-    <button class="btn" id="renameSave">Rename</button>
   </div>
 </div>
 

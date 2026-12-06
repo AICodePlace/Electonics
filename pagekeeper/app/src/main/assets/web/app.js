@@ -25,6 +25,8 @@
     star: (id, on) => { if (Native) Native.star(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.starred = on; } return on; },
     setGroup: (id, name) => { if (Native) Native.setGroup(id, name || ""); else { const d = demo.find((x) => x.id === id); if (d) d.group = name || undefined; } },
     setTitle: (id, t) => { if (Native) Native.setTitle(id, t); else { const d = demo.find((x) => x.id === id); if (d) d.title = t; } },
+    setPos: (id, pos) => { if (Native) Native.setPos(id, pos); else { const d = demo.find((x) => x.id === id); if (d) d.pos = pos; } },
+    setTags: (id, tags) => { if (Native) Native.setTags(id, JSON.stringify(tags)); else { const d = demo.find((x) => x.id === id); if (d) d.tags = tags.length ? tags : undefined; } },
     setRead: (id, on) => { if (Native) Native.setRead(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.read = on || undefined; } },
     setBookmark: (id, frac) => { if (Native) Native.setBookmark(id, frac); else { const d = demo.find((x) => x.id === id); if (d) d.bookmark = frac < 0 ? undefined : frac; } },
     setRating: (id, n) => { if (Native) Native.setRating(id, n); else { const d = demo.find((x) => x.id === id); if (d) d.rating = n || undefined; } },
@@ -53,7 +55,7 @@
 
   // ---- state ---------------------------------------------------------------
   const state = { view: "library", tab: "all", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
-    selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null, renameOld: null,
+    selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null,
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
   // Which groups are expanded (collapsed by default, so the library stays compact).
@@ -62,6 +64,14 @@
   // First number in a title, for ordering chapters 1..x within a group.
   const numKey = (t) => { const m = String(t || "").match(/\d+/); return m ? +m[0] : Infinity; };
   const groupNames = () => [...new Set(state.items.map((i) => i.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  // Effective order value — manual "pos" when set, else newest-first by savedAt. Smaller = higher.
+  const ordOf = (it) => (typeof it.pos === "number") ? it.pos : -(it.savedAt || 0);
+  // Every distinct tag in use, with how many pages carry it.
+  function allTags() {
+    const counts = new Map();
+    for (const it of state.items) for (const t of (it.tags || [])) counts.set(t, (counts.get(t) || 0) + 1);
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }
 
   // ---- library -------------------------------------------------------------
   // Which saved pages to show: all of them, or — while searching — the ones that
@@ -78,7 +88,8 @@
     } else {
       const lq = q.toLowerCase();
       items = state.items.filter((it) =>
-        (it.title || "").toLowerCase().includes(lq) || (it.site || "").toLowerCase().includes(lq) || (it.excerpt || "").toLowerCase().includes(lq));
+        [it.title, it.site, it.excerpt, it.group, ...(it.tags || [])]
+          .some((f) => (f || "").toLowerCase().includes(lq)));
     }
     return items.filter(tabMatch);
   }
@@ -107,22 +118,36 @@
     // Flat list while searching, or on the Read / Bookmarks tabs.
     if (searching || state.tab !== "all") { for (const it of items) host2.append(cardEl(it)); return; }
     // The All tab lays out groups as collapsible headers, ungrouped pages as normal cards.
+    for (const e of buildEntries(items)) host2.append(e.type === "group" ? groupEl(e) : cardEl(e.item));
+  }
+  // Order members by manual position when any has one, else by chapter number then save time.
+  function memberOrder(members) {
+    const manual = members.some((m) => typeof m.pos === "number");
+    return members.slice().sort(manual
+      ? (a, b) => ordOf(a) - ordOf(b)
+      : (a, b) => (numKey(a.title) - numKey(b.title)) || (a.savedAt - b.savedAt));
+  }
+  // Build the display sequence: singles and group blocks, ordered by manual position / save time.
+  function buildEntries(pages) {
+    const sorted = pages.slice().sort((a, b) => ordOf(a) - ordOf(b));
     const groups = new Map();
-    const order = [];
-    for (const it of items) {
+    const entries = [];
+    for (const it of sorted) {
       if (it.group) {
         let g = groups.get(it.group);
-        if (!g) { g = { name: it.group, items: [] }; groups.set(it.group, g); order.push(g); }
+        if (!g) { g = { type: "group", name: it.group, items: [] }; groups.set(it.group, g); entries.push(g); }
         g.items.push(it);
       } else {
-        order.push(it);
+        entries.push({ type: "single", item: it });
       }
     }
-    for (const e of order) host2.append(e.items ? groupEl(e) : cardEl(e));
+    for (const e of entries) if (e.type === "group") e.items = memberOrder(e.items);
+    return entries;
   }
+  const flattenEntries = (entries) => entries.flatMap((e) => e.type === "single" ? [e.item.id] : e.items.map((m) => m.id));
   const CHEV = `<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   function groupEl(g) {
-    const members = g.items.slice().sort((a, b) => (numKey(a.title) - numKey(b.title)) || (a.savedAt - b.savedAt));
+    const members = g.items;
     const open = expanded.has(g.name);
     const anyStar = members.some((m) => m.starred);
     const busy = members.filter((m) => m.state === "saving" || m.state === "paused" || m.state === "error").length;
@@ -141,7 +166,7 @@
          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
        </button>`;
     head.addEventListener("click", (e) => { if (e.target.closest(".gkebab")) return; toggleGroup(g.name); });
-    head.querySelector(".gkebab").addEventListener("click", (e) => { e.stopPropagation(); openRename(g.name); });
+    head.querySelector(".gkebab").addEventListener("click", (e) => { e.stopPropagation(); openGroupMenu(g.name); });
     wrap.append(head);
     const body = document.createElement("div");
     body.className = "gbody";
@@ -172,6 +197,7 @@
         <div class="c-site">${it.starred ? `<span class="star-badge" aria-label="Starred">${STAR}</span>` : ""}${it.bookmark != null ? `<span class="bm-badge" aria-label="Bookmarked">${RIBBON}</span>` : ""}<span class="fav">${esc(initial(it.site))}</span>${esc(it.site || "")}</div>
         <h3 class="c-title">${esc(it.title || it.url)}</h3>
         ${it.excerpt ? `<div class="c-ex">${esc(it.excerpt)}</div>` : ""}
+        ${(it.tags && it.tags.length) ? `<div class="c-tags">${it.tags.map((t) => `<span class="c-tag" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</div>` : ""}
         <div class="c-foot">
           ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span>${selecting ? "" : `<button class="cact" data-act="pause">Pause</button>`}` : ""}
           ${paused ? `<span class="chip paused">Paused</span>${selecting ? "" : `<button class="cact" data-act="resume">Resume</button>`}` : ""}
@@ -188,6 +214,12 @@
       </button>`}`;
     const kb = c.querySelector(".kebab");
     if (kb) kb.addEventListener("click", (e) => { e.stopPropagation(); openMenu(it); });
+    c.querySelectorAll(".c-tag").forEach((el) => el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (state.selecting) { toggleSelect(it.id); return; }
+      $("search").value = el.dataset.tag; state.query = el.dataset.tag; runSearch();
+      document.scrollingElement.scrollTop = 0;
+    }));
     const act = c.querySelector(".cact");
     if (act) act.addEventListener("click", (e) => { e.stopPropagation(); cardAction(it, act.dataset.act); });
     c.addEventListener("click", () => {
@@ -381,7 +413,8 @@
       document.scrollingElement.scrollTop = 0;
     }
   }
-  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["addScrim", "addSheet"], ["groupScrim", "groupSheet"], ["renameScrim", "renameSheet"], ["titleScrim", "titleSheet"]];
+  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["gmenuScrim", "gmenu"], ["addScrim", "addSheet"],
+    ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"], ["tagMgrScrim", "tagMgr"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -396,32 +429,89 @@
     $("miGroupLabel").textContent = it && it.group ? "Move to group…" : "Add to group…";
     $("miReadLabel").textContent = it && it.read ? "Mark as unread" : "Mark as read";
     $("miRead").classList.toggle("on", !!(it && it.read));
+    // Manual move only makes sense in the ordered library (All tab, not searching).
+    const canMove = state.view === "library" && state.tab === "all" && !state.query.trim();
+    $("menu").querySelector(".mi-move").style.display = canMove ? "" : "none";
     openSheet("menuScrim", "menu");
   }
 
-  // ---- rename a page -------------------------------------------------------
-  let titleItem = null;
-  function openTitleSheet(it) {
-    titleItem = it;
-    $("titleInput").value = it.title || "";
+  // ---- a reusable single-line text sheet (rename a page, a group, a tag) ----
+  // WebView has no prompt()/confirm(), so every bit of text entry goes through this sheet.
+  let textSheetCb = null;
+  function openTextSheet(title, value, placeholder, cb) {
+    textSheetCb = cb;
+    $("titleSheetTitle").textContent = title;
+    $("titleInput").value = value || "";
+    $("titleInput").placeholder = placeholder || "";
     openSheet("titleScrim", "titleSheet");
     setTimeout(() => { $("titleInput").focus(); $("titleInput").select(); }, 250);
   }
-  function saveTitle() {
-    if (!titleItem) return;
-    const t = $("titleInput").value.trim();
-    if (!t) { toast("Enter a title"); return; }
-    bridge.setTitle(titleItem.id, t);
-    titleItem.title = t;
-    const src = state.items.find((x) => x.id === titleItem.id); if (src) src.title = t;
-    if (state.current && state.current.id === titleItem.id) {
-      state.current.title = t;
-      $("aTitle").textContent = t; $("rbTitle").textContent = t;
-    }
+  function saveTextSheet() {
+    const v = $("titleInput").value.trim();
+    const cb = textSheetCb; textSheetCb = null;
     closeSheets();
-    toast("Renamed");
-    refresh();
+    if (cb) cb(v);
   }
+  // Rename one page (its display title).
+  function openTitleSheet(it) {
+    openTextSheet("Rename page", it.title || "", "Page title", (t) => {
+      if (!t) return;
+      bridge.setTitle(it.id, t);
+      const src = state.items.find((x) => x.id === it.id); if (src) src.title = t;
+      if (state.current && state.current.id === it.id) {
+        state.current.title = t;
+        $("aTitle").textContent = t; $("rbTitle").textContent = t;
+      }
+      toast("Renamed");
+      refresh();
+    });
+  }
+
+  // ---- manual ordering (move pages & groups up / down) ---------------------
+  // Give every page an explicit position so the shown order sticks. Only the
+  // positions that actually change are written back.
+  function applyOrder(flatIds) {
+    flatIds.forEach((id, i) => {
+      const src = state.items.find((x) => x.id === id);
+      if (src && src.pos !== i) { bridge.setPos(id, i); src.pos = i; }
+    });
+  }
+  // Swap a whole entry (a single page, or a group block) with its neighbour.
+  function moveEntry(matchFn, dir) {
+    const entries = buildEntries(state.items);
+    const i = entries.findIndex(matchFn);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= entries.length) return false;
+    [entries[i], entries[j]] = [entries[j], entries[i]];
+    applyOrder(flattenEntries(entries));
+    return true;
+  }
+  const moveSingle = (it, dir) => moveEntry((e) => e.type === "single" && e.item.id === it.id, dir);
+  const moveGroup = (name, dir) => moveEntry((e) => e.type === "group" && e.name === name, dir);
+  // Reorder a page within its own group (keeps the group where it is).
+  function moveInGroup(it, dir) {
+    const entries = buildEntries(state.items);
+    const g = entries.find((e) => e.type === "group" && e.name === it.group);
+    if (!g) return false;
+    const i = g.items.findIndex((m) => m.id === it.id);
+    const j = i + dir;
+    if (j < 0 || j >= g.items.length) return false;
+    [g.items[i], g.items[j]] = [g.items[j], g.items[i]];
+    applyOrder(flattenEntries(entries));
+    return true;
+  }
+  function movePage(it, dir) {
+    const ok = it.group ? moveInGroup(it, dir) : moveSingle(it, dir);
+    if (!ok) { toast(dir < 0 ? "Already at the top" : "Already at the bottom"); return; }
+    keepScroll(refresh);
+  }
+  function moveGroupBy(dir) {
+    if (!groupMenuName) return;
+    const ok = moveGroup(groupMenuName, dir);
+    if (!ok) { toast(dir < 0 ? "Already at the top" : "Already at the bottom"); return; }
+    keepScroll(refresh);
+  }
+  const keepScroll = (fn) => { const y = document.scrollingElement.scrollTop; fn(); document.scrollingElement.scrollTop = y; };
 
   // ---- grouping ------------------------------------------------------------
   // Opens the picker for one page (from its ⋯ menu) or for all currently selected pages.
@@ -478,31 +568,135 @@
     refresh();
   }
 
-  // ---- rename / ungroup a whole group --------------------------------------
-  function openRename(name) {
-    state.renameOld = name;
-    $("renameInput").value = name;
-    openSheet("renameScrim", "renameSheet");
-    setTimeout(() => { $("renameInput").focus(); $("renameInput").select(); }, 250);
+  // ---- a group header's menu (move / rename / ungroup) ---------------------
+  let groupMenuName = null;
+  function openGroupMenu(name) {
+    groupMenuName = name;
+    openSheet("gmenuScrim", "gmenu");
   }
-  function doRename() {
-    const from = state.renameOld, to = $("renameInput").value.trim();
-    if (!to || to === from) { closeSheets(); return; }
-    for (const it of state.items) if (it.group === from) bridge.setGroup(it.id, to);
-    for (const it of state.items) if (it.group === from) it.group = to;
-    if (expanded.delete(from)) { expanded.add(to); saveExpanded(); }
-    closeSheets();
-    toast("Renamed to “" + to + "”");
+  function openRenameGroup(name) {
+    openTextSheet("Rename group", name, "Group name", (to) => {
+      if (!to || to === name) return;
+      for (const it of state.items) if (it.group === name) { bridge.setGroup(it.id, to); it.group = to; }
+      if (expanded.delete(name)) { expanded.add(to); saveExpanded(); }
+      toast("Renamed to “" + to + "”");
+      refresh();
+    });
+  }
+  function doUngroupAll(name) {
+    for (const it of state.items) if (it.group === name) { bridge.setGroup(it.id, ""); it.group = undefined; }
+    expanded.delete(name); saveExpanded();
+    toast("Ungrouped “" + name + "”");
     refresh();
   }
-  function doUngroupAll() {
-    const from = state.renameOld;
-    for (const it of state.items) if (it.group === from) bridge.setGroup(it.id, "");
-    for (const it of state.items) if (it.group === from) it.group = undefined;
-    expanded.delete(from); saveExpanded();
+
+  // ---- tags: per-page picker ------------------------------------------------
+  let tagItem = null, tagDraft = [];
+  function openTagSheet(it) {
+    tagItem = it;
+    tagDraft = (it.tags || []).slice();
+    $("tagInput").value = "";
+    renderTagChips();
+    openSheet("tagScrim", "tagSheet");
+  }
+  function renderTagChips() {
+    const box = $("tagChips");
+    box.replaceChildren();
+    const all = allTags().map((e) => e[0]);
+    if (!tagDraft.length && !all.length) {
+      const h = document.createElement("div"); h.className = "ghint";
+      h.textContent = "Add tags to say what a page is about (e.g. “recipe”, “sci-fi”). Tap a tag on a card to find others like it.";
+      box.append(h);
+    }
+    for (const t of tagDraft) {
+      const b = document.createElement("button");
+      b.className = "gchip on";
+      b.innerHTML = esc(t) + ` <span class="chipx">×</span>`;
+      b.addEventListener("click", () => { tagDraft = tagDraft.filter((x) => x !== t); renderTagChips(); });
+      box.append(b);
+    }
+    for (const t of all) {
+      if (tagDraft.includes(t)) continue;
+      const b = document.createElement("button");
+      b.className = "gchip";
+      b.textContent = t;
+      b.addEventListener("click", () => { tagDraft.push(t); renderTagChips(); });
+      box.append(b);
+    }
+  }
+  function addTagFromInput() {
+    const v = $("tagInput").value.trim();
+    if (!v) return;
+    for (const part of v.split(",").map((s) => s.trim()).filter(Boolean))
+      if (!tagDraft.includes(part)) tagDraft.push(part);
+    $("tagInput").value = "";
+    renderTagChips();
+  }
+  function saveTags() {
+    if (!tagItem) return;
+    addTagFromInput(); // fold in a tag typed but not yet entered
+    bridge.setTags(tagItem.id, tagDraft);
+    const next = tagDraft.length ? tagDraft.slice() : undefined;
+    const src = state.items.find((x) => x.id === tagItem.id); if (src) src.tags = next;
+    if (state.current && state.current.id === tagItem.id) state.current.tags = next;
     closeSheets();
-    toast("Ungrouped “" + from + "”");
+    toast(tagDraft.length ? "Tags saved" : "Tags cleared");
     refresh();
+  }
+
+  // ---- tags: the manager (rename / delete a tag across all pages) ----------
+  function openTagMgr() { renderTagMgr(); openSheet("tagMgrScrim", "tagMgr"); }
+  const DEL = `<svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const PEN = `<svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function renderTagMgr() {
+    const box = $("tagMgrList");
+    box.replaceChildren();
+    const tags = allTags();
+    if (!tags.length) {
+      const h = document.createElement("div"); h.className = "ghint";
+      h.textContent = "No tags yet. Open a page’s ⋯ menu → Tags… to add some.";
+      box.append(h);
+      return;
+    }
+    for (const [name, count] of tags) {
+      const row = document.createElement("div");
+      row.className = "tagmgr-row";
+      row.innerHTML =
+        `<span class="tm-name">${esc(name)}</span>
+         <span class="tm-count">${count}</span>
+         <button class="tm-act" data-act="rename" aria-label="Rename tag">${PEN}</button>
+         <button class="tm-act danger" data-act="delete" aria-label="Delete tag">${DEL}</button>`;
+      row.querySelector('[data-act="rename"]').addEventListener("click", () => renameTag(name));
+      row.querySelector('[data-act="delete"]').addEventListener("click", () => deleteTag(name));
+      box.append(row);
+    }
+  }
+  function writeTags(it, next) {
+    bridge.setTags(it.id, next);
+    it.tags = next.length ? next : undefined;
+    if (state.current && state.current.id === it.id) state.current.tags = it.tags;
+  }
+  function renameTag(name) {
+    openTextSheet("Rename tag", name, "Tag name", (to) => {
+      if (!to || to === name) return;
+      for (const it of state.items) {
+        const tags = it.tags || []; if (!tags.includes(name)) continue;
+        const next = [];
+        for (const t of tags) { const nt = t === name ? to : t; if (!next.includes(nt)) next.push(nt); }
+        writeTags(it, next);
+      }
+      toast("Tag renamed");
+      refresh();
+    });
+  }
+  function deleteTag(name) {
+    for (const it of state.items) {
+      const tags = it.tags || []; if (!tags.includes(name)) continue;
+      writeTags(it, tags.filter((t) => t !== name));
+    }
+    toast("Tag removed");
+    refresh();
+    renderTagMgr();
   }
 
   // ---- data ----------------------------------------------------------------
@@ -533,12 +727,16 @@
   $("menuScrim").addEventListener("click", closeSheets);
   $("addScrim").addEventListener("click", closeSheets);
   $("groupScrim").addEventListener("click", closeSheets);
-  $("renameScrim").addEventListener("click", closeSheets);
+  $("gmenuScrim").addEventListener("click", closeSheets);
+  $("tagScrim").addEventListener("click", closeSheets);
+  $("tagMgrScrim").addEventListener("click", closeSheets);
   $("selCancel").addEventListener("click", exitSelect);
   $("selGroup").addEventListener("click", () => { if (state.selected.size) openGroupSheet([...state.selected]); });
-  $("renameSave").addEventListener("click", doRename);
-  $("ungroupAll").addEventListener("click", doUngroupAll);
-  $("renameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") doRename(); });
+  // group header menu
+  $("gMoveUp").addEventListener("click", () => { closeSheets(); moveGroupBy(-1); });
+  $("gMoveDown").addEventListener("click", () => { closeSheets(); moveGroupBy(1); });
+  $("gRename").addEventListener("click", () => { const n = groupMenuName; $("gmenuScrim").hidden = true; $("gmenu").classList.remove("open"); openRenameGroup(n); });
+  $("gUngroup").addEventListener("click", () => { closeSheets(); doUngroupAll(groupMenuName); });
   $("fontPlus").addEventListener("click", () => { state.font = Math.min(24, state.font + 1); localStorage.setItem("font", state.font); applyReader(); });
   $("fontMinus").addEventListener("click", () => { state.font = Math.max(14, state.font - 1); localStorage.setItem("font", state.font); applyReader(); });
   $("themes").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.theme = b.dataset.theme; localStorage.setItem("theme", state.theme); applyReader(); });
@@ -553,6 +751,9 @@
     refresh();
   });
   $("miGroup").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openGroupSheet([menuItem.id]); });
+  $("miTags").addEventListener("click", () => { const it = menuItem; $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (it) openTagSheet(it); });
+  $("miMoveUp").addEventListener("click", () => { const it = menuItem; closeSheets(); if (it) movePage(it, -1); });
+  $("miMoveDown").addEventListener("click", () => { const it = menuItem; closeSheets(); if (it) movePage(it, 1); });
   $("groupSave").addEventListener("click", () => assignGroup($("groupInput").value));
   $("groupRemove").addEventListener("click", () => removeFromGroup());
   $("groupInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("groupSave").click(); });
@@ -569,8 +770,13 @@
   $("miRename").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openTitleSheet(menuItem); });
   $("titleCancel").addEventListener("click", closeSheets);
   $("titleScrim").addEventListener("click", closeSheets);
-  $("titleSave").addEventListener("click", saveTitle);
-  $("titleInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTitle(); });
+  $("titleSave").addEventListener("click", saveTextSheet);
+  $("titleInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTextSheet(); });
+  // tags
+  $("tagMgrBtn").addEventListener("click", openTagMgr);
+  $("tagSave").addEventListener("click", saveTags);
+  $("tagInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addTagFromInput(); } });
+  $("tagManageBtn").addEventListener("click", () => { $("tagScrim").hidden = true; $("tagSheet").classList.remove("open"); openTagMgr(); });
   $("miOriginal").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.openOriginal(menuItem.url); });
   $("miShare").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.share(menuItem.url, menuItem.title || ""); });
   $("miDelete").addEventListener("click", () => {
