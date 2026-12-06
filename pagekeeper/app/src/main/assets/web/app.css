@@ -255,3 +255,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .rstar { background: transparent; border: 0; padding: 2px; cursor: pointer; line-height: 0; }
 .rstar svg { width: 26px; height: 26px; fill: var(--r-line); transition: fill .12s; }
 .rstar.on svg { fill: #f6c344; }
+
+/* ---- rename-page sheet ---- */
+.titlesheet input { width: 100%; padding: 13px 14px; border-radius: 13px; border: 1px solid var(--card-line); background: rgba(255,255,255,.06); color: var(--text); font-size: 16px; outline: none; }
+.titlesheet input:focus { border-color: rgba(90,141,255,.6); }

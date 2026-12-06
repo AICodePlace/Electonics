@@ -27,6 +27,10 @@ stores it on the phone. No account, no server — everything stays on the device
 - **Select several at once.** Long-press a page to start selecting, tap more to add/remove them, then tap the group
   button to drop them all into one group in a single step. A group header's ⋯ lets you **rename** the group or
   **ungroup** all its pages.
+- **Rename a page.** If a site gives a page a poor title (e.g. "Untitled page"), ⋯ → *Rename* lets you set your own.
+- **Bookmarks, read status & ratings.** Tap the ribbon in the reader to save your spot (resumes there next time);
+  pages mark themselves read when you reach the end (or ⋯ → *Mark as read*); rate a page 1–5 stars. The **Bookmarks**
+  and **Read** tabs filter the library to each.
 - **Remembers your place.** Open a page and come back and the library is right where you left it — no scrolling back
   down to find where you were.
 - **Library.** A searchable list with the title, site, reading time and a thumbnail. Swipe into a page, or use the

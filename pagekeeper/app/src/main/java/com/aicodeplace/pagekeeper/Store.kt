@@ -97,6 +97,16 @@ object Store {
         writeMeta(ctx, id, m)
     }
 
+    /** Rename a page (its display title). Ignores a blank title. */
+    @Synchronized
+    fun setTitle(ctx: Context, id: String, title: String) {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        val m = readMeta(ctx, id) ?: return
+        m.put("title", t)
+        writeMeta(ctx, id, m)
+    }
+
     /** Mark a page read / unread. */
     @Synchronized
     fun setRead(ctx: Context, id: String, read: Boolean) {

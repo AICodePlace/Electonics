@@ -24,6 +24,7 @@
     pause: (id) => Native ? Native.pause(id) : setDemoState(id, "paused"),
     star: (id, on) => { if (Native) Native.star(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.starred = on; } return on; },
     setGroup: (id, name) => { if (Native) Native.setGroup(id, name || ""); else { const d = demo.find((x) => x.id === id); if (d) d.group = name || undefined; } },
+    setTitle: (id, t) => { if (Native) Native.setTitle(id, t); else { const d = demo.find((x) => x.id === id); if (d) d.title = t; } },
     setRead: (id, on) => { if (Native) Native.setRead(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.read = on || undefined; } },
     setBookmark: (id, frac) => { if (Native) Native.setBookmark(id, frac); else { const d = demo.find((x) => x.id === id); if (d) d.bookmark = frac < 0 ? undefined : frac; } },
     setRating: (id, n) => { if (Native) Native.setRating(id, n); else { const d = demo.find((x) => x.id === id); if (d) d.rating = n || undefined; } },
@@ -380,7 +381,7 @@
       document.scrollingElement.scrollTop = 0;
     }
   }
-  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["addScrim", "addSheet"], ["groupScrim", "groupSheet"], ["renameScrim", "renameSheet"]];
+  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["addScrim", "addSheet"], ["groupScrim", "groupSheet"], ["renameScrim", "renameSheet"], ["titleScrim", "titleSheet"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -396,6 +397,30 @@
     $("miReadLabel").textContent = it && it.read ? "Mark as unread" : "Mark as read";
     $("miRead").classList.toggle("on", !!(it && it.read));
     openSheet("menuScrim", "menu");
+  }
+
+  // ---- rename a page -------------------------------------------------------
+  let titleItem = null;
+  function openTitleSheet(it) {
+    titleItem = it;
+    $("titleInput").value = it.title || "";
+    openSheet("titleScrim", "titleSheet");
+    setTimeout(() => { $("titleInput").focus(); $("titleInput").select(); }, 250);
+  }
+  function saveTitle() {
+    if (!titleItem) return;
+    const t = $("titleInput").value.trim();
+    if (!t) { toast("Enter a title"); return; }
+    bridge.setTitle(titleItem.id, t);
+    titleItem.title = t;
+    const src = state.items.find((x) => x.id === titleItem.id); if (src) src.title = t;
+    if (state.current && state.current.id === titleItem.id) {
+      state.current.title = t;
+      $("aTitle").textContent = t; $("rbTitle").textContent = t;
+    }
+    closeSheets();
+    toast("Renamed");
+    refresh();
   }
 
   // ---- grouping ------------------------------------------------------------
@@ -541,6 +566,11 @@
     toast(on ? "Marked as read" : "Marked as unread");
     refresh();
   });
+  $("miRename").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openTitleSheet(menuItem); });
+  $("titleCancel").addEventListener("click", closeSheets);
+  $("titleScrim").addEventListener("click", closeSheets);
+  $("titleSave").addEventListener("click", saveTitle);
+  $("titleInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTitle(); });
   $("miOriginal").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.openOriginal(menuItem.url); });
   $("miShare").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.share(menuItem.url, menuItem.title || ""); });
   $("miDelete").addEventListener("click", () => {

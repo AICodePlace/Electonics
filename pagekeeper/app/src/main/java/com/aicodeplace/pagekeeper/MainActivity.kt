@@ -141,6 +141,7 @@ class MainActivity : Activity() {
             Store.setStarred(this@MainActivity, id, on)
         @JavascriptInterface fun setGroup(id: String, group: String) =
             Store.setGroup(this@MainActivity, id, group.ifBlank { null })
+        @JavascriptInterface fun setTitle(id: String, title: String) = Store.setTitle(this@MainActivity, id, title)
         @JavascriptInterface fun setRead(id: String, read: Boolean) = Store.setRead(this@MainActivity, id, read)
         @JavascriptInterface fun setBookmark(id: String, fraction: Double) = Store.setBookmark(this@MainActivity, id, fraction)
         @JavascriptInterface fun setRating(id: String, rating: Int) = Store.setRating(this@MainActivity, id, rating)
