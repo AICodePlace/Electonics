@@ -139,6 +139,8 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun star(id: String, on: Boolean): Boolean =
             Store.setStarred(this@MainActivity, id, on)
+        @JavascriptInterface fun setGroup(id: String, group: String) =
+            Store.setGroup(this@MainActivity, id, group.ifBlank { null })
         @JavascriptInterface fun saveUrl(url: String) {
             val u = url.trim()
             val m = Regex("https?://[^\\s]+").find(u)?.value ?: ("https://$u")

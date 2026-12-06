@@ -89,6 +89,7 @@
 <div class="panel menu" id="menu" hidden>
   <div class="grab"></div>
   <button class="mi" id="miStar"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="miStarLabel">Star</span></button>
+  <button class="mi" id="miGroup"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="miGroupLabel">Add to group…</span></button>
   <button class="mi" id="miOriginal"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Open original in browser</button>
   <button class="mi" id="miShare"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11l8-5M8 13l8 5" stroke="currentColor" stroke-width="2"/></svg>Share link</button>
   <button class="mi danger" id="miDelete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Delete</button>
@@ -101,6 +102,18 @@
   <input id="addInput" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…">
   <p class="hint">Tip: usually you’ll share straight from Chrome instead — open a page, tap Share, choose <b>Save to PageKeeper</b>.</p>
   <div class="add-actions"><button class="btn ghost" id="addCancel">Cancel</button><button class="btn" id="addSave">Save</button></div>
+</div>
+
+<div class="sheet-scrim" id="groupScrim" hidden></div>
+<div class="panel groupsheet" id="groupSheet" hidden>
+  <div class="grab"></div>
+  <h3 id="groupSheetTitle">Add to group</h3>
+  <div class="gchips" id="gchips"></div>
+  <input id="groupInput" type="text" inputmode="text" autocomplete="off" placeholder="New group name…">
+  <div class="add-actions">
+    <button class="btn ghost" id="groupRemove" hidden>Remove from group</button>
+    <button class="btn" id="groupSave">Add</button>
+  </div>
 </div>
 
 <div class="toast" id="toast" hidden></div>

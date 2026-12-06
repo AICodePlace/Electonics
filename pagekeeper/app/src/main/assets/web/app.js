@@ -23,6 +23,7 @@
     resume: (id) => Native ? Native.resume(id) : setDemoState(id, "saving"),
     pause: (id) => Native ? Native.pause(id) : setDemoState(id, "paused"),
     star: (id, on) => { if (Native) Native.star(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.starred = on; } return on; },
+    setGroup: (id, name) => { if (Native) Native.setGroup(id, name || ""); else { const d = demo.find((x) => x.id === id); if (d) d.group = name || undefined; } },
     saveUrl: (u) => Native ? Native.saveUrl(u) : demo.unshift({ id: "x" + Date.now(), state: "saving", title: u, site: host(u), savedAt: Date.now(), url: u }),
     openOriginal: (u) => Native ? Native.openOriginal(u) : window.open(u, "_blank"),
     share: (u, t) => Native ? Native.share(u, t) : navigator.share && navigator.share({ url: u, title: t }),
@@ -47,8 +48,15 @@
   }
 
   // ---- state ---------------------------------------------------------------
-  const state = { view: "library", items: [], query: "", matchIds: null, current: null, mode: "reader",
+  const state = { view: "library", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
+
+  // Which groups are expanded (collapsed by default, so the library stays compact).
+  const expanded = new Set(JSON.parse(localStorage.getItem("expandedGroups") || "[]"));
+  const saveExpanded = () => localStorage.setItem("expandedGroups", JSON.stringify([...expanded]));
+  // First number in a title, for ordering chapters 1..x within a group.
+  const numKey = (t) => { const m = String(t || "").match(/\d+/); return m ? +m[0] : Infinity; };
+  const groupNames = () => [...new Set(state.items.map((i) => i.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 
   // ---- library -------------------------------------------------------------
   // Which saved pages to show: all of them, or — while searching — the ones that
@@ -72,17 +80,65 @@
   }
   function renderList() {
     const host2 = $("list");
+    const searching = !!state.query.trim();
     const items = visibleItems();
     $("empty").hidden = state.items.length > 0;
     $("searchwrap").style.display = state.items.length > 3 ? "" : "none";
     host2.replaceChildren();
-    if (!items.length && state.query.trim()) {
+    if (!items.length && searching) {
       const n = document.createElement("div");
       n.className = "noresults";
       n.textContent = "No pages match “" + state.query.trim() + "”.";
       host2.append(n);
+      return;
     }
-    for (const it of items) host2.append(cardEl(it));
+    // While searching, show a flat list of matches (groups get in the way of finding one page).
+    if (searching) { for (const it of items) host2.append(cardEl(it)); return; }
+    // Otherwise lay out groups as collapsible headers, ungrouped pages as normal cards.
+    const groups = new Map();
+    const order = [];
+    for (const it of items) {
+      if (it.group) {
+        let g = groups.get(it.group);
+        if (!g) { g = { name: it.group, items: [] }; groups.set(it.group, g); order.push(g); }
+        g.items.push(it);
+      } else {
+        order.push(it);
+      }
+    }
+    for (const e of order) host2.append(e.items ? groupEl(e) : cardEl(e));
+  }
+  const CHEV = `<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function groupEl(g) {
+    const members = g.items.slice().sort((a, b) => (numKey(a.title) - numKey(b.title)) || (a.savedAt - b.savedAt));
+    const open = expanded.has(g.name);
+    const anyStar = members.some((m) => m.starred);
+    const busy = members.filter((m) => m.state === "saving" || m.state === "paused" || m.state === "error").length;
+    const wrap = document.createElement("div");
+    wrap.className = "group" + (open ? " open" : "");
+    const head = document.createElement("div");
+    head.className = "ghead";
+    head.innerHTML =
+      `<span class="gchev">${CHEV}</span>
+       <div class="gmeta">
+         <div class="gname">${anyStar ? `<span class="star-badge">${STAR}</span>` : ""}${esc(g.name)}</div>
+         <div class="gsub">${members.length} page${members.length > 1 ? "s" : ""}${busy ? ` · ${busy} in progress` : ""}</div>
+       </div>
+       <span class="gcount">${members.length}</span>`;
+    head.addEventListener("click", () => toggleGroup(g.name));
+    wrap.append(head);
+    const body = document.createElement("div");
+    body.className = "gbody";
+    for (const m of members) body.append(cardEl(m));
+    wrap.append(body);
+    return wrap;
+  }
+  function toggleGroup(name) {
+    if (expanded.has(name)) expanded.delete(name); else expanded.add(name);
+    saveExpanded();
+    const y = document.scrollingElement.scrollTop;
+    renderList();
+    document.scrollingElement.scrollTop = y;
   }
   const STAR = `<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg>`;
   function cardEl(it) {
@@ -131,6 +187,7 @@
   function openReader(id) {
     const data = bridge.read(id);
     if (!data || !data.meta) { toast("Couldn’t open this page"); return; }
+    if (state.view === "library") state.listScroll = document.scrollingElement.scrollTop; // remember place in the list
     state.current = data.meta;
     const m = data.meta;
     $("aKicker").innerHTML = `<span class="fav">${esc(initial(m.site))}</span>${esc(m.site || "")}${m.starred ? `<span class="star-badge">${STAR}</span>` : ""}`;
@@ -187,6 +244,7 @@
 
   // ---- navigation ----------------------------------------------------------
   function show(view) {
+    const was = state.view;
     state.view = view;
     $("library").hidden = view !== "library";
     $("reader").hidden = view !== "reader";
@@ -194,12 +252,16 @@
       document.querySelector('meta[name=theme-color]').setAttribute("content", "#0f1726");
       $("origFrame").hidden = true; $("origFrame").removeAttribute("src"); $("reading").hidden = false;
       refresh();
+      // Coming back from a page: land where we were in the list.
+      document.scrollingElement.scrollTop = was === "reader" ? (state.listScroll || 0) : 0;
+    } else {
+      document.scrollingElement.scrollTop = 0;
     }
-    window.scrollTo(0, 0);
   }
+  const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["addScrim", "addSheet"], ["groupScrim", "groupSheet"]];
   function closeSheets() {
-    ["aa", "menu", "add"].forEach((k) => { $(k + "Scrim").hidden = true; $(k === "aa" ? "aaPanel" : k === "menu" ? "menu" : "addSheet").classList.remove("open"); });
-    setTimeout(() => ["aaPanel", "menu", "addSheet"].forEach((p) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
+    SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
+    setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
   }
   function openSheet(scrim, panel) { $(scrim).hidden = false; $(panel).hidden = false; requestAnimationFrame(() => $(panel).classList.add("open")); }
 
@@ -208,7 +270,52 @@
     menuItem = it;
     $("miStarLabel").textContent = it && it.starred ? "Remove star" : "Star";
     $("miStar").classList.toggle("on", !!(it && it.starred));
+    $("miGroupLabel").textContent = it && it.group ? "Move to group…" : "Add to group…";
     openSheet("menuScrim", "menu");
+  }
+
+  // ---- grouping ------------------------------------------------------------
+  function openGroupSheet() {
+    if (!menuItem) return;
+    const it = menuItem;
+    $("groupSheetTitle").textContent = it.group ? "Move to group" : "Add to group";
+    $("groupInput").value = "";
+    $("groupRemove").hidden = !it.group;
+    const chips = $("gchips");
+    chips.replaceChildren();
+    const names = groupNames();
+    if (!names.length) {
+      const h = document.createElement("div"); h.className = "ghint";
+      h.textContent = "Name a group (e.g. its book title) to collect pages like chapters under one header.";
+      chips.append(h);
+    }
+    for (const name of names) {
+      const b = document.createElement("button");
+      b.className = "gchip" + (name === it.group ? " on" : "");
+      b.textContent = name;
+      b.addEventListener("click", () => assignGroup(it, name));
+      chips.append(b);
+    }
+    openSheet("groupScrim", "groupSheet");
+  }
+  function assignGroup(it, name) {
+    name = (name || "").trim();
+    if (!name) { toast("Type a group name"); return; }
+    bridge.setGroup(it.id, name);
+    it.group = name;
+    const src = state.items.find((x) => x.id === it.id); if (src) src.group = name;
+    expanded.add(name); saveExpanded(); // show it so the move is visible
+    closeSheets();
+    toast("Added to “" + name + "”");
+    refresh();
+  }
+  function removeFromGroup(it) {
+    bridge.setGroup(it.id, "");
+    it.group = undefined;
+    const src = state.items.find((x) => x.id === it.id); if (src) src.group = undefined;
+    closeSheets();
+    toast("Removed from group");
+    refresh();
   }
 
   // ---- data ----------------------------------------------------------------
@@ -226,10 +333,11 @@
   $("seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
   $("backBtn").addEventListener("click", () => show("library"));
   $("aaBtn").addEventListener("click", () => openSheet("aaScrim", "aaPanel"));
-  $("moreBtn").addEventListener("click", () => { menuItem = state.current; openSheet("menuScrim", "menu"); });
+  $("moreBtn").addEventListener("click", () => openMenu(state.current));
   $("aaScrim").addEventListener("click", closeSheets);
   $("menuScrim").addEventListener("click", closeSheets);
   $("addScrim").addEventListener("click", closeSheets);
+  $("groupScrim").addEventListener("click", closeSheets);
   $("fontPlus").addEventListener("click", () => { state.font = Math.min(24, state.font + 1); localStorage.setItem("font", state.font); applyReader(); });
   $("fontMinus").addEventListener("click", () => { state.font = Math.max(14, state.font - 1); localStorage.setItem("font", state.font); applyReader(); });
   $("themes").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.theme = b.dataset.theme; localStorage.setItem("theme", state.theme); applyReader(); });
@@ -243,6 +351,10 @@
     toast(on ? "Starred" : "Star removed");
     refresh();
   });
+  $("miGroup").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); openGroupSheet(); });
+  $("groupSave").addEventListener("click", () => { if (menuItem) assignGroup(menuItem, $("groupInput").value); });
+  $("groupRemove").addEventListener("click", () => { if (menuItem) removeFromGroup(menuItem); });
+  $("groupInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("groupSave").click(); });
   $("miOriginal").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.openOriginal(menuItem.url); });
   $("miShare").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.share(menuItem.url, menuItem.title || ""); });
   $("miDelete").addEventListener("click", () => {

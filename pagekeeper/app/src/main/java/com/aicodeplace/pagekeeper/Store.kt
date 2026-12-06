@@ -89,6 +89,14 @@ object Store {
         return starred
     }
 
+    /** Put a page into a named group (e.g. a book's chapters), or clear it when [group] is blank. */
+    @Synchronized
+    fun setGroup(ctx: Context, id: String, group: String?) {
+        val m = readMeta(ctx, id) ?: return
+        if (group.isNullOrBlank()) m.remove("group") else m.put("group", group.trim())
+        writeMeta(ctx, id, m)
+    }
+
     /** True while a save is still in flight (so the UI knows whether a stop button is useful). */
     fun isSaving(ctx: Context, id: String): Boolean = readMeta(ctx, id)?.optString("state") == SAVING
 

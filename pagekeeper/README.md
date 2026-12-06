@@ -21,6 +21,11 @@ stores it on the phone. No account, no server — everything stays on the device
   (scripts and trackers stripped). Both are stored on the phone.
 - **Full-text search.** The search box on the library matches your words against the **title and the whole article
   text**, not just the title — so you can find a page by something it said inside.
+- **Groups.** Collect related pages (a book's chapters, a series) under one **collapsible header** via ⋯ → *Add to
+  group*. Tap the header to show/hide its pages; within a group they order by the chapter number in the title. Tap a
+  page to read it. Star, pause/resume and full-text search keep working inside groups.
+- **Remembers your place.** Open a page and come back and the library is right where you left it — no scrolling back
+  down to find where you were.
 - **Library.** A searchable list with the title, site, reading time and a thumbnail. Swipe into a page, or use the
   ⋯ menu to open the original in the browser, share the link, or delete.
 - **Notification** when a shared page has finished saving (or if it couldn't be fetched — tap to retry).
