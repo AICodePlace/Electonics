@@ -183,3 +183,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---- empty search result ---- */
 .noresults { text-align: center; color: var(--muted, #9aa3b2); padding: 34px 16px; font-size: 14px; }
+
+/* ---- star + save-state controls ---- */
+.star-badge { display: inline-flex; flex: none; }
+.star-badge svg { width: 14px; height: 14px; fill: #f6c344; }
+.a-kicker .star-badge svg { width: 15px; height: 15px; }
+.card .chip.paused { background: rgba(246,195,68,.2); color: #f6d58a; }
+.cact { font: inherit; font-size: 11px; font-weight: 700; padding: 3px 11px; border-radius: 999px;
+  border: 1px solid var(--card-line); background: rgba(255,255,255,.06); color: var(--text); cursor: pointer; }
+.cact:active { background: rgba(255,255,255,.14); }
+.mi.on svg { color: #f6c344; } .mi.on svg path { fill: #f6c344; stroke: #f6c344; }

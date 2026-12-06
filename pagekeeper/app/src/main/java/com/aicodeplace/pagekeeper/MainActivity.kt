@@ -121,11 +121,24 @@ class MainActivity : Activity() {
             val m = Store.readMeta(this@MainActivity, id) ?: return "{}"
             return JSONObject().put("meta", m).put("html", Store.content(this@MainActivity, id)).toString()
         }
-        @JavascriptInterface fun remove(id: String) = Store.delete(this@MainActivity, id)
-        @JavascriptInterface fun retry(id: String) {
+        @JavascriptInterface fun remove(id: String) {
+            SaveWorker.cancel(this@MainActivity, id)
+            Store.delete(this@MainActivity, id)
+        }
+        // retry (after a failure) and resume (after a pause) both start the save over.
+        @JavascriptInterface fun retry(id: String) = restart(id)
+        @JavascriptInterface fun resume(id: String) = restart(id)
+        private fun restart(id: String) {
             val m = Store.readMeta(this@MainActivity, id) ?: return
+            Store.markSaving(this@MainActivity, id)
             SaveWorker.enqueue(this@MainActivity, id, m.optString("url"))
         }
+        @JavascriptInterface fun pause(id: String) {
+            SaveWorker.cancel(this@MainActivity, id)
+            Store.markPaused(this@MainActivity, id)
+        }
+        @JavascriptInterface fun star(id: String, on: Boolean): Boolean =
+            Store.setStarred(this@MainActivity, id, on)
         @JavascriptInterface fun saveUrl(url: String) {
             val u = url.trim()
             val m = Regex("https?://[^\\s]+").find(u)?.value ?: ("https://$u")

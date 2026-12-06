@@ -20,12 +20,16 @@
     read: (id) => JSON.parse(Native ? Native.read(id) : JSON.stringify({ meta: demo.find((d) => d.id === id), html: demoHtml })),
     remove: (id) => Native ? Native.remove(id) : (demo.splice(demo.findIndex((d) => d.id === id), 1)),
     retry: (id) => Native && Native.retry(id),
+    resume: (id) => Native ? Native.resume(id) : setDemoState(id, "saving"),
+    pause: (id) => Native ? Native.pause(id) : setDemoState(id, "paused"),
+    star: (id, on) => { if (Native) Native.star(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.starred = on; } return on; },
     saveUrl: (u) => Native ? Native.saveUrl(u) : demo.unshift({ id: "x" + Date.now(), state: "saving", title: u, site: host(u), savedAt: Date.now(), url: u }),
     openOriginal: (u) => Native ? Native.openOriginal(u) : window.open(u, "_blank"),
     share: (u, t) => Native ? Native.share(u, t) : navigator.share && navigator.share({ url: u, title: t }),
   };
 
   // ---- helpers -------------------------------------------------------------
+  const setDemoState = (id, s) => { const d = demo.find((x) => x.id === id); if (d) d.state = s; };
   const esc = (s) => (s == null ? "" : String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u; } };
   function ago(ms) {
@@ -80,20 +84,23 @@
     }
     for (const it of items) host2.append(cardEl(it));
   }
+  const STAR = `<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg>`;
   function cardEl(it) {
     const c = document.createElement("div");
     const hasImg = it.state === "ready" && it.image;
     c.className = "card" + (hasImg ? "" : " full");
-    const saving = it.state === "saving", error = it.state === "error";
+    const saving = it.state === "saving", error = it.state === "error", paused = it.state === "paused";
+    const busy = saving || error || paused;
     c.innerHTML =
       `<div class="c-main">
-        <div class="c-site"><span class="fav">${esc(initial(it.site))}</span>${esc(it.site || "")}</div>
+        <div class="c-site">${it.starred ? `<span class="star-badge" aria-label="Starred">${STAR}</span>` : ""}<span class="fav">${esc(initial(it.site))}</span>${esc(it.site || "")}</div>
         <h3 class="c-title">${esc(it.title || it.url)}</h3>
         ${it.excerpt ? `<div class="c-ex">${esc(it.excerpt)}</div>` : ""}
         <div class="c-foot">
-          ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span>` : ""}
-          ${error ? `<span class="chip error">Couldn’t save · tap to retry</span>` : ""}
-          ${it.readingMin && !saving && !error ? `<span>${it.readingMin} min read</span>` : ""}
+          ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span><button class="cact" data-act="pause">Pause</button>` : ""}
+          ${paused ? `<span class="chip paused">Paused</span><button class="cact" data-act="resume">Resume</button>` : ""}
+          ${error ? `<span class="chip error">Couldn’t save</span><button class="cact" data-act="retry">Retry</button>` : ""}
+          ${it.readingMin && !busy ? `<span>${it.readingMin} min read</span>` : ""}
           <span>${ago(it.savedAt)}</span>
         </div>
       </div>
@@ -102,12 +109,22 @@
         <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
       </button>`;
     c.querySelector(".kebab").addEventListener("click", (e) => { e.stopPropagation(); openMenu(it); });
+    const act = c.querySelector(".cact");
+    if (act) act.addEventListener("click", (e) => { e.stopPropagation(); cardAction(it, act.dataset.act); });
     c.addEventListener("click", () => {
-      if (error) { bridge.retry(it.id); it.state = "saving"; renderList(); toast("Trying again…"); return; }
+      if (error) { cardAction(it, "retry"); return; }
       if (saving) { toast("Still saving…"); return; }
+      if (paused) { toast("Paused — tap Resume to finish"); return; }
       openReader(it.id);
     });
     return c;
+  }
+  function cardAction(it, act) {
+    if (act === "pause") { bridge.pause(it.id); it.state = "paused"; toast("Paused"); }
+    else if (act === "resume") { bridge.resume(it.id); it.state = "saving"; toast("Resuming…"); }
+    else if (act === "retry") { bridge.retry(it.id); it.state = "saving"; toast("Trying again…"); }
+    renderList();
+    clearTimeout(refresh._t); refresh._t = setTimeout(refresh, 2500);
   }
 
   // ---- reader --------------------------------------------------------------
@@ -116,7 +133,7 @@
     if (!data || !data.meta) { toast("Couldn’t open this page"); return; }
     state.current = data.meta;
     const m = data.meta;
-    $("aKicker").innerHTML = `<span class="fav">${esc(initial(m.site))}</span>${esc(m.site || "")}`;
+    $("aKicker").innerHTML = `<span class="fav">${esc(initial(m.site))}</span>${esc(m.site || "")}${m.starred ? `<span class="star-badge">${STAR}</span>` : ""}`;
     $("aTitle").textContent = m.title || m.url;
     $("rbTitle").textContent = m.title || m.url;
     const meta = [];
@@ -187,7 +204,12 @@
   function openSheet(scrim, panel) { $(scrim).hidden = false; $(panel).hidden = false; requestAnimationFrame(() => $(panel).classList.add("open")); }
 
   let menuItem = null;
-  function openMenu(it) { menuItem = it; openSheet("menuScrim", "menu"); }
+  function openMenu(it) {
+    menuItem = it;
+    $("miStarLabel").textContent = it && it.starred ? "Remove star" : "Star";
+    $("miStar").classList.toggle("on", !!(it && it.starred));
+    openSheet("menuScrim", "menu");
+  }
 
   // ---- data ----------------------------------------------------------------
   function refresh() {
@@ -211,6 +233,16 @@
   $("fontPlus").addEventListener("click", () => { state.font = Math.min(24, state.font + 1); localStorage.setItem("font", state.font); applyReader(); });
   $("fontMinus").addEventListener("click", () => { state.font = Math.max(14, state.font - 1); localStorage.setItem("font", state.font); applyReader(); });
   $("themes").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; state.theme = b.dataset.theme; localStorage.setItem("theme", state.theme); applyReader(); });
+  $("miStar").addEventListener("click", () => {
+    if (!menuItem) return;
+    const on = !menuItem.starred;
+    bridge.star(menuItem.id, on);
+    menuItem.starred = on;
+    if (state.current && state.current.id === menuItem.id) state.current.starred = on;
+    closeSheets();
+    toast(on ? "Starred" : "Star removed");
+    refresh();
+  });
   $("miOriginal").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.openOriginal(menuItem.url); });
   $("miShare").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.share(menuItem.url, menuItem.title || ""); });
   $("miDelete").addEventListener("click", () => {

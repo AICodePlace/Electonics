@@ -27,13 +27,27 @@ object Fetcher {
         }
     }
 
-    fun get(url: String, timeoutMs: Int = 20000, maxBytes: Int = MAX_BYTES): Response {
+    /**
+     * [deadline] is an absolute System.currentTimeMillis() cutoff for the whole transfer (so a
+     * slow, rate-limited site can't hang a save forever); [stop] lets a cancelled/paused job abort
+     * mid-download. Both throw IOException when tripped.
+     */
+    fun get(
+        url: String,
+        timeoutMs: Int = 20000,
+        maxBytes: Int = MAX_BYTES,
+        deadline: Long = Long.MAX_VALUE,
+        stop: () -> Boolean = { false },
+    ): Response {
         var current = url
         var redirects = 0
         while (true) {
+            if (stop()) throw IOException("paused")
+            if (System.currentTimeMillis() > deadline) throw IOException("timed out")
+            val remaining = (deadline - System.currentTimeMillis()).coerceIn(1000L, timeoutMs.toLong()).toInt()
             val c = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = timeoutMs
-                readTimeout = timeoutMs
+                connectTimeout = minOf(timeoutMs, remaining)
+                readTimeout = minOf(timeoutMs, remaining)
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", UA)
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,image/*,*/*;q=0.8")
@@ -64,6 +78,8 @@ object Fetcher {
                         if (n < 0) break
                         out.write(buf, 0, n)
                         if (out.size() > maxBytes) throw IOException("page too large")
+                        if (stop()) throw IOException("paused")
+                        if (System.currentTimeMillis() > deadline) throw IOException("timed out")
                     }
                 }
                 return Response(current, c.contentType ?: "", out.toByteArray())

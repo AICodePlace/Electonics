@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
@@ -28,29 +29,39 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         val id = inputData.getString("id") ?: return Result.failure()
         val url = inputData.getString("url") ?: return Result.failure()
         val ctx = applicationContext
+        // Whole-save budget, so a slow or rate-limiting site can't leave a page stuck on "Saving".
+        val deadline = System.currentTimeMillis() + SAVE_TIMEOUT_MS
+        val stop = { isStopped }
         try {
-            val page = Fetcher.get(url)
+            val page = Fetcher.get(url, 30000, deadline = deadline, stop = stop)
+            if (isStopped) return Result.success() // paused by the user; leave the state as-is
             if (!page.contentType.contains("html", true) && !looksLikeHtml(page)) {
                 Store.markError(ctx, id, "That link isn’t a web page.")
                 notify(ctx, id, "Couldn’t save", Store.hostOf(url) + " — not a web page")
+                MainActivity.notifyChanged(ctx)
                 return Result.success()
             }
             val htmlText = page.text()
             val parsed = extract(htmlText, page.finalUrl)
-            val assets = Assets(ctx, id)
+            val assets = Assets(ctx, id, deadline, stop)
             val meta = saveImagesAndContent(ctx, id, parsed, page.finalUrl, assets)
             // full text for library search (article text + title + site)
             Store.writeSearchText(ctx, id, parsed.doc.text() + " " + meta.optString("title") + " " + meta.optString("site"))
             // the page as it was, for offline "Original" view (best-effort)
             val hasOriginal = Archive.saveOriginal(ctx, id, htmlText, page.finalUrl, assets)
             meta.put("hasOriginal", hasOriginal)
+            if (isStopped) return Result.success()
             Store.finishReady(ctx, id, meta)
             notify(ctx, id, "Saved for offline reading", meta.optString("title").ifEmpty { Store.hostOf(url) })
             MainActivity.notifyChanged(ctx)
             return Result.success()
         } catch (e: Exception) {
-            Store.markError(ctx, id, e.message ?: "couldn’t load the page")
-            notify(ctx, id, "Couldn’t save the page", (e.message ?: "") + " · tap to retry")
+            if (isStopped || e.message == "paused") return Result.success() // user paused — keep PAUSED state
+            val timedOut = e.message == "timed out"
+            Store.markError(ctx, id,
+                if (timedOut) "Timed out — the site may be rate-limiting. Tap to retry." else (e.message ?: "couldn’t load the page"))
+            notify(ctx, id, "Couldn’t save the page",
+                (if (timedOut) "Took too long (the site may be rate-limiting)" else (e.message ?: "")) + " · tap to retry")
             MainActivity.notifyChanged(ctx)
             return Result.success()
         }
@@ -143,12 +154,18 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     }
 
     companion object {
+        // Whole-save timeout. The user asked for ~1–2 minutes; we use 2 so bigger pages still finish.
+        const val SAVE_TIMEOUT_MS = 120_000L
+
+        /** Each page's job is unique by id, so it can be cancelled (pause) and replaced (resume/retry). */
         fun enqueue(ctx: Context, id: String, url: String) {
             val req = OneTimeWorkRequestBuilder<SaveWorker>()
                 .setInputData(workDataOf("id" to id, "url" to url))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueue(req)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, req)
         }
+
+        fun cancel(ctx: Context, id: String) = WorkManager.getInstance(ctx).cancelUniqueWork(id)
     }
 }

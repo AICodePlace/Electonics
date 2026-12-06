@@ -18,6 +18,7 @@ object Store {
     const val SAVING = "saving"
     const val READY = "ready"
     const val ERROR = "error"
+    const val PAUSED = "paused"
 
     fun root(ctx: Context): File = File(ctx.filesDir, "pages").apply { mkdirs() }
     fun dir(ctx: Context, id: String): File = File(root(ctx), id)
@@ -63,6 +64,34 @@ object Store {
         writeMeta(ctx, id, m)
     }
 
+    /** Mark a save as paused by the user (its background job is cancelled). */
+    @Synchronized
+    fun markPaused(ctx: Context, id: String) {
+        val m = readMeta(ctx, id) ?: return
+        m.put("state", PAUSED).remove("error")
+        writeMeta(ctx, id, m)
+    }
+
+    /** Put a page back into the saving state (for resume / retry), before re-enqueuing the job. */
+    @Synchronized
+    fun markSaving(ctx: Context, id: String) {
+        val m = readMeta(ctx, id) ?: return
+        m.put("state", SAVING).remove("error")
+        writeMeta(ctx, id, m)
+    }
+
+    /** Flag (or unflag) a page as a favourite. Returns the new state. */
+    @Synchronized
+    fun setStarred(ctx: Context, id: String, starred: Boolean): Boolean {
+        val m = readMeta(ctx, id) ?: return false
+        m.put("starred", starred)
+        writeMeta(ctx, id, m)
+        return starred
+    }
+
+    /** True while a save is still in flight (so the UI knows whether a stop button is useful). */
+    fun isSaving(ctx: Context, id: String): Boolean = readMeta(ctx, id)?.optString("state") == SAVING
+
     fun readMeta(ctx: Context, id: String): JSONObject? {
         val f = metaFile(ctx, id)
         if (!f.exists()) return null
@@ -74,10 +103,11 @@ object Store {
         metaFile(ctx, id).writeText(m.toString())
     }
 
-    /** All saved pages, newest first, as a JSON array of their meta objects. */
+    /** All saved pages — starred first, then newest first — as a JSON array of their meta objects. */
     fun list(ctx: Context): JSONArray {
         val items = root(ctx).listFiles { f -> f.isDirectory }?.mapNotNull { readMeta(ctx, it.name) }
-            ?.sortedByDescending { it.optLong("savedAt") } ?: emptyList()
+            ?.sortedWith(compareByDescending<JSONObject> { it.optBoolean("starred") }
+                .thenByDescending { it.optLong("savedAt") }) ?: emptyList()
         val arr = JSONArray()
         items.forEach { arr.put(it) }
         return arr
@@ -88,11 +118,12 @@ object Store {
         return if (f.exists()) f.readText() else ""
     }
 
-    /** Ids of pages whose title/site/summary or full text contain every word of [query], newest first. */
+    /** Ids of pages whose title/site/summary or full text contain every word of [query]; starred first. */
     fun search(ctx: Context, query: String): JSONArray {
         val words = query.lowercase().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
         val metas = root(ctx).listFiles { f -> f.isDirectory }?.mapNotNull { readMeta(ctx, it.name) }
-            ?.sortedByDescending { it.optLong("savedAt") } ?: emptyList()
+            ?.sortedWith(compareByDescending<JSONObject> { it.optBoolean("starred") }
+                .thenByDescending { it.optLong("savedAt") }) ?: emptyList()
         val arr = JSONArray()
         for (m in metas) {
             val id = m.optString("id")

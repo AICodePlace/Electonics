@@ -13,7 +13,12 @@ const val APPASSETS = "https://appassets.androidplatform.net"
  * same URL is needed again (so the reader and the saved original share downloads). Bounded in
  * count and size so a save stays quick and small.
  */
-class Assets(private val ctx: Context, private val id: String) {
+class Assets(
+    private val ctx: Context,
+    private val id: String,
+    private val deadline: Long = Long.MAX_VALUE,
+    private val stop: () -> Boolean = { false },
+) {
     private val dir = Store.dir(ctx, id).apply { mkdirs() }
     private val byUrl = HashMap<String, String?>()
     private var n = 0
@@ -28,8 +33,9 @@ class Assets(private val ctx: Context, private val id: String) {
         byUrl[absUrl]?.let { return it }
         if (byUrl.containsKey(absUrl)) return null
         if (n >= maxCount || bytes >= maxBytes) { byUrl[absUrl] = null; return null }
+        if (stop() || System.currentTimeMillis() > deadline) { byUrl[absUrl] = null; return null }
         return try {
-            val r = Fetcher.get(absUrl, 15000, perFile)
+            val r = Fetcher.get(absUrl, 15000, perFile, deadline, stop)
             if (imageOnly && r.contentType.isNotEmpty() && !r.contentType.startsWith("image", true)) {
                 byUrl[absUrl] = null; return null
             }
@@ -45,6 +51,8 @@ class Assets(private val ctx: Context, private val id: String) {
     }
 
     fun sizeOf(name: String): Long = File(dir, name).length()
+    val deadlineAt: Long get() = deadline
+    fun stopped(): Boolean = stop()
 
     private fun extOf(ct: String, src: String): String {
         val t = ct.lowercase(Locale.ROOT)
@@ -112,7 +120,7 @@ object Archive {
 
     private fun fetchCss(ctx: Context, id: String, href: String, assets: Assets): String? {
         return try {
-            val r = Fetcher.get(href, 15000, 2 * 1024 * 1024)
+            val r = Fetcher.get(href, 15000, 2 * 1024 * 1024, assets.deadlineAt) { assets.stopped() }
             val rewritten = rewriteCssUrls(r.text(), href, id, assets)
             val name = "css_${href.hashCode().toUInt().toString(16)}.css"
             File(Store.dir(ctx, id), name).writeText(rewritten)
