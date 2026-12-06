@@ -26,6 +26,11 @@
       <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
   </header>
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-tab="all">All</button>
+    <button class="tab" data-tab="bookmarks">Bookmarks</button>
+    <button class="tab" data-tab="read">Read</button>
+  </div>
   <div class="searchwrap" id="searchwrap">
     <svg viewBox="0 0 24 24" class="si"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.2-3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     <input id="search" type="search" inputmode="search" placeholder="Search saved pages" autocomplete="off">
@@ -49,6 +54,7 @@
     </button>
     <div class="readerbar-title" id="rbTitle"></div>
     <div class="readerbar-actions">
+      <button class="icon" id="bmBtn" aria-label="Bookmark this spot"><svg viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       <button class="icon" id="aaBtn" aria-label="Text and theme"><span class="aa">Aa</span></button>
       <button class="icon" id="moreBtn" aria-label="More">
         <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
@@ -69,6 +75,7 @@
       <h1 class="a-title" id="aTitle"></h1>
       <div class="a-meta" id="aMeta"></div>
       <div class="a-body" id="aBody"></div>
+      <div class="a-rate" id="aRate"></div>
       <div class="a-foot" id="aFoot"></div>
     </article>
   </div>
@@ -99,6 +106,7 @@
   <div class="grab"></div>
   <button class="mi" id="miStar"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="miStarLabel">Star</span></button>
   <button class="mi" id="miGroup"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="miGroupLabel">Add to group…</span></button>
+  <button class="mi" id="miRead"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="miReadLabel">Mark as read</span></button>
   <button class="mi" id="miOriginal"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Open original in browser</button>
   <button class="mi" id="miShare"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11l8-5M8 13l8 5" stroke="currentColor" stroke-width="2"/></svg>Share link</button>
   <button class="mi danger" id="miDelete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Delete</button>

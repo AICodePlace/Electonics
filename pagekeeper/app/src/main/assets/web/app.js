@@ -24,6 +24,9 @@
     pause: (id) => Native ? Native.pause(id) : setDemoState(id, "paused"),
     star: (id, on) => { if (Native) Native.star(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.starred = on; } return on; },
     setGroup: (id, name) => { if (Native) Native.setGroup(id, name || ""); else { const d = demo.find((x) => x.id === id); if (d) d.group = name || undefined; } },
+    setRead: (id, on) => { if (Native) Native.setRead(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.read = on || undefined; } },
+    setBookmark: (id, frac) => { if (Native) Native.setBookmark(id, frac); else { const d = demo.find((x) => x.id === id); if (d) d.bookmark = frac < 0 ? undefined : frac; } },
+    setRating: (id, n) => { if (Native) Native.setRating(id, n); else { const d = demo.find((x) => x.id === id); if (d) d.rating = n || undefined; } },
     saveUrl: (u) => Native ? Native.saveUrl(u) : demo.unshift({ id: "x" + Date.now(), state: "saving", title: u, site: host(u), savedAt: Date.now(), url: u }),
     openOriginal: (u) => Native ? Native.openOriginal(u) : window.open(u, "_blank"),
     share: (u, t) => Native ? Native.share(u, t) : navigator.share && navigator.share({ url: u, title: t }),
@@ -48,7 +51,7 @@
   }
 
   // ---- state ---------------------------------------------------------------
-  const state = { view: "library", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
+  const state = { view: "library", tab: "all", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
     selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null, renameOld: null,
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
@@ -63,16 +66,20 @@
   // Which saved pages to show: all of them, or — while searching — the ones that
   // match. On the device the native side searches the title AND the full article
   // text; in a plain browser we fall back to matching title/site/summary.
+  const tabMatch = (it) => state.tab === "all" ? true : state.tab === "read" ? !!it.read : it.bookmark != null;
   function visibleItems() {
     const q = state.query.trim();
-    if (!q) return state.items;
-    if (state.matchIds) {
+    let items;
+    if (!q) items = state.items;
+    else if (state.matchIds) {
       const byId = new Map(state.items.map((it) => [it.id, it]));
-      return state.matchIds.map((id) => byId.get(id)).filter(Boolean);
+      items = state.matchIds.map((id) => byId.get(id)).filter(Boolean);
+    } else {
+      const lq = q.toLowerCase();
+      items = state.items.filter((it) =>
+        (it.title || "").toLowerCase().includes(lq) || (it.site || "").toLowerCase().includes(lq) || (it.excerpt || "").toLowerCase().includes(lq));
     }
-    const lq = q.toLowerCase();
-    return state.items.filter((it) =>
-      (it.title || "").toLowerCase().includes(lq) || (it.site || "").toLowerCase().includes(lq) || (it.excerpt || "").toLowerCase().includes(lq));
+    return items.filter(tabMatch);
   }
   function runSearch() {
     const q = state.query.trim();
@@ -84,18 +91,21 @@
     const searching = !!state.query.trim();
     const items = visibleItems();
     $("empty").hidden = state.items.length > 0;
-    $("searchwrap").style.display = state.items.length > 3 ? "" : "none";
+    $("searchwrap").style.display = state.items.length > 3 && !state.selecting ? "" : "none";
     host2.replaceChildren();
-    if (!items.length && searching) {
+    if (!items.length && state.items.length) {
       const n = document.createElement("div");
       n.className = "noresults";
-      n.textContent = "No pages match “" + state.query.trim() + "”.";
+      n.textContent = searching ? "No pages match “" + state.query.trim() + "”."
+        : state.tab === "read" ? "No pages marked read yet. Finish a page, or use ⋯ → Mark as read."
+        : state.tab === "bookmarks" ? "No bookmarks yet. Open a page and tap the ribbon to save your spot."
+        : "No saved pages yet.";
       host2.append(n);
       return;
     }
-    // While searching, show a flat list of matches (groups get in the way of finding one page).
-    if (searching) { for (const it of items) host2.append(cardEl(it)); return; }
-    // Otherwise lay out groups as collapsible headers, ungrouped pages as normal cards.
+    // Flat list while searching, or on the Read / Bookmarks tabs.
+    if (searching || state.tab !== "all") { for (const it of items) host2.append(cardEl(it)); return; }
+    // The All tab lays out groups as collapsible headers, ungrouped pages as normal cards.
     const groups = new Map();
     const order = [];
     for (const it of items) {
@@ -147,23 +157,26 @@
   }
   const STAR = `<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg>`;
   const CHECK = `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const RIBBON = `<svg viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg>`;
   function cardEl(it) {
     const c = document.createElement("div");
     const hasImg = it.state === "ready" && it.image;
     const selecting = state.selecting, picked = selecting && state.selected.has(it.id);
-    c.className = "card" + (hasImg ? "" : " full") + (selecting ? " selectable" : "") + (picked ? " picked" : "");
+    c.className = "card" + (hasImg ? "" : " full") + (selecting ? " selectable" : "") + (picked ? " picked" : "") + (it.read ? " read" : "");
     const saving = it.state === "saving", error = it.state === "error", paused = it.state === "paused";
     const busy = saving || error || paused;
     c.innerHTML =
       `${selecting ? `<span class="selmark">${picked ? CHECK : ""}</span>` : ""}
       <div class="c-main">
-        <div class="c-site">${it.starred ? `<span class="star-badge" aria-label="Starred">${STAR}</span>` : ""}<span class="fav">${esc(initial(it.site))}</span>${esc(it.site || "")}</div>
+        <div class="c-site">${it.starred ? `<span class="star-badge" aria-label="Starred">${STAR}</span>` : ""}${it.bookmark != null ? `<span class="bm-badge" aria-label="Bookmarked">${RIBBON}</span>` : ""}<span class="fav">${esc(initial(it.site))}</span>${esc(it.site || "")}</div>
         <h3 class="c-title">${esc(it.title || it.url)}</h3>
         ${it.excerpt ? `<div class="c-ex">${esc(it.excerpt)}</div>` : ""}
         <div class="c-foot">
           ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span>${selecting ? "" : `<button class="cact" data-act="pause">Pause</button>`}` : ""}
           ${paused ? `<span class="chip paused">Paused</span>${selecting ? "" : `<button class="cact" data-act="resume">Resume</button>`}` : ""}
           ${error ? `<span class="chip error">Couldn’t save</span>${selecting ? "" : `<button class="cact" data-act="retry">Retry</button>`}` : ""}
+          ${it.read ? `<span class="chip read">✓ Read</span>` : ""}
+          ${it.rating ? `<span class="rate-chip">${"★".repeat(it.rating)}<span class="rate-dim">${"★".repeat(5 - it.rating)}</span></span>` : ""}
           ${it.readingMin && !busy ? `<span>${it.readingMin} min read</span>` : ""}
           <span>${ago(it.savedAt)}</span>
         </div>
@@ -250,14 +263,76 @@
     $("aFoot").innerHTML = `<a class="orig" id="footOrig">Open original on ${esc(m.site || host(m.url))}
       <svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>`;
     $("footOrig").addEventListener("click", () => bridge.openOriginal(m.url));
+    renderStars(m.rating || 0);
+    updateBookmarkBtn();
     // Offline "Original" view, when we managed to archive the page as it was.
     $("segwrap").hidden = !m.hasOriginal;
     $("origFrame").removeAttribute("src");
     setMode("reader");
     applyReader();
     show("reader");
-    $("reading").scrollTop = 0;
+    // Resume at the saved bookmark, else start at the top.
     document.scrollingElement.scrollTop = 0;
+    if (m.bookmark != null) {
+      setTimeout(() => {
+        const el = document.scrollingElement;
+        el.scrollTop = Math.max(0, m.bookmark * (el.scrollHeight - el.clientHeight));
+        toast("Back where you left off");
+      }, 90);
+    }
+  }
+  // 1–5 star rating row in the reader. Tap a star to set; tap the current rating to clear it.
+  function renderStars(rating) {
+    const box = $("aRate");
+    box.replaceChildren();
+    const label = document.createElement("span");
+    label.className = "rate-label";
+    label.textContent = rating ? "Your rating" : "Rate this";
+    box.append(label);
+    for (let i = 1; i <= 5; i++) {
+      const b = document.createElement("button");
+      b.className = "rstar" + (i <= rating ? " on" : "");
+      b.innerHTML = STAR;
+      b.setAttribute("aria-label", i + " star" + (i > 1 ? "s" : ""));
+      b.addEventListener("click", () => setRating(i === rating ? 0 : i));
+      box.append(b);
+    }
+  }
+  function setRating(n) {
+    if (!state.current) return;
+    bridge.setRating(state.current.id, n);
+    state.current.rating = n || undefined;
+    renderStars(n);
+    toast(n ? "Rated " + n + "/5" : "Rating cleared");
+  }
+  function updateBookmarkBtn() {
+    $("bmBtn").classList.toggle("on", !!(state.current && state.current.bookmark != null));
+  }
+  function toggleBookmark() {
+    if (!state.current) return;
+    const has = state.current.bookmark != null;
+    if (has) {
+      bridge.setBookmark(state.current.id, -1);
+      state.current.bookmark = undefined;
+      toast("Bookmark removed");
+    } else {
+      const el = document.scrollingElement;
+      const frac = (el.scrollHeight - el.clientHeight) > 0 ? el.scrollTop / (el.scrollHeight - el.clientHeight) : 0;
+      bridge.setBookmark(state.current.id, frac);
+      state.current.bookmark = frac;
+      toast("Bookmarked your spot");
+    }
+    updateBookmarkBtn();
+  }
+  function markReadIfAtEnd() {
+    const m = state.current;
+    if (!m || m.read || state.view !== "reader" || state.mode !== "reader") return;
+    const el = document.scrollingElement;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 48) {
+      bridge.setRead(m.id, true);
+      m.read = true;
+      toast("Marked as read");
+    }
   }
   // Swap between the clean reader article and the archived original page (an iframe
   // loaded lazily from /pages/<id>/original.html, served from internal storage).
@@ -318,6 +393,8 @@
     $("miStarLabel").textContent = it && it.starred ? "Remove star" : "Star";
     $("miStar").classList.toggle("on", !!(it && it.starred));
     $("miGroupLabel").textContent = it && it.group ? "Move to group…" : "Add to group…";
+    $("miReadLabel").textContent = it && it.read ? "Mark as unread" : "Mark as read";
+    $("miRead").classList.toggle("on", !!(it && it.read));
     openSheet("menuScrim", "menu");
   }
 
@@ -416,6 +493,14 @@
   let searchT;
   $("search").addEventListener("input", (e) => { state.query = e.target.value; clearTimeout(searchT); searchT = setTimeout(runSearch, 150); });
   $("seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
+  $("tabs").addEventListener("click", (e) => {
+    const b = e.target.closest(".tab"); if (!b) return;
+    state.tab = b.dataset.tab;
+    document.querySelectorAll("#tabs .tab").forEach((t) => t.classList.toggle("on", t === b));
+    document.scrollingElement.scrollTop = 0;
+    renderList();
+  });
+  $("bmBtn").addEventListener("click", toggleBookmark);
   $("backBtn").addEventListener("click", () => show("library"));
   $("aaBtn").addEventListener("click", () => openSheet("aaScrim", "aaPanel"));
   $("moreBtn").addEventListener("click", () => openMenu(state.current));
@@ -446,6 +531,16 @@
   $("groupSave").addEventListener("click", () => assignGroup($("groupInput").value));
   $("groupRemove").addEventListener("click", () => removeFromGroup());
   $("groupInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("groupSave").click(); });
+  $("miRead").addEventListener("click", () => {
+    if (!menuItem) return;
+    const on = !menuItem.read;
+    bridge.setRead(menuItem.id, on);
+    menuItem.read = on || undefined;
+    if (state.current && state.current.id === menuItem.id) state.current.read = menuItem.read;
+    closeSheets();
+    toast(on ? "Marked as read" : "Marked as unread");
+    refresh();
+  });
   $("miOriginal").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.openOriginal(menuItem.url); });
   $("miShare").addEventListener("click", () => { closeSheets(); if (menuItem) bridge.share(menuItem.url, menuItem.title || ""); });
   $("miDelete").addEventListener("click", () => {
@@ -472,6 +567,7 @@
     const y = document.scrollingElement.scrollTop;
     $("libbar").classList.toggle("solid", y > 4);
     $("readerbar").classList.toggle("solid", y > 60);
+    if (state.view === "reader") markReadIfAtEnd();
   };
   addEventListener("scroll", onScroll, { passive: true });
 

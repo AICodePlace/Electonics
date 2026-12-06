@@ -97,6 +97,30 @@ object Store {
         writeMeta(ctx, id, m)
     }
 
+    /** Mark a page read / unread. */
+    @Synchronized
+    fun setRead(ctx: Context, id: String, read: Boolean) {
+        val m = readMeta(ctx, id) ?: return
+        if (read) m.put("read", true) else m.remove("read")
+        writeMeta(ctx, id, m)
+    }
+
+    /** Save (or clear, when [fraction] < 0) a reading-position bookmark, 0..1 down the article. */
+    @Synchronized
+    fun setBookmark(ctx: Context, id: String, fraction: Double) {
+        val m = readMeta(ctx, id) ?: return
+        if (fraction < 0) m.remove("bookmark") else m.put("bookmark", fraction.coerceIn(0.0, 1.0))
+        writeMeta(ctx, id, m)
+    }
+
+    /** Rate a page 1..5, or clear it with 0. */
+    @Synchronized
+    fun setRating(ctx: Context, id: String, rating: Int) {
+        val m = readMeta(ctx, id) ?: return
+        if (rating in 1..5) m.put("rating", rating) else m.remove("rating")
+        writeMeta(ctx, id, m)
+    }
+
     /** True while a save is still in flight (so the UI knows whether a stop button is useful). */
     fun isSaving(ctx: Context, id: String): Boolean = readMeta(ctx, id)?.optString("state") == SAVING
 
