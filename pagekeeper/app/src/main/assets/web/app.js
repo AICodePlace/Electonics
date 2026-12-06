@@ -16,6 +16,7 @@
   const demoHtml = "<p>Clarity beats cleverness. The best code reads like a short explanation of the problem it solves.</p><h2>Names carry weight</h2><p>A good name removes the need for a comment. A bad one invites a wrong guess.</p><blockquote>Write for the person who arrives at midnight with a pager going off.</blockquote><p>Structure is the other half: small functions, obvious data flow, few surprises.</p>";
   const bridge = {
     list: () => JSON.parse(Native ? Native.list() : JSON.stringify(demo)),
+    search: (q) => Native ? JSON.parse(Native.search(q)) : null,
     read: (id) => JSON.parse(Native ? Native.read(id) : JSON.stringify({ meta: demo.find((d) => d.id === id), html: demoHtml })),
     remove: (id) => Native ? Native.remove(id) : (demo.splice(demo.findIndex((d) => d.id === id), 1)),
     retry: (id) => Native && Native.retry(id),
@@ -42,18 +43,41 @@
   }
 
   // ---- state ---------------------------------------------------------------
-  const state = { view: "library", items: [], query: "", current: null,
+  const state = { view: "library", items: [], query: "", matchIds: null, current: null, mode: "reader",
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
   // ---- library -------------------------------------------------------------
+  // Which saved pages to show: all of them, or — while searching — the ones that
+  // match. On the device the native side searches the title AND the full article
+  // text; in a plain browser we fall back to matching title/site/summary.
+  function visibleItems() {
+    const q = state.query.trim();
+    if (!q) return state.items;
+    if (state.matchIds) {
+      const byId = new Map(state.items.map((it) => [it.id, it]));
+      return state.matchIds.map((id) => byId.get(id)).filter(Boolean);
+    }
+    const lq = q.toLowerCase();
+    return state.items.filter((it) =>
+      (it.title || "").toLowerCase().includes(lq) || (it.site || "").toLowerCase().includes(lq) || (it.excerpt || "").toLowerCase().includes(lq));
+  }
+  function runSearch() {
+    const q = state.query.trim();
+    state.matchIds = (Native && q) ? (() => { try { return bridge.search(q); } catch (e) { return null; } })() : null;
+    renderList();
+  }
   function renderList() {
     const host2 = $("list");
-    const q = state.query.trim().toLowerCase();
-    const items = state.items.filter((it) => !q ||
-      (it.title || "").toLowerCase().includes(q) || (it.site || "").toLowerCase().includes(q) || (it.excerpt || "").toLowerCase().includes(q));
+    const items = visibleItems();
     $("empty").hidden = state.items.length > 0;
     $("searchwrap").style.display = state.items.length > 3 ? "" : "none";
     host2.replaceChildren();
+    if (!items.length && state.query.trim()) {
+      const n = document.createElement("div");
+      n.className = "noresults";
+      n.textContent = "No pages match “" + state.query.trim() + "”.";
+      host2.append(n);
+    }
     for (const it of items) host2.append(cardEl(it));
   }
   function cardEl(it) {
@@ -105,10 +129,28 @@
     $("aFoot").innerHTML = `<a class="orig" id="footOrig">Open original on ${esc(m.site || host(m.url))}
       <svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>`;
     $("footOrig").addEventListener("click", () => bridge.openOriginal(m.url));
+    // Offline "Original" view, when we managed to archive the page as it was.
+    $("segwrap").hidden = !m.hasOriginal;
+    $("origFrame").removeAttribute("src");
+    setMode("reader");
     applyReader();
     show("reader");
     $("reading").scrollTop = 0;
     document.scrollingElement.scrollTop = 0;
+  }
+  // Swap between the clean reader article and the archived original page (an iframe
+  // loaded lazily from /pages/<id>/original.html, served from internal storage).
+  function setMode(mode) {
+    state.mode = mode;
+    document.querySelectorAll("#seg button").forEach((b) => b.classList.toggle("on", b.dataset.mode === mode));
+    const orig = mode === "original";
+    $("reading").hidden = orig;
+    $("origFrame").hidden = !orig;
+    $("aaBtn").style.display = orig ? "none" : "";
+    if (orig && state.current) {
+      const want = "/pages/" + state.current.id + "/original.html";
+      if ($("origFrame").getAttribute("src") !== want) $("origFrame").setAttribute("src", want);
+    }
   }
   function hookLinks(root) {
     root.querySelectorAll("a[href]").forEach((a) => {
@@ -133,6 +175,7 @@
     $("reader").hidden = view !== "reader";
     if (view === "library") {
       document.querySelector('meta[name=theme-color]').setAttribute("content", "#0f1726");
+      $("origFrame").hidden = true; $("origFrame").removeAttribute("src"); $("reading").hidden = false;
       refresh();
     }
     window.scrollTo(0, 0);
@@ -156,7 +199,9 @@
   }
 
   // ---- events --------------------------------------------------------------
-  $("search").addEventListener("input", (e) => { state.query = e.target.value; renderList(); });
+  let searchT;
+  $("search").addEventListener("input", (e) => { state.query = e.target.value; clearTimeout(searchT); searchT = setTimeout(runSearch, 150); });
+  $("seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
   $("backBtn").addEventListener("click", () => show("library"));
   $("aaBtn").addEventListener("click", () => openSheet("aaScrim", "aaPanel"));
   $("moreBtn").addEventListener("click", () => { menuItem = state.current; openSheet("menuScrim", "menu"); });
@@ -201,6 +246,7 @@
     open(id) { if (id) { try { openReader(id); } catch (e) {} } },
     back() {
       if (!$("aaScrim").hidden || !$("menuScrim").hidden || !$("addScrim").hidden) { closeSheets(); return true; }
+      if (state.view === "reader" && state.mode === "original") { setMode("reader"); return true; }
       if (state.view === "reader") { show("library"); return true; }
       return false;
     },

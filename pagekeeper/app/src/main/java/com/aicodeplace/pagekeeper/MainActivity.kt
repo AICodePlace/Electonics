@@ -116,6 +116,7 @@ class MainActivity : Activity() {
 
     inner class Bridge {
         @JavascriptInterface fun list(): String = Store.list(this@MainActivity).toString()
+        @JavascriptInterface fun search(q: String): String = Store.search(this@MainActivity, q).toString()
         @JavascriptInterface fun read(id: String): String {
             val m = Store.readMeta(this@MainActivity, id) ?: return "{}"
             return JSONObject().put("meta", m).put("html", Store.content(this@MainActivity, id)).toString()

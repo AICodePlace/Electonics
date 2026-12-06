@@ -23,6 +23,13 @@ object Store {
     fun dir(ctx: Context, id: String): File = File(root(ctx), id)
     private fun metaFile(ctx: Context, id: String) = File(dir(ctx, id), "meta.json")
     fun contentFile(ctx: Context, id: String) = File(dir(ctx, id), "content.html")
+    fun originalFile(ctx: Context, id: String) = File(dir(ctx, id), "original.html")
+    private fun searchFile(ctx: Context, id: String) = File(dir(ctx, id), "search.txt")
+
+    fun writeSearchText(ctx: Context, id: String, text: String) {
+        dir(ctx, id).mkdirs()
+        searchFile(ctx, id).writeText(text.lowercase())
+    }
 
     fun newId(): String = System.currentTimeMillis().toString(36) + "-" +
         (Math.random() * 1_000_000).toInt().toString(36)
@@ -79,6 +86,29 @@ object Store {
     fun content(ctx: Context, id: String): String {
         val f = contentFile(ctx, id)
         return if (f.exists()) f.readText() else ""
+    }
+
+    /** Ids of pages whose title/site/summary or full text contain every word of [query], newest first. */
+    fun search(ctx: Context, query: String): JSONArray {
+        val words = query.lowercase().trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val metas = root(ctx).listFiles { f -> f.isDirectory }?.mapNotNull { readMeta(ctx, it.name) }
+            ?.sortedByDescending { it.optLong("savedAt") } ?: emptyList()
+        val arr = JSONArray()
+        for (m in metas) {
+            val id = m.optString("id")
+            if (words.isEmpty()) { arr.put(id); continue }
+            val hay = buildString {
+                append(m.optString("title")).append(' ')
+                append(m.optString("site")).append(' ')
+                append(m.optString("byline")).append(' ')
+                append(m.optString("excerpt")).append(' ')
+                append(m.optString("url")).append(' ')
+                val sf = searchFile(ctx, id)
+                if (sf.exists()) append(sf.readText())
+            }.lowercase()
+            if (words.all { hay.contains(it) }) arr.put(id)
+        }
+        return arr
     }
 
     @Synchronized

@@ -5,8 +5,8 @@ from Chrome (or any app) and PageKeeper fetches the page, pulls out the article,
 stores it on the phone. No account, no server — everything stays on the device.
 
 <p>
-<img src="docs/library.png" width="200"> <img src="docs/reader-dark.png" width="200">
-<img src="docs/aa.png" width="200"> <img src="docs/reader-sepia.png" width="200">
+<img src="docs/library.png" width="200"> <img src="docs/reader-toggle.png" width="200">
+<img src="docs/original-view.png" width="200"> <img src="docs/aa.png" width="200">
 </p>
 
 ## What it does
@@ -16,6 +16,11 @@ stores it on the phone. No account, no server — everything stays on the device
 - **Offline.** The article text and its images are stored on the phone, so saved pages open with no connection.
 - **Reader view.** The page is reduced to the article — no ads, menus or pop-ups — using the Mozilla Readability
   engine. Adjust the text size and pick a theme: Light, Sepia, Dark or OLED black.
+- **Reader *or* Original.** A **Reader / Original** toggle at the top of every saved page switches between the clean
+  reader article and the page **as it was** — its own layout, images and styles — captured for offline viewing too
+  (scripts and trackers stripped). Both are stored on the phone.
+- **Full-text search.** The search box on the library matches your words against the **title and the whole article
+  text**, not just the title — so you can find a page by something it said inside.
 - **Library.** A searchable list with the title, site, reading time and a thumbnail. Swipe into a page, or use the
   ⋯ menu to open the original in the browser, share the link, or delete.
 - **Notification** when a shared page has finished saving (or if it couldn't be fetched — tap to retry).
@@ -38,8 +43,13 @@ On Android 13+ the app asks for permission to post the "saved" notifications; it
   [readability4j](https://github.com/dankito/Readability4J) (a JVM port of Mozilla Readability) to extract the
   article, sanitizes it with jsoup (scripts and junk removed), downloads the images, and writes
   `content.html` + `meta.json` into `filesDir/pages/<id>/`.
+- The same job also saves the page **as it was** to `original.html` (`Archive.saveOriginal`): the raw HTML with its
+  images and stylesheets downloaded and relinked to local copies, and everything executable (scripts, frames, event
+  handlers) removed. Downloads are shared with the reader's images via one bounded `Assets` cache.
+- For search, the article's plain text is written to `search.txt`; `Store.search` matches every query word against
+  the title, site and that text, so the library can be searched by content, not just by title.
 - The saved folder is served back to the WebView at `/pages/` by `WebViewAssetLoader.InternalStoragePathHandler`,
-  so the reader and its images load offline with no `file://` access.
+  so the reader, the original page and their images load offline with no `file://` access.
 - Nothing leaves the phone except the requests to the sites you save.
 
 ## Build it yourself

@@ -17,8 +17,6 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.safety.Safelist
-import java.io.File
-import java.util.Locale
 
 /**
  * Downloads one page, extracts the readable article, saves it and its images for offline reading.
@@ -37,8 +35,15 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 notify(ctx, id, "Couldn’t save", Store.hostOf(url) + " — not a web page")
                 return Result.success()
             }
-            val parsed = extract(page.text(), page.finalUrl)
-            val meta = saveImagesAndContent(ctx, id, parsed, page.finalUrl)
+            val htmlText = page.text()
+            val parsed = extract(htmlText, page.finalUrl)
+            val assets = Assets(ctx, id)
+            val meta = saveImagesAndContent(ctx, id, parsed, page.finalUrl, assets)
+            // full text for library search (article text + title + site)
+            Store.writeSearchText(ctx, id, parsed.doc.text() + " " + meta.optString("title") + " " + meta.optString("site"))
+            // the page as it was, for offline "Original" view (best-effort)
+            val hasOriginal = Archive.saveOriginal(ctx, id, htmlText, page.finalUrl, assets)
+            meta.put("hasOriginal", hasOriginal)
             Store.finishReady(ctx, id, meta)
             notify(ctx, id, "Saved for offline reading", meta.optString("title").ifEmpty { Store.hostOf(url) })
             MainActivity.notifyChanged(ctx)
@@ -89,30 +94,17 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     }
 
     /** Download the article's images into the page folder, rewrite their src, and write content.html. */
-    private fun saveImagesAndContent(ctx: Context, id: String, p: Parsed, url: String): JSONObject {
-        val dir = Store.dir(ctx, id).apply { mkdirs() }
+    private fun saveImagesAndContent(ctx: Context, id: String, p: Parsed, url: String, assets: Assets): JSONObject {
         var hero: String? = null
         var n = 0
-        var bytesUsed = 0L
-        val imgs = p.doc.select("img")
-        for (img in imgs) {
+        for (img in p.doc.select("img")) {
             val src = img.absUrl("src").ifEmpty { img.absUrl("data-src") }
-            if (src.isBlank() || !src.startsWith("http")) { img.remove(); continue }
-            if (n >= 40 || bytesUsed > 25 * 1024 * 1024) { img.remove(); continue }
-            try {
-                val r = Fetcher.get(src, 15000, 4 * 1024 * 1024)
-                if (!r.contentType.startsWith("image", true) && !r.contentType.isEmpty()) { img.remove(); continue }
-                val ext = extFor(r.contentType, src)
-                val name = "img_$n.$ext"
-                File(dir, name).writeBytes(r.bytes)
-                bytesUsed += r.bytes.size
-                img.attr("src", "/pages/$id/$name")
-                img.removeAttr("srcset"); img.removeAttr("data-src")
-                if (hero == null && r.bytes.size > 8 * 1024) hero = "/pages/$id/$name"
-                n++
-            } catch (e: Exception) {
-                img.remove()
-            }
+            img.removeAttr("srcset"); img.removeAttr("data-src")
+            val name = if (src.isNotBlank()) assets.fetch(src, imageOnly = true) else null
+            if (name == null) { img.remove(); continue }
+            img.attr("src", "/pages/$id/$name")
+            if (hero == null && assets.sizeOf(name) > 8 * 1024) hero = "/pages/$id/$name"
+            n++
         }
         Store.contentFile(ctx, id).writeText(p.doc.body().html())
         val readingMin = maxOf(1, Math.round(p.wordCount / 220.0).toInt())
@@ -126,19 +118,6 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             .put("readingMin", readingMin)
             .put("image", hero ?: JSONObject.NULL)
             .put("images", n)
-    }
-
-    private fun extFor(contentType: String, src: String): String {
-        val ct = contentType.lowercase(Locale.ROOT)
-        return when {
-            ct.contains("png") -> "png"
-            ct.contains("gif") -> "gif"
-            ct.contains("webp") -> "webp"
-            ct.contains("svg") -> "svg"
-            ct.contains("jpeg") || ct.contains("jpg") -> "jpg"
-            else -> Regex("\\.(png|gif|webp|svg|jpe?g)", RegexOption.IGNORE_CASE)
-                .find(src)?.groupValues?.get(1)?.lowercase() ?: "jpg"
-        }
     }
 
     private fun notify(ctx: Context, id: String, title: String, text: String) {
