@@ -28,6 +28,9 @@
     <button class="icon" id="selGroup" aria-label="Add selected to group">
       <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
     </button>
+    <button class="icon danger" id="selDelete" aria-label="Delete selected">
+      <svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
   </header>
   <div class="tabs" id="tabs">
     <button class="tab on" data-tab="all">All</button>
@@ -175,6 +178,17 @@
   <div class="add-actions">
     <button class="btn ghost" id="groupRemove" hidden>Remove from group</button>
     <button class="btn" id="groupSave">Add</button>
+  </div>
+</div>
+
+<div class="sheet-scrim" id="confirmScrim" hidden></div>
+<div class="panel confirmsheet" id="confirmSheet" hidden>
+  <div class="grab"></div>
+  <h3 id="confirmTitle">Delete pages?</h3>
+  <p class="hint" id="confirmText"></p>
+  <div class="add-actions">
+    <button class="btn ghost" id="confirmCancel">Cancel</button>
+    <button class="btn danger" id="confirmDelete">Delete</button>
   </div>
 </div>
 

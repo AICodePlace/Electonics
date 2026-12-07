@@ -31,8 +31,9 @@ stores it on the phone. No account, no server — everything stays on the device
   group*. Tap the header to show/hide its pages; within a group they order by the chapter number in the title. Tap a
   page to read it. Star, pause/resume and full-text search keep working inside groups.
 - **Select several at once.** Long-press a page to start selecting, tap more to add/remove them, then tap the group
-  button to drop them all into one group in a single step. A group header's ⋯ lets you **rename** the group or
-  **ungroup** all its pages.
+  button to drop them all into one group, or the **trash button to delete them** (with a confirm). Long-pressing or
+  tapping a **group header** in select mode picks every page inside it, so you can delete a whole group in one go. A
+  group header's ⋯ lets you **rename** the group or **ungroup** all its pages.
 - **Rename a page.** If a site gives a page a poor title (e.g. "Untitled page"), ⋯ → *Rename* lets you set your own.
 - **Bookmarks, read status & ratings.** Tap the ribbon in the reader to save your spot (resumes there next time);
   pages mark themselves read when you reach the end (or ⋯ → *Mark as read*); rate a page 1–5 stars. The **Bookmarks**

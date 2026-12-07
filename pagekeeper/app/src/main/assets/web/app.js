@@ -146,27 +146,44 @@
   }
   const flattenEntries = (entries) => entries.flatMap((e) => e.type === "single" ? [e.item.id] : e.items.map((m) => m.id));
   const CHEV = `<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const DASH = `<svg viewBox="0 0 24 24"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>`;
   function groupEl(g) {
     const members = g.items;
+    const ids = members.map((m) => m.id);
     const open = expanded.has(g.name);
     const anyStar = members.some((m) => m.starred);
     const busy = members.filter((m) => m.state === "saving" || m.state === "paused" || m.state === "error").length;
+    const selecting = state.selecting;
+    const nSel = selecting ? ids.filter((id) => state.selected.has(id)).length : 0;
+    const allSel = selecting && nSel === ids.length;
     const wrap = document.createElement("div");
     wrap.className = "group" + (open ? " open" : "");
     const head = document.createElement("div");
-    head.className = "ghead";
+    head.className = "ghead" + (selecting ? " selectable" : "") + (allSel ? " picked" : "") + (nSel && !allSel ? " partial" : "");
     head.innerHTML =
-      `<span class="gchev">${CHEV}</span>
+      `${selecting ? `<span class="selmark">${allSel ? CHECK : (nSel ? DASH : "")}</span>` : `<span class="gchev">${CHEV}</span>`}
        <div class="gmeta">
          <div class="gname">${anyStar ? `<span class="star-badge">${STAR}</span>` : ""}${esc(g.name)}</div>
          <div class="gsub">${members.length} page${members.length > 1 ? "s" : ""}${busy ? ` · ${busy} in progress` : ""}</div>
        </div>
-       <span class="gcount">${members.length}</span>
-       <button class="icon gkebab" aria-label="Group options">
+       <span class="gcount">${selecting && nSel ? nSel + "/" + members.length : members.length}</span>
+       ${selecting ? "" : `<button class="icon gkebab" aria-label="Group options">
          <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
-       </button>`;
-    head.addEventListener("click", (e) => { if (e.target.closest(".gkebab")) return; toggleGroup(g.name); });
-    head.querySelector(".gkebab").addEventListener("click", (e) => { e.stopPropagation(); openGroupMenu(g.name); });
+       </button>`}`;
+    head.addEventListener("click", (e) => {
+      if (e.target.closest(".gkebab")) return;
+      if (state.suppressClick) return;
+      if (state.selecting) { toggleGroupSelect(ids); return; }
+      toggleGroup(g.name);
+    });
+    const kb = head.querySelector(".gkebab");
+    if (kb) kb.addEventListener("click", (e) => { e.stopPropagation(); openGroupMenu(g.name); });
+    // Long-press a header to start selecting with its whole group (desktop: right-click).
+    head.addEventListener("contextmenu", (e) => { e.preventDefault(); enterSelectIds(ids); });
+    let lp;
+    const clearLp = () => { if (lp) { clearTimeout(lp); lp = null; } };
+    head.addEventListener("touchstart", () => { clearLp(); lp = setTimeout(() => { lp = null; enterSelectIds(ids); if (navigator.vibrate) navigator.vibrate(15); }, 450); }, { passive: true });
+    ["touchend", "touchmove", "touchcancel"].forEach((ev) => head.addEventListener(ev, clearLp, { passive: true }));
     wrap.append(head);
     const body = document.createElement("div");
     body.className = "gbody";
@@ -247,16 +264,27 @@
   }
 
   // ---- multi-select --------------------------------------------------------
-  function enterSelect(id) {
+  // Start selecting (or add to a running selection) with one or more pages.
+  function enterSelectIds(ids) {
     if (!state.selecting) { state.selecting = true; state.selected = new Set(); }
-    state.selected.add(id);
+    for (const id of ids) state.selected.add(id);
     // swallow the click that follows a long-press / the one that opened this
     state.suppressClick = true; setTimeout(() => (state.suppressClick = false), 450);
     updateSelUI();
     renderList();
   }
+  const enterSelect = (id) => enterSelectIds([id]);
   function toggleSelect(id) {
     if (state.selected.has(id)) state.selected.delete(id); else state.selected.add(id);
+    if (!state.selected.size) { exitSelect(); return; }
+    updateSelUI();
+    renderList();
+  }
+  // Selecting a group header toggles every page inside it at once.
+  function toggleGroupSelect(ids) {
+    const allOn = ids.every((id) => state.selected.has(id));
+    if (allOn) ids.forEach((id) => state.selected.delete(id));
+    else ids.forEach((id) => state.selected.add(id));
     if (!state.selected.size) { exitSelect(); return; }
     updateSelUI();
     renderList();
@@ -274,6 +302,24 @@
     const n = state.selected.size;
     $("selCount").textContent = n ? n + " selected" : "Select pages";
     $("selGroup").style.visibility = n ? "" : "hidden";
+    $("selDelete").style.visibility = n ? "" : "hidden";
+  }
+  // Delete every selected page (confirmed first, since it can't be undone).
+  function confirmBulkDelete() {
+    const n = state.selected.size;
+    if (!n) return;
+    $("confirmText").textContent = `Delete ${n} saved page${n > 1 ? "s" : ""}? This can’t be undone.`;
+    openSheet("confirmScrim", "confirmSheet");
+  }
+  function doBulkDelete() {
+    const ids = [...state.selected];
+    const closingReader = state.current && ids.includes(state.current.id);
+    for (const id of ids) bridge.remove(id);
+    state.items = state.items.filter((it) => !ids.includes(it.id));
+    closeSheets();
+    exitSelect();
+    toast(ids.length > 1 ? `${ids.length} pages deleted` : "Deleted");
+    if (closingReader) show("library"); else refresh();
   }
 
   // ---- reader --------------------------------------------------------------
@@ -414,7 +460,8 @@
     }
   }
   const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["gmenuScrim", "gmenu"], ["addScrim", "addSheet"],
-    ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"], ["tagMgrScrim", "tagMgr"]];
+    ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"], ["tagMgrScrim", "tagMgr"],
+    ["confirmScrim", "confirmSheet"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -732,6 +779,10 @@
   $("tagMgrScrim").addEventListener("click", closeSheets);
   $("selCancel").addEventListener("click", exitSelect);
   $("selGroup").addEventListener("click", () => { if (state.selected.size) openGroupSheet([...state.selected]); });
+  $("selDelete").addEventListener("click", () => { if (state.selected.size) confirmBulkDelete(); });
+  $("confirmScrim").addEventListener("click", closeSheets);
+  $("confirmCancel").addEventListener("click", closeSheets);
+  $("confirmDelete").addEventListener("click", doBulkDelete);
   // group header menu
   $("gMoveUp").addEventListener("click", () => { closeSheets(); moveGroupBy(-1); });
   $("gMoveDown").addEventListener("click", () => { closeSheets(); moveGroupBy(1); });

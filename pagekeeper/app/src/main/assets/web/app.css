@@ -79,6 +79,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .empty p { font-size: 14.5px; line-height: 1.6; max-width: 360px; margin: 0 auto 18px; }
 .btn { border: 0; border-radius: 13px; padding: 12px 20px; font-size: 15px; font-weight: 650; background: var(--accent); color: #fff; }
 .btn.ghost { background: rgba(255, 255, 255, .1); }
+.btn.danger { background: var(--danger); color: #fff; }
+.icon.danger { color: var(--danger); }
 .btn:active { filter: brightness(1.1); }
 
 /* ============================================================ reader */
@@ -246,6 +248,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .card.picked .selmark { background: var(--accent); border-color: var(--accent); }
 .card.picked .selmark svg { width: 16px; height: 16px; }
 .group .card.selectable { padding-left: 48px; }
+/* a group header while selecting: its checkmark replaces the chevron */
+.ghead.selectable .selmark { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--card-line);
+  display: grid; place-items: center; color: #fff; flex: none; }
+.ghead.selectable .selmark svg { width: 16px; height: 16px; }
+.ghead.picked, .ghead.partial { background: rgba(90,141,255,.12); }
+.ghead.picked .selmark, .ghead.partial .selmark { background: var(--accent); border-color: var(--accent); }
 
 /* group header options button */
 .ghead .gkebab { width: 34px; height: 34px; flex: none; margin: -6px -4px -6px 2px; }
