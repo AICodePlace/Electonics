@@ -30,6 +30,9 @@ stores it on the phone. No account, no server — everything stays on the device
 - **Groups.** Collect related pages (a book's chapters, a series) under one **collapsible header** via ⋯ → *Add to
   group*. Tap the header to show/hide its pages; within a group they order by the chapter number in the title. Tap a
   page to read it. Star, pause/resume and full-text search keep working inside groups.
+- **Group by site.** Tap **By site** on the library to reorganise everything into one collapsible header per website
+  it came from, with that site's pages inside — and your own groups nested within each site. Tap a site to show/hide
+  it; the view is remembered. Long-press a site header (in select mode) to pick every page from that site at once.
 - **Select several at once.** Long-press a page to start selecting, tap more to add/remove them, then tap the group
   button to drop them all into one group, or the **trash button to delete them** (with a confirm). Long-pressing or
   tapping a **group header** in select mode picks every page inside it, so you can delete a whole group in one go. A

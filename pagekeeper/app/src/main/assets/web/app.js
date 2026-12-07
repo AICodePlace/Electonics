@@ -56,11 +56,15 @@
   // ---- state ---------------------------------------------------------------
   const state = { view: "library", tab: "all", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
     selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null,
+    bySite: localStorage.getItem("bySite") === "1",
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
   // Which groups are expanded (collapsed by default, so the library stays compact).
   const expanded = new Set(JSON.parse(localStorage.getItem("expandedGroups") || "[]"));
   const saveExpanded = () => localStorage.setItem("expandedGroups", JSON.stringify([...expanded]));
+  // Which site headers are expanded, in the "By site" view.
+  const expandedSites = new Set(JSON.parse(localStorage.getItem("expandedSites") || "[]"));
+  const saveExpandedSites = () => localStorage.setItem("expandedSites", JSON.stringify([...expandedSites]));
   // First number in a title, for ordering chapters 1..x within a group.
   const numKey = (t) => { const m = String(t || "").match(/\d+/); return m ? +m[0] : Infinity; };
   const groupNames = () => [...new Set(state.items.map((i) => i.group).filter(Boolean))].sort((a, b) => a.localeCompare(b));
@@ -117,8 +121,22 @@
     }
     // Flat list while searching, or on the Read / Bookmarks tabs.
     if (searching || state.tab !== "all") { for (const it of items) host2.append(cardEl(it)); return; }
+    // "By site" view: one collapsible header per site, your manual groups nested inside.
+    if (state.bySite) { for (const s of buildSiteEntries(items)) host2.append(siteEl(s)); return; }
     // The All tab lays out groups as collapsible headers, ungrouped pages as normal cards.
     for (const e of buildEntries(items)) host2.append(e.type === "group" ? groupEl(e) : cardEl(e.item));
+  }
+  // Group pages by the site they came from, most-recently-used site first.
+  function buildSiteEntries(pages) {
+    const map = new Map();
+    for (const it of pages) {
+      const s = (it.site || host(it.url) || "Unknown").trim() || "Unknown";
+      if (!map.has(s)) map.set(s, []);
+      map.get(s).push(it);
+    }
+    return [...map.entries()]
+      .map(([name, items]) => ({ name, items, recent: items.reduce((mx, i) => Math.max(mx, i.savedAt || 0), 0) }))
+      .sort((a, b) => b.recent - a.recent);
   }
   // Order members by manual position when any has one, else by chapter number then save time.
   function memberOrder(members) {
@@ -194,6 +212,50 @@
   function toggleGroup(name) {
     if (expanded.has(name)) expanded.delete(name); else expanded.add(name);
     saveExpanded();
+    const y = document.scrollingElement.scrollTop;
+    renderList();
+    document.scrollingElement.scrollTop = y;
+  }
+  // A site header in the "By site" view: a collapsible block holding every page from that
+  // site, with any manual groups shown as nested headers inside it.
+  function siteEl(site) {
+    const ids = site.items.map((m) => m.id);
+    const open = expandedSites.has(site.name);
+    const selecting = state.selecting;
+    const nSel = selecting ? ids.filter((id) => state.selected.has(id)).length : 0;
+    const allSel = selecting && nSel === ids.length;
+    const wrap = document.createElement("div");
+    wrap.className = "group site" + (open ? " open" : "");
+    const head = document.createElement("div");
+    head.className = "ghead" + (selecting ? " selectable" : "") + (allSel ? " picked" : "") + (nSel && !allSel ? " partial" : "");
+    head.innerHTML =
+      `${selecting ? `<span class="selmark">${allSel ? CHECK : (nSel ? DASH : "")}</span>` : `<span class="gchev">${CHEV}</span>`}
+       <span class="fav sfav">${esc(initial(site.name))}</span>
+       <div class="gmeta">
+         <div class="gname">${esc(site.name)}</div>
+         <div class="gsub">${site.items.length} page${site.items.length > 1 ? "s" : ""}</div>
+       </div>
+       <span class="gcount">${selecting && nSel ? nSel + "/" + site.items.length : site.items.length}</span>`;
+    head.addEventListener("click", () => {
+      if (state.suppressClick) return;
+      if (state.selecting) { toggleGroupSelect(ids); return; }
+      toggleSite(site.name);
+    });
+    head.addEventListener("contextmenu", (e) => { e.preventDefault(); enterSelectIds(ids); });
+    let lp;
+    const clearLp = () => { if (lp) { clearTimeout(lp); lp = null; } };
+    head.addEventListener("touchstart", () => { clearLp(); lp = setTimeout(() => { lp = null; enterSelectIds(ids); if (navigator.vibrate) navigator.vibrate(15); }, 450); }, { passive: true });
+    ["touchend", "touchmove", "touchcancel"].forEach((ev) => head.addEventListener(ev, clearLp, { passive: true }));
+    wrap.append(head);
+    const body = document.createElement("div");
+    body.className = "gbody";
+    for (const e of buildEntries(site.items)) body.append(e.type === "group" ? groupEl(e) : cardEl(e.item));
+    wrap.append(body);
+    return wrap;
+  }
+  function toggleSite(name) {
+    if (expandedSites.has(name)) expandedSites.delete(name); else expandedSites.add(name);
+    saveExpandedSites();
     const y = document.scrollingElement.scrollTop;
     renderList();
     document.scrollingElement.scrollTop = y;
@@ -326,6 +388,7 @@
     $("selCount").textContent = n ? n + " selected" : "Select pages";
     $("selGroup").style.visibility = n ? "" : "hidden";
     $("selDelete").style.visibility = n ? "" : "hidden";
+    updateSiteToggle();
   }
   // Delete every selected page (confirmed first, since it can't be undone).
   function confirmBulkDelete() {
@@ -499,8 +562,8 @@
     $("miGroupLabel").textContent = it && it.group ? "Move to group…" : "Add to group…";
     $("miReadLabel").textContent = it && it.read ? "Mark as unread" : "Mark as read";
     $("miRead").classList.toggle("on", !!(it && it.read));
-    // Manual move only makes sense in the ordered library (All tab, not searching).
-    const canMove = state.view === "library" && state.tab === "all" && !state.query.trim();
+    // Manual move only makes sense in the ordered library (All tab, not searching, not by-site).
+    const canMove = state.view === "library" && state.tab === "all" && !state.query.trim() && !state.bySite;
     $("menu").querySelector(".mi-move").style.display = canMove ? "" : "none";
     openSheet("menuScrim", "menu");
   }
@@ -642,6 +705,8 @@
   let groupMenuName = null;
   function openGroupMenu(name) {
     groupMenuName = name;
+    // Reordering groups is a feature of the ordered list, not the by-site view.
+    $("gmenu").querySelector(".mi-move").style.display = state.bySite ? "none" : "";
     openSheet("gmenuScrim", "gmenu");
   }
   function openRenameGroup(name) {
@@ -786,6 +851,21 @@
     const b = e.target.closest(".tab"); if (!b) return;
     state.tab = b.dataset.tab;
     document.querySelectorAll("#tabs .tab").forEach((t) => t.classList.toggle("on", t === b));
+    updateSiteToggle();
+    document.scrollingElement.scrollTop = 0;
+    renderList();
+  });
+  function updateSiteToggle() {
+    const btn = $("siteToggle");
+    btn.classList.toggle("on", state.bySite);
+    btn.setAttribute("aria-pressed", state.bySite ? "true" : "false");
+    // By-site grouping only applies to the All tab, and is hidden while selecting.
+    btn.style.display = (state.tab === "all" && !state.selecting) ? "" : "none";
+  }
+  $("siteToggle").addEventListener("click", () => {
+    state.bySite = !state.bySite;
+    localStorage.setItem("bySite", state.bySite ? "1" : "0");
+    updateSiteToggle();
     document.scrollingElement.scrollTop = 0;
     renderList();
   });
@@ -900,5 +980,6 @@
 
   // ---- start ---------------------------------------------------------------
   applyReader();
+  updateSiteToggle();
   refresh();
 })();

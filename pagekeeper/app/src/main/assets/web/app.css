@@ -237,14 +237,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .ghead:active { background: rgba(255,255,255,.05); }
 .ghead .gchev { width: 20px; height: 20px; color: var(--text-3); flex: none; transition: transform .18s; }
 .ghead .gchev svg { width: 20px; height: 20px; }
-.group.open .ghead .gchev { transform: rotate(90deg); }
+.group.open > .ghead .gchev { transform: rotate(90deg); }
 .ghead .gmeta { flex: 1; min-width: 0; }
 .ghead .gname { font-size: 15.5px; font-weight: 700; display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ghead .gsub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
 .ghead .gcount { font-size: 12px; font-weight: 700; color: var(--text-2); background: rgba(255,255,255,.08); border-radius: 999px; padding: 3px 10px; flex: none; }
+.ghead .sfav { width: 22px; height: 22px; border-radius: 6px; background: rgba(255,255,255,.12); flex: none; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--text); }
 .gbody { display: none; flex-direction: column; gap: 10px; padding: 0 12px 12px 12px; }
-.group.open .gbody { display: flex; }
+.group.open > .gbody { display: flex; }
 .gbody .card { background: rgba(255,255,255,.04); }
+/* a site block in the By-site view; manual groups nest one level inside it */
+.site > .gbody .group { background: rgba(255,255,255,.05); }
+.site > .gbody > .group > .gbody .card { background: rgba(255,255,255,.06); }
 
 /* group picker sheet */
 .groupsheet input { width: 100%; padding: 13px 14px; border-radius: 13px; border: 1px solid var(--card-line); background: rgba(255,255,255,.06); color: var(--text); font-size: 16px; outline: none; }
@@ -277,9 +281,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .topbar[hidden] { display: none; }
 
 /* ---- tabs ---- */
-.tabs { display: flex; gap: 6px; padding: 4px 14px 2px; }
+.tabs { display: flex; align-items: center; gap: 6px; padding: 4px 14px 2px; }
 .tab { font: inherit; font-size: 13.5px; font-weight: 650; color: var(--text-2); background: transparent; border: 0; padding: 7px 14px; border-radius: 999px; cursor: pointer; }
 .tab.on { color: #fff; background: rgba(90,141,255,.18); }
+.sitetoggle { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12.5px; font-weight: 650; color: var(--text-2); background: rgba(255,255,255,.06); border: 1px solid var(--card-line); padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.sitetoggle svg { width: 15px; height: 15px; }
+.sitetoggle.on { color: #cfe0ff; background: rgba(90,141,255,.2); border-color: var(--accent); }
 
 /* ---- read / bookmark / rating on cards ---- */
 .bm-badge { display: inline-flex; flex: none; }
