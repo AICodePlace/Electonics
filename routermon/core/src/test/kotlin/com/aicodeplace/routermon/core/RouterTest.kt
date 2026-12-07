@@ -262,3 +262,110 @@ class RouterTest {
         assertEquals("2.00 GB", Format.bytes(2_000_000_000))
     }
 }
+
+class ConnectionsTest {
+    @Test fun endpoints() {
+        assertEquals(Endpoint("192.168.88.10", 51234), Conns.endpoint("192.168.88.10:51234"))
+        assertEquals(Endpoint("2a00:1450::e", 443), Conns.endpoint("[2a00:1450::e]:443"))
+        assertEquals(Endpoint("2a00:1450::e", null), Conns.endpoint("2a00:1450::e"))
+        assertEquals(Endpoint("10.0.0.1", null), Conns.endpoint("10.0.0.1"))
+    }
+
+    @Test fun subnets() {
+        val s = Subnets(listOf("192.168.88.1/24", "2a02:1:2:3::1/64"))
+        assertTrue(s.contains("192.168.88.200"))
+        assertFalse(s.contains("192.168.89.1"))
+        assertTrue(s.contains("2a02:1:2:3:abcd::5"))
+        assertFalse(s.contains("2a02:1:2:4::5"))
+        assertFalse(s.contains("not-an-ip"))
+    }
+
+    private fun conn(src: String, dst: String, proto: String = "tcp", orig: Long = 0, repl: Long = 0,
+                     origRate: String? = null, replRate: String? = null, dstnat: Boolean = false, replySrc: String? = null) =
+        Conns.parse(buildMap {
+            put("protocol", proto); put("src-address", src); put("dst-address", dst)
+            put("orig-bytes", orig.toString()); put("repl-bytes", repl.toString())
+            origRate?.let { put("orig-rate", it) }; replRate?.let { put("repl-rate", it) }
+            if (dstnat) put("dstnat", "true"); replySrc?.let { put("reply-src-address", it) }
+        })!!
+
+    @Test fun classifyDirections() {
+        val lan = Subnets(listOf("192.168.88.1/24"))
+        val router = setOf("192.168.88.1", "85.1.2.3")
+        assertEquals(Direction.Outgoing, Conns.classify(conn("192.168.88.10:5000", "142.250.1.1:443"), lan, router))
+        assertEquals(Direction.Local, Conns.classify(conn("192.168.88.10:5000", "192.168.88.1:53", "udp"), lan, router))
+        assertEquals(Direction.Router, Conns.classify(conn("85.1.2.3:4000", "1.1.1.1:53", "udp"), lan, router))
+        assertEquals(Direction.Incoming, Conns.classify(conn("203.0.113.5:6000", "85.1.2.3:8080", dstnat = true, replySrc = "192.168.88.20:80"), lan, router))
+    }
+
+    @Test fun summaries() {
+        val cs = listOf(
+            conn("192.168.88.10:1", "142.250.1.1:443", orig = 1000, repl = 50_000, origRate = "10kbps", replRate = "5.2Mbps"),
+            conn("192.168.88.10:2", "142.250.1.1:443", orig = 1000, repl = 50_000, origRate = "0bps", replRate = "1Mbps"),
+            conn("192.168.88.10:3", "1.1.1.1:443", "udp", orig = 10, repl = 10),
+            conn("192.168.88.11:1", "17.1.1.1:5223"),
+        )
+        val out = ConnSummary.outgoing(cs)
+        assertEquals("192.168.88.10", out[0].ip)
+        assertEquals(3, out[0].connections)
+        assertEquals(6_200_000.0, out[0].downBps, 1.0)
+        assertEquals("142.250.1.1", out[0].destinations[0].ip)
+        assertEquals(2, out[0].destinations[0].connections)
+        assertEquals(100_000L, out[0].destinations[0].downBytes)
+
+        val inc = ConnSummary.incoming(listOf(conn("203.0.113.5:6000", "85.1.2.3:8080", dstnat = true, replySrc = "192.168.88.20:80")))
+        assertEquals(Endpoint("192.168.88.20", 80), inc[0].forwardedTo)
+    }
+
+    @Test fun rateFallbackFromBytes() {
+        val t = ConnRateTracker()
+        t.update(1000, listOf(conn("192.168.88.10:1", "1.2.3.4:443", orig = 0, repl = 0)))
+        val r = t.update(2000, listOf(conn("192.168.88.10:1", "1.2.3.4:443", orig = 1000, repl = 125_000)))[0]
+        assertEquals(1_000_000.0, r.replBps!!, 0.1)
+        assertEquals(8_000.0, r.origBps!!, 0.1)
+    }
+
+    @Test fun dnsCacheFollowsCnames() {
+        val names = Conns.dnsNames(listOf(
+            mapOf("name" to "www.netflix.com", "type" to "CNAME", "data" to "www.dradis.netflix.com"),
+            mapOf("name" to "www.dradis.netflix.com", "type" to "CNAME", "data" to "edge-1.nflxvideo.net"),
+            mapOf("name" to "edge-1.nflxvideo.net", "type" to "A", "data" to "45.57.1.1"),
+            mapOf("name" to "example.org", "address" to "93.184.216.34"),   // RouterOS v6
+        ))
+        assertEquals("www.netflix.com", names["45.57.1.1"])
+        assertEquals("example.org", names["93.184.216.34"])
+    }
+
+    @Test fun servicesAndOrgs() {
+        assertEquals("HTTPS", Conns.service("tcp", 443))
+        assertEquals("QUIC (HTTPS)", Conns.service("udp", 443))
+        assertEquals("TCP 9999", Conns.service("tcp", 9999))
+        assertEquals("Google", Conns.organization("lhr25s34-in-f14.1e100.net"))
+        assertEquals(null, Conns.organization("example.org"))
+    }
+
+    @Test fun clientReadsConnectionsAndDns() {
+        val f = FakeRouter { s ->
+            when (s[0]) {
+                "/login" -> listOf(listOf("!done"))
+                "/ip/firewall/connection/print" -> listOf(
+                    listOf("!re", "=protocol=tcp", "=src-address=192.168.88.10:5000", "=dst-address=142.250.1.1:443", "=orig-bytes=10", "=repl-bytes=20"),
+                    listOf("!done"))
+                "/ipv6/firewall/connection/print" -> listOf(listOf("!trap", "=message=no such command prefix"), listOf("!done"))
+                "/ip/dns/cache/all/print" -> listOf(listOf("!re", "=name=google.com", "=type=A", "=data=142.250.1.1"), listOf("!done"))
+                else -> listOf(listOf("!done"))
+            }
+        }
+        f.use {
+            RouterClient("127.0.0.1", f.port, "a", "b", 3000).use { c ->
+                c.open()
+                val cs = c.connections()
+                assertEquals(1, cs.size)
+                assertEquals(20L, cs[0].replBytes)
+                assertEquals("google.com", c.dnsNames()["142.250.1.1"])
+                c.connections()
+                assertEquals(1, f.received.count { it[0] == "/ipv6/firewall/connection/print" })
+            }
+        }
+    }
+}

@@ -21,6 +21,17 @@ import com.aicodeplace.routermon.core.Series
 import com.aicodeplace.routermon.core.SpeedTest
 import com.aicodeplace.routermon.core.SystemInfo
 import com.aicodeplace.routermon.core.WifiClient
+import com.aicodeplace.routermon.core.ConnRateTracker
+import com.aicodeplace.routermon.core.ConnSummary
+import com.aicodeplace.routermon.core.Conns
+import com.aicodeplace.routermon.core.DeviceTraffic
+import com.aicodeplace.routermon.core.Direction
+import com.aicodeplace.routermon.core.IncomingSummary
+import com.aicodeplace.routermon.core.Subnets
+import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -83,6 +94,18 @@ data class SpeedTestState(
     val error: String? = null,
 )
 
+data class ConnState(
+    val loaded: Boolean = false,
+    val outgoing: List<DeviceTraffic> = emptyList(),
+    val incoming: List<IncomingSummary> = emptyList(),
+    val router: List<DeviceTraffic> = emptyList(),
+    val total: Int = 0,
+    val local: Int = 0,
+    val tcp: Int = 0,
+    val udp: Int = 0,
+    val updatedAt: Long = 0,
+)
+
 /** All graph data, kept while the app is open (about 2 hours at the default 2 s poll). */
 class History(capacity: Int = 3600) {
     private val cap = capacity
@@ -117,6 +140,20 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
     private val _logs = MutableStateFlow<List<LogEntry>?>(null)
     val logs: StateFlow<List<LogEntry>?> = _logs
 
+    private val _conns = MutableStateFlow(ConnState())
+    val conns: StateFlow<ConnState> = _conns
+
+    /** IP → host name: from the router's DNS cache first, else a reverse lookup ("" = none found). */
+    val hostNames = ConcurrentHashMap<String, String>()
+    private val _namesVersion = MutableStateFlow(0)
+    val namesVersion: StateFlow<Int> = _namesVersion
+    @Volatile private var connsVisible = false
+    private var lastConns = 0L; private var lastDns = 0L
+    private val connRates = ConnRateTracker()
+    private var v6Addresses: List<Address> = emptyList()
+    private val lookups = Semaphore(4)
+    private val pendingLookups = ConcurrentHashMap.newKeySet<String>()
+
     val history = History()
     private val rates = RateTracker()
     private val pingWindow = ArrayDeque<Boolean>()
@@ -148,6 +185,7 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
         _settings.value = s
         if (changedRouter) {
             history.clear(); rates.reset(); pingWindow.clear(); links.clear()
+            hostNames.clear(); _conns.value = ConnState()
             _state.value = UiState()
         }
         lastPing = 0; lastSlow = 0; lastDevices = 0; lastLinks = 0; lastCloud = 0
@@ -163,6 +201,53 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
                 "Connected to ${i.identity.ifBlank { "router" }} — ${i.model}, RouterOS ${i.version}"
             }
         } catch (e: Exception) { "Failed: ${describe(e, s)}" }
+    }
+
+    /** The Connections tab tells us when it is on screen; the (possibly big) connection table is read only then. */
+    fun setConnectionsVisible(v: Boolean) {
+        connsVisible = v
+        if (v) lastConns = 0
+    }
+
+    /** Name for a LAN address: the DHCP lease name, else the IP. */
+    fun deviceName(ip: String): String =
+        _state.value.devices.firstOrNull { it.ip == ip }?.name ?: if (ip in routerIps()) "Router" else ip
+
+    private fun routerIps(): Set<String> = (addresses + v6Addresses).map { it.ip }.toSet()
+
+    private fun pollConnections(c: RouterClient, wan: String?, now: Long) {
+        if (now - lastDns >= 30_000) {
+            lastDns = now
+            v6Addresses = c.ipv6Addresses()
+            c.dnsNames().forEach { (ip, name) -> hostNames[ip] = name }
+            _namesVersion.value++
+        }
+        val lan = Subnets((addresses + v6Addresses).filter { !it.disabled && it.iface != wan && !it.address.startsWith("fe80") }.map { it.address })
+        val mine = routerIps()
+        val all = connRates.update(now, c.connections())
+        val byDir = all.groupBy { Conns.classify(it, lan, mine) }
+        val out = ConnSummary.outgoing(byDir[Direction.Outgoing].orEmpty())
+        val inc = ConnSummary.incoming(byDir[Direction.Incoming].orEmpty())
+        _conns.value = ConnState(
+            loaded = true, outgoing = out, incoming = inc,
+            router = ConnSummary.outgoing(byDir[Direction.Router].orEmpty()),
+            total = all.size, local = byDir[Direction.Local].orEmpty().size,
+            tcp = all.count { it.protocol == "tcp" }, udp = all.count { it.protocol == "udp" },
+            updatedAt = now,
+        )
+        // Reverse-lookup the busiest destinations and sources that the DNS cache didn't name.
+        val wanted = (out.flatMap { d -> d.destinations.take(15).map { it.ip } } + inc.take(30).map { it.from })
+            .filter { !hostNames.containsKey(it) && pendingLookups.add(it) }.take(60)
+        wanted.forEach { ip ->
+            viewModelScope.launch(Dispatchers.IO) {
+                lookups.withPermit {
+                    val name = try { InetAddress.getByName(ip).canonicalHostName.takeIf { it != ip }.orEmpty() } catch (_: Exception) { "" }
+                    hostNames.putIfAbsent(ip, name)
+                    pendingLookups.remove(ip)
+                    _namesVersion.value++
+                }
+            }
+        }
     }
 
     fun loadLogs() {
@@ -253,6 +338,11 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
             ifaces.filter { it.type == "ether" && it.running && !it.disabled }.take(16).forEach { i ->
                 c.ethernetLink(i.name)?.let { links[i.name] = it }
             }
+        }
+
+        if (connsVisible && now - lastConns >= maxOf(3_000L, s.intervalSec * 1000L)) {
+            lastConns = now
+            pollConnections(c, wan, now)
         }
 
         if (now - lastDevices >= 15_000) {

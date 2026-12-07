@@ -368,6 +368,40 @@ class RouterClient(
         }
     }
 
+    private val connProps = "protocol,src-address,dst-address,reply-src-address,tcp-state,orig-bytes,repl-bytes,orig-rate,repl-rate,dstnat"
+    private var connProplist = true
+
+    /** All tracked connections (IPv4, plus IPv6 if the router has it). */
+    fun connections(): List<Connection> {
+        val out = ArrayList<Connection>()
+        for (cmd in listOf("/ip/firewall/connection/print", "/ipv6/firewall/connection/print")) {
+            if (cmd in unsupported) continue
+            val rows = try {
+                api.print(cmd, if (connProplist) mapOf(".proplist" to connProps) else emptyMap())
+            } catch (e: ApiException) {
+                if (e.fatal) throw e
+                val m = e.message.orEmpty()
+                if (connProplist && !m.contains("no such command", true)) {
+                    // An old RouterOS that rejects unknown names in .proplist: ask for everything instead.
+                    connProplist = false
+                    optional(cmd)
+                } else { unsupported += cmd; emptyList() }
+            }
+            rows.mapNotNullTo(out) { Conns.parse(it) }
+        }
+        return out
+    }
+
+    /** Address → name from the router's DNS cache (only filled if devices use the router as DNS server). */
+    fun dnsNames(): Map<String, String> {
+        val rows = optional("/ip/dns/cache/all/print").ifEmpty { optional("/ip/dns/cache/print") }
+        return Conns.dnsNames(rows)
+    }
+
+    fun ipv6Addresses(): List<Address> = optional("/ipv6/address/print").map {
+        Address(it["address"].orEmpty(), "", it["interface"].orEmpty(), RouterOs.parseBool(it["disabled"]), RouterOs.parseBool(it["dynamic"]))
+    }
+
     fun logs(limit: Int = 200): List<LogEntry> = optional("/log/print").takeLast(limit).map {
         LogEntry(it["time"].orEmpty(), it["topics"].orEmpty(), it["message"].orEmpty())
     }.reversed()

@@ -13,6 +13,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +32,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.aicodeplace.routermon.ui.ConnectionsTab
 import com.aicodeplace.routermon.ui.DashboardTab
 import com.aicodeplace.routermon.ui.DevicesTab
 import com.aicodeplace.routermon.ui.InterfacesTab
@@ -52,7 +54,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { super.onStop(); vm.stop() }
 }
 
-private val TITLES = listOf("Dashboard", "Interfaces", "Devices", "Router")
+private val TITLES = listOf("Dashboard", "Interfaces", "Devices", "Connections", "Router")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,7 +84,8 @@ private fun RouterApp(vm: RouterViewModel) {
                 NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.Home, null) }, label = { Text("Dashboard") }, colors = c)
                 NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("Interfaces") }, colors = c)
                 NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Person, null) }, label = { Text("Devices") }, colors = c)
-                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Info, null) }, label = { Text("Router") }, colors = c)
+                NavigationBarItem(tab == 3, { tab = 3 }, { Icon(Icons.Filled.Share, null) }, label = { Text("Traffic") }, colors = c)
+                NavigationBarItem(tab == 4, { tab = 4 }, { Icon(Icons.Filled.Info, null) }, label = { Text("Router") }, colors = c)
             }
         },
     ) { pad ->
@@ -91,6 +94,7 @@ private fun RouterApp(vm: RouterViewModel) {
             0 -> DashboardTab(vm, pad, window, { window = it }) { settings = true }
             1 -> InterfacesTab(vm, pad, window) { window = it }
             2 -> DevicesTab(vm, pad)
+            3 -> ConnectionsTab(vm, pad)
             else -> RouterTab(vm, pad)
         }
     }
