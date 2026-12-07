@@ -64,6 +64,7 @@
     </button>
     <div class="readerbar-title" id="rbTitle"></div>
     <div class="readerbar-actions">
+      <button class="icon" id="scrollBtn" aria-label="Auto-scroll"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
       <button class="icon" id="bmBtn" aria-label="Bookmark this spot"><svg viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       <button class="icon" id="aaBtn" aria-label="Text and theme"><span class="aa">Aa</span></button>
       <button class="icon" id="moreBtn" aria-label="More">
@@ -91,6 +92,20 @@
   </div>
   <iframe class="origframe" id="origFrame" title="Original page" hidden
           referrerpolicy="no-referrer" sandbox="allow-same-origin allow-popups"></iframe>
+
+  <!-- floating auto-scroll speed control, shown while auto-scroll is running -->
+  <div class="autobar" id="autoBar" hidden>
+    <button class="ab-btn" id="abSlower" aria-label="Slower">
+      <svg viewBox="0 0 24 24"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+    <div class="ab-mid"><span class="ab-spd" id="abSpeed">Speed 3</span></div>
+    <button class="ab-btn" id="abFaster" aria-label="Faster">
+      <svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+    <button class="ab-btn ab-stop" id="abStop" aria-label="Stop auto-scroll">
+      <svg viewBox="0 0 24 24"><path d="M8 6v12M16 6v12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
 </section>
 
 <!-- Aa panel -->

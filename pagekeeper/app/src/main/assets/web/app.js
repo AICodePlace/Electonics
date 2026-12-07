@@ -57,6 +57,7 @@
   const state = { view: "library", tab: "all", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
     selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null,
     bySite: localStorage.getItem("bySite") === "1",
+    autoScroll: false, scrollSpeed: Math.min(6, Math.max(1, +(localStorage.getItem("scrollSpeed") || 3))), rafId: 0, lastTs: 0, scrollAcc: 0,
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
   // Which groups are expanded (collapsed by default, so the library stays compact).
@@ -419,6 +420,7 @@
   function openReader(id) {
     const data = bridge.read(id);
     if (!data || !data.meta) { toast("Couldn’t open this page"); return; }
+    stopAutoScroll(); // a freshly opened page starts paused
     if (state.view === "library") state.listScroll = document.scrollingElement.scrollTop; // remember place in the list
     state.current = data.meta;
     const m = data.meta;
@@ -515,10 +517,58 @@
     $("reading").hidden = orig;
     $("origFrame").hidden = !orig;
     $("aaBtn").style.display = orig ? "none" : "";
+    // Auto-scroll only drives the reader article (the original is an iframe we can't scroll).
+    $("scrollBtn").style.display = orig ? "none" : "";
+    if (orig) stopAutoScroll();
     if (orig && state.current) {
       const want = "/pages/" + state.current.id + "/original.html";
       if ($("origFrame").getAttribute("src") !== want) $("origFrame").setAttribute("src", want);
     }
+  }
+
+  // ---- auto-scroll ---------------------------------------------------------
+  // Scroll the article down on its own, at an adjustable speed, for hands-free reading.
+  const SPEED_PX = [0, 14, 26, 44, 70, 110, 170]; // px/second, indexed by level 1..6
+  const PLAY_ICON = `<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>`;
+  const PAUSE_ICON = `<svg viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></svg>`;
+  function startAutoScroll() {
+    if (state.view !== "reader" || state.mode !== "reader") return;
+    const el = document.scrollingElement;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) el.scrollTop = 0; // at the end — restart from top
+    state.autoScroll = true; state.lastTs = 0; state.scrollAcc = 0;
+    cancelAnimationFrame(state.rafId);
+    state.rafId = requestAnimationFrame(autoStep);
+    updateScrollUI();
+  }
+  function stopAutoScroll() {
+    if (!state.autoScroll && !state.rafId) { updateScrollUI(); return; }
+    state.autoScroll = false;
+    cancelAnimationFrame(state.rafId); state.rafId = 0;
+    updateScrollUI();
+  }
+  function toggleAutoScroll() { state.autoScroll ? stopAutoScroll() : startAutoScroll(); }
+  function autoStep(ts) {
+    if (!state.autoScroll) return;
+    if (!state.lastTs) state.lastTs = ts;
+    const dt = Math.min(0.05, (ts - state.lastTs) / 1000); state.lastTs = ts;
+    const el = document.scrollingElement;
+    state.scrollAcc += SPEED_PX[state.scrollSpeed] * dt;
+    const step = Math.floor(state.scrollAcc);
+    if (step >= 1) { el.scrollTop += step; state.scrollAcc -= step; }
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) { markReadIfAtEnd(); stopAutoScroll(); return; }
+    state.rafId = requestAnimationFrame(autoStep);
+  }
+  function updateScrollUI() {
+    const on = state.autoScroll;
+    $("scrollBtn").classList.toggle("on", on);
+    $("scrollBtn").innerHTML = on ? PAUSE_ICON : PLAY_ICON;
+    $("autoBar").hidden = !on;
+    $("abSpeed").textContent = "Speed " + state.scrollSpeed;
+  }
+  function setScrollSpeed(delta) {
+    state.scrollSpeed = Math.min(6, Math.max(1, state.scrollSpeed + delta));
+    localStorage.setItem("scrollSpeed", state.scrollSpeed);
+    updateScrollUI();
   }
   function hookLinks(root) {
     root.querySelectorAll("a[href]").forEach((a) => {
@@ -539,6 +589,7 @@
   // ---- navigation ----------------------------------------------------------
   function show(view) {
     const was = state.view;
+    if (view !== "reader") stopAutoScroll(); // leaving the article
     state.view = view;
     $("library").hidden = view !== "library";
     $("reader").hidden = view !== "reader";
@@ -879,6 +930,13 @@
   $("bmBtn").addEventListener("click", toggleBookmark);
   $("backBtn").addEventListener("click", () => show("library"));
   $("aaBtn").addEventListener("click", () => openSheet("aaScrim", "aaPanel"));
+  $("scrollBtn").addEventListener("click", toggleAutoScroll);
+  $("abSlower").addEventListener("click", () => setScrollSpeed(-1));
+  $("abFaster").addEventListener("click", () => setScrollSpeed(1));
+  $("abStop").addEventListener("click", stopAutoScroll);
+  // A touch on the article hands control back to you: auto-scroll pauses.
+  $("reading").addEventListener("touchstart", () => { if (state.autoScroll) stopAutoScroll(); }, { passive: true });
+  $("reading").addEventListener("mousedown", () => { if (state.autoScroll) stopAutoScroll(); });
   $("moreBtn").addEventListener("click", () => openMenu(state.current));
   $("aaScrim").addEventListener("click", closeSheets);
   $("menuScrim").addEventListener("click", closeSheets);

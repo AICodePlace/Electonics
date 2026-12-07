@@ -299,6 +299,19 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* ---- reader bookmark button + rating row ---- */
 #bmBtn.on svg { fill: #f6c344; stroke: #f6c344; color: #f6c344; }
+#scrollBtn.on { color: var(--accent); }
+
+/* ---- floating auto-scroll speed control ---- */
+.autobar { position: fixed; left: 50%; bottom: calc(var(--sab) + 20px); transform: translateX(-50%); z-index: 20;
+  display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 999px;
+  background: rgba(20,28,44,.97); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 10px 34px rgba(0,0,0,.5); }
+.autobar[hidden] { display: none; }
+.ab-btn { width: 42px; height: 42px; border: 0; background: transparent; color: #eef2f8; border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
+.ab-btn:active { background: rgba(255,255,255,.14); }
+.ab-btn svg { width: 22px; height: 22px; }
+.ab-mid { min-width: 76px; text-align: center; }
+.ab-spd { font-size: 13.5px; font-weight: 700; color: #eef2f8; }
+.ab-stop { color: #8fb0ff; }
 .a-rate { display: flex; align-items: center; gap: 4px; margin: 26px 0 4px; padding-top: 18px; border-top: 1px solid var(--r-line); }
 .a-rate .rate-label { font-size: 13px; color: var(--r-muted); margin-right: 8px; }
 .rstar { background: transparent; border: 0; padding: 2px; cursor: pointer; line-height: 0; }

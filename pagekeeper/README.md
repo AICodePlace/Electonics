@@ -16,6 +16,8 @@ stores it on the phone. No account, no server — everything stays on the device
 - **Offline.** The article text and its images are stored on the phone, so saved pages open with no connection.
 - **Reader view.** The page is reduced to the article — no ads, menus or pop-ups — using the Mozilla Readability
   engine. Adjust the text size and pick a theme: Light, Sepia, Dark or OLED black.
+- **Auto-scroll.** Tap the ▶ button in the reader to scroll the article hands-free; a floating control lets you set
+  the speed (six levels, remembered) and pause. Touching the page pauses it, and it stops at the end.
 - **Reader *or* Original.** A **Reader / Original** toggle at the top of every saved page switches between the clean
   reader article and the page **as it was** — its own layout, images and styles — captured for offline viewing too
   (scripts and trackers stripped). Both are stored on the phone.
