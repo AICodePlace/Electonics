@@ -126,11 +126,18 @@
     // The All tab lays out groups as collapsible headers, ungrouped pages as normal cards.
     for (const e of buildEntries(items)) host2.append(e.type === "group" ? groupEl(e) : cardEl(e.item));
   }
+  // The site a page belongs to, taken from its original link's domain so every page from the
+  // same site groups together (even older saves). Falls back to the stored site name, then host.
+  function siteOf(it) {
+    const d = host(it.url);
+    if (d && d.includes(".")) return d;
+    return (it.site || d || "Unknown").trim() || "Unknown";
+  }
   // Group pages by the site they came from, most-recently-used site first.
   function buildSiteEntries(pages) {
     const map = new Map();
     for (const it of pages) {
-      const s = (it.site || host(it.url) || "Unknown").trim() || "Unknown";
+      const s = siteOf(it);
       if (!map.has(s)) map.set(s, []);
       map.get(s).push(it);
     }
