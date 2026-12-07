@@ -23,6 +23,8 @@ import com.aicodeplace.routermon.core.SystemInfo
 import com.aicodeplace.routermon.core.WifiClient
 import com.aicodeplace.routermon.core.ConnRateTracker
 import com.aicodeplace.routermon.core.ConnSummary
+import com.aicodeplace.routermon.core.sites
+import com.aicodeplace.routermon.core.StickyList
 import com.aicodeplace.routermon.core.Conns
 import com.aicodeplace.routermon.core.DeviceTraffic
 import com.aicodeplace.routermon.core.Direction
@@ -99,12 +101,31 @@ data class ConnState(
     val outgoing: List<DeviceTraffic> = emptyList(),
     val incoming: List<IncomingSummary> = emptyList(),
     val router: List<DeviceTraffic> = emptyList(),
+    val sites: List<com.aicodeplace.routermon.core.SiteTraffic> = emptyList(),
+    /** Every outgoing / incoming connection, busiest first. */
+    val outConns: List<com.aicodeplace.routermon.core.Connection> = emptyList(),
+    val inConns: List<com.aicodeplace.routermon.core.Connection> = emptyList(),
     val total: Int = 0,
     val local: Int = 0,
     val tcp: Int = 0,
     val udp: Int = 0,
     val updatedAt: Long = 0,
 )
+
+/** Named [StickyList]s, so each list and each device's sub-list keeps its own row order. */
+class StickyStore {
+    private val lists = HashMap<String, StickyList<Any>>()
+    private var resortTick = 0
+
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> update(id: String, nowMs: Long, items: List<T>, key: (T) -> String): List<com.aicodeplace.routermon.core.Sticky<T>> {
+        val l = lists.getOrPut(id) { StickyList<Any>(15_000) { key(it as T) } }
+        return l.update(nowMs, items) as List<com.aicodeplace.routermon.core.Sticky<T>>
+    }
+
+    /** Next update of every list takes the current busiest-first order. */
+    fun resortAll() { lists.values.forEach { it.resort() }; resortTick++ }
+}
 
 /** All graph data, kept while the app is open (about 2 hours at the default 2 s poll). */
 class History(capacity: Int = 3600) {
@@ -148,11 +169,17 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
     private val _namesVersion = MutableStateFlow(0)
     val namesVersion: StateFlow<Int> = _namesVersion
     @Volatile private var connsVisible = false
+    private val _connsPaused = MutableStateFlow(false)
+    val connsPaused: StateFlow<Boolean> = _connsPaused
+    fun setConnectionsPaused(p: Boolean) { _connsPaused.value = p; if (!p) lastConns = 0 }
     private var lastConns = 0L; private var lastDns = 0L
     private val connRates = ConnRateTracker()
     private var v6Addresses: List<Address> = emptyList()
     private val lookups = Semaphore(4)
     private val pendingLookups = ConcurrentHashMap.newKeySet<String>()
+
+    /** Row order for the Traffic tab, kept here so it survives switching tabs. */
+    val sticky = StickyStore()
 
     val history = History()
     private val rates = RateTracker()
@@ -230,14 +257,17 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
         val inc = ConnSummary.incoming(byDir[Direction.Incoming].orEmpty())
         _conns.value = ConnState(
             loaded = true, outgoing = out, incoming = inc,
+            sites = ConnSummary.sites(byDir[Direction.Outgoing].orEmpty()),
+            outConns = byDir[Direction.Outgoing].orEmpty().sortedByDescending { (it.replBps ?: 0.0) + (it.origBps ?: 0.0) },
+            inConns = byDir[Direction.Incoming].orEmpty().sortedByDescending { (it.replBps ?: 0.0) + (it.origBps ?: 0.0) },
             router = ConnSummary.outgoing(byDir[Direction.Router].orEmpty()),
             total = all.size, local = byDir[Direction.Local].orEmpty().size,
             tcp = all.count { it.protocol == "tcp" }, udp = all.count { it.protocol == "udp" },
             updatedAt = now,
         )
         // Reverse-lookup the busiest destinations and sources that the DNS cache didn't name.
-        val wanted = (out.flatMap { d -> d.destinations.take(15).map { it.ip } } + inc.take(30).map { it.from })
-            .filter { !hostNames.containsKey(it) && pendingLookups.add(it) }.take(60)
+        val wanted = (out.flatMap { d -> d.destinations.take(25).map { it.ip } } + inc.take(30).map { it.from })
+            .filter { !hostNames.containsKey(it) && pendingLookups.add(it) }.take(80)
         wanted.forEach { ip ->
             viewModelScope.launch(Dispatchers.IO) {
                 lookups.withPermit {
@@ -340,7 +370,7 @@ class RouterViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        if (connsVisible && now - lastConns >= maxOf(3_000L, s.intervalSec * 1000L)) {
+        if (connsVisible && !_connsPaused.value && now - lastConns >= maxOf(3_000L, s.intervalSec * 1000L)) {
             lastConns = now
             pollConnections(c, wan, now)
         }

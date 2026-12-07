@@ -369,3 +369,34 @@ class ConnectionsTest {
         }
     }
 }
+
+class StickyListTest {
+    @Test fun keepsOrderAddsAtEndAndFadesOut() {
+        val s = StickyList<Pair<String, Int>>(graceMs = 10_000) { it.first }
+        assertEquals(listOf("a", "b"), s.update(0, listOf("a" to 1, "b" to 2)).map { it.key })
+        // b got busier and c is new: a and b keep their places, c goes to the end, values update.
+        val r = s.update(1000, listOf("b" to 9, "c" to 5, "a" to 1))
+        assertEquals(listOf("a", "b", "c"), r.map { it.key })
+        assertEquals(9, r[1].item.second)
+        // a disappears: it stays, marked ended, until the grace time passes.
+        val r2 = s.update(2000, listOf("b" to 9, "c" to 5))
+        assertEquals(listOf("a", "b", "c"), r2.map { it.key })
+        assertTrue(r2[0].ended)
+        assertEquals(listOf("b", "c"), s.update(12_500, listOf("b" to 9, "c" to 5)).map { it.key })
+        // a comes back before... (it is new again) and goes to the end
+        assertEquals(listOf("b", "c", "a"), s.update(13_000, listOf("a" to 1, "b" to 9, "c" to 5)).map { it.key })
+        // resort: next update takes the data order
+        s.resort()
+        assertEquals(listOf("b", "c", "a"), s.update(14_000, listOf("b" to 9, "c" to 5, "a" to 1)).map { it.key })
+        s.resort()
+        assertEquals(listOf("a", "c", "b"), s.update(15_000, listOf("a" to 50, "c" to 5, "b" to 1)).map { it.key })
+    }
+
+    @Test fun sitesGroupDevices() {
+        val c = { src: String, dst: String, rate: String -> Conns.parse(mapOf("protocol" to "tcp", "src-address" to src, "dst-address" to dst, "repl-rate" to rate, "orig-rate" to "0bps"))!! }
+        val s = ConnSummary.sites(listOf(c("192.168.88.10:1", "1.1.1.1:443", "1Mbps"), c("192.168.88.11:1", "1.1.1.1:443", "2Mbps"), c("192.168.88.10:2", "8.8.8.8:53", "0bps")))
+        assertEquals("1.1.1.1", s[0].ip)
+        assertEquals(listOf("192.168.88.10", "192.168.88.11"), s[0].devices)
+        assertEquals(3_000_000.0, s[0].downBps, 1.0)
+    }
+}

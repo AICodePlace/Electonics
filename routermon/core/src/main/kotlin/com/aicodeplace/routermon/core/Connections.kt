@@ -237,3 +237,62 @@ object ConnSummary {
                 l.sumOf { it.origBytes }, l.sumOf { it.replBytes }, l.sumOf { it.origBps ?: 0.0 })
         }.sortedWith(compareByDescending<IncomingSummary> { it.forwardedTo != null }.thenByDescending { it.inBytes + it.outBytes })
 }
+
+data class SiteTraffic(
+    val ip: String,
+    val ports: List<Pair<String, Int?>>,
+    val devices: List<String>,
+    val connections: Int,
+    val downBytes: Long,
+    val upBytes: Long,
+    val downBps: Double,
+    val upBps: Double,
+)
+
+/** Outgoing connections grouped by destination address: which devices use it, how much. */
+fun ConnSummary.sites(conns: List<Connection>): List<SiteTraffic> =
+    conns.groupBy { it.dst.ip }.map { (ip, l) ->
+        SiteTraffic(
+            ip = ip,
+            ports = l.map { it.protocol to it.dst.port }.distinct(),
+            devices = l.map { it.src.ip }.distinct(),
+            connections = l.size,
+            downBytes = l.sumOf { it.replBytes }, upBytes = l.sumOf { it.origBytes },
+            downBps = l.sumOf { it.replBps ?: 0.0 }, upBps = l.sumOf { it.origBps ?: 0.0 },
+        )
+    }.sortedWith(compareByDescending<SiteTraffic> { it.downBps + it.upBps }.thenByDescending { it.downBytes + it.upBytes })
+
+/** A row of a [StickyList]: the latest value, and whether it has disappeared from the data. */
+data class Sticky<T>(val key: String, val item: T, val ended: Boolean)
+
+/**
+ * Keeps rows in place while their values update. A new row is added at the end (in the order the data
+ * gives it, e.g. busiest first); a row that disappears stays, marked ended, for [graceMs] and then goes.
+ * [resort] takes the order of the next update as-is.
+ */
+class StickyList<T>(private val graceMs: Long = 15_000, private val keyOf: (T) -> String) {
+    private val order = ArrayList<String>()
+    private val last = HashMap<String, T>()
+    private val goneSince = HashMap<String, Long>()
+    private var resortNext = true
+
+    fun resort() { resortNext = true }
+
+    fun update(nowMs: Long, items: List<T>): List<Sticky<T>> {
+        val present = LinkedHashMap<String, T>()
+        items.forEach { present[keyOf(it)] = it }
+        if (resortNext) {
+            resortNext = false
+            order.clear(); last.clear(); goneSince.clear()
+        }
+        present.forEach { (k, v) -> if (k !in last) order += k; last[k] = v; goneSince.remove(k) }
+        val it = order.iterator()
+        while (it.hasNext()) {
+            val k = it.next()
+            if (k in present) continue
+            val since = goneSince.getOrPut(k) { nowMs }
+            if (nowMs - since >= graceMs) { it.remove(); last.remove(k); goneSince.remove(k) }
+        }
+        return order.map { k -> Sticky(k, last[k]!!, k !in present) }
+    }
+}
