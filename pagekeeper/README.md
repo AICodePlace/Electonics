@@ -62,10 +62,14 @@ On Android 13+ the app asks for permission to post the "saved" notifications; it
 ## How it works
 
 - The UI (library + reader) is a web page bundled in `app/src/main/assets/web/`, shown full-screen in a WebView.
-- **Saving** runs in a `WorkManager` job (`SaveWorker`): it downloads the HTML, runs
+- **Saving** runs in an expedited `WorkManager` job (`SaveWorker`): it downloads the HTML, runs
   [readability4j](https://github.com/dankito/Readability4J) (a JVM port of Mozilla Readability) to extract the
   article, sanitizes it with jsoup (scripts and junk removed), downloads the images, and writes
-  `content.html` + `meta.json` into `filesDir/pages/<id>/`.
+  `content.html` + `meta.json` into `filesDir/pages/<id>/`. The job is expedited (so it starts right away rather
+  than being deferred while the phone is idle) and carries no network constraint — the fetch handles connectivity
+  itself, retrying with backoff when the device is genuinely offline, so a save never sits waiting for the system to
+  decide the network is "good enough." Connections aren't pooled, so a stale socket after a network change can't
+  hang the next request.
 - The same job also saves the page **as it was** to `original.html` (`Archive.saveOriginal`): the raw HTML with its
   images and stylesheets downloaded and relinked to local copies, and everything executable (scripts, frames, event
   handlers) removed. Downloads are shared with the reader's images via one bounded `Assets` cache.

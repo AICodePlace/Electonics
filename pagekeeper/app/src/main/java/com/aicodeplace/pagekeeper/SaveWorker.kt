@@ -5,14 +5,18 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import androidx.work.Constraints
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
+import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import java.net.ConnectException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
 import net.dankito.readability4j.Readability4J
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -68,14 +72,49 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
             return Result.success()
         } catch (e: Exception) {
             if (isStopped || e.message == "paused") return Result.success() // user paused — keep PAUSED state
+            // Genuine connectivity trouble (no route / can't resolve host): don't fail and look
+            // frozen — let WorkManager retry with backoff so the save resumes on its own once the
+            // network is back, and show that we're waiting rather than stuck.
+            if (isConnectivityError(e) && runAttemptCount < MAX_NET_RETRIES) {
+                Store.setStage(ctx, id, STAGE_FETCH, "waiting for a connection…")
+                return Result.retry()
+            }
             val timedOut = e.message == "timed out"
-            Store.markError(ctx, id,
-                if (timedOut) "Timed out — the site may be rate-limiting. Tap to retry." else (e.message ?: "couldn’t load the page"))
-            notify(ctx, id, "Couldn’t save the page",
-                (if (timedOut) "Took too long (the site may be rate-limiting)" else (e.message ?: "")) + " · tap to retry")
+            val offline = isConnectivityError(e)
+            Store.markError(ctx, id, when {
+                offline -> "No connection — tap to retry."
+                timedOut -> "Timed out — the site may be rate-limiting. Tap to retry."
+                else -> e.message ?: "couldn’t load the page"
+            })
+            notify(ctx, id, "Couldn’t save the page", when {
+                offline -> "No connection · tap to retry"
+                timedOut -> "Took too long (the site may be rate-limiting) · tap to retry"
+                else -> (e.message ?: "") + " · tap to retry"
+            })
             MainActivity.notifyChanged(ctx)
             return Result.success()
         }
+    }
+
+    private fun isConnectivityError(e: Throwable): Boolean =
+        e is UnknownHostException || e is ConnectException ||
+            e.cause?.let { it is UnknownHostException || it is ConnectException } == true
+
+    // Expedited work runs as a short-lived foreground service on Android < 12, which needs this.
+    override fun getForegroundInfo(): ForegroundInfo {
+        val ctx = applicationContext
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(PROGRESS_CHANNEL, "Saving pages", NotificationManager.IMPORTANCE_LOW)
+                .apply { description = "Shown briefly while a page is being saved" })
+        val n = android.app.Notification.Builder(ctx, PROGRESS_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_save)
+            .setContentTitle("Saving a page…")
+            .setContentText(Store.hostOf(inputData.getString("url") ?: ""))
+            .setColor(0xFF2C6BED.toInt())
+            .setOngoing(true)
+            .build()
+        return ForegroundInfo((inputData.getString("id") ?: "save").hashCode(), n)
     }
 
     private fun looksLikeHtml(p: Fetcher.Response): Boolean =
@@ -175,6 +214,9 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     companion object {
         // Whole-save timeout. The user asked for ~1–2 minutes; we use 2 so bigger pages still finish.
         const val SAVE_TIMEOUT_MS = 120_000L
+        // How many times to retry a save that failed for lack of a connection before giving up.
+        private const val MAX_NET_RETRIES = 8
+        private const val PROGRESS_CHANNEL = "saving"
 
         // Save steps, shown on the card so you can see where a save is (or where it stuck).
         // Keep in sync with the STEPS list in app.js.
@@ -184,11 +226,18 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         const val STAGE_ORIGINAL = 4   // archiving the original page
         const val STAGE_FINISH = 5     // finishing up
 
-        /** Each page's job is unique by id, so it can be cancelled (pause) and replaced (resume/retry). */
+        /**
+         * Each page's job is unique by id, so it can be cancelled (pause) and replaced (resume/retry).
+         * Expedited so it starts right away instead of being deferred by Doze/app-standby, and with
+         * no network constraint: the fetch itself handles connectivity (retrying when truly offline),
+         * so a save never sits waiting for the system to decide the network is "good enough" — the
+         * cause of saves that wouldn't start until you toggled Wi-Fi.
+         */
         fun enqueue(ctx: Context, id: String, url: String) {
             val req = OneTimeWorkRequestBuilder<SaveWorker>()
                 .setInputData(workDataOf("id" to id, "url" to url))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 15, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(ctx).enqueueUniqueWork(id, ExistingWorkPolicy.REPLACE, req)
         }

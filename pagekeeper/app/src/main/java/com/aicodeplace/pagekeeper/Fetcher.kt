@@ -53,6 +53,10 @@ object Fetcher {
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,image/*,*/*;q=0.8")
                 setRequestProperty("Accept-Language", "en,*;q=0.5")
                 setRequestProperty("Accept-Encoding", "gzip, deflate")
+                // Don't reuse pooled sockets: after a network blip a kept-alive connection can be
+                // half-dead and hang the next request until it times out (the classic "stuck until
+                // I toggle Wi-Fi"). A fresh connection each time avoids that.
+                setRequestProperty("Connection", "close")
             }
             try {
                 val code = c.responseCode
