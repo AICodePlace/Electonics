@@ -51,7 +51,7 @@ An Android app that saves pages for offline reading with a clean reader view. Sh
 Download [PageKeeper.apk](https://github.com/AICodePlace/Electonics/releases/download/pagekeeper-latest/PageKeeper.apk). See [`pagekeeper/README.md`](pagekeeper/README.md).
 
 # Router Monitor: MikroTik router stats (`routermon/`)
-Live download and upload speed, ping, CPU, memory and temperature graphs, plus interfaces, connected devices (with Wi-Fi signal) and the router log, for a MikroTik RouterBOARD over the RouterOS API. Enter the IP, username and password in Settings.
+Live download and upload speed, ping, CPU, memory and temperature graphs, plus interfaces, connected devices (with Wi-Fi signal), where each device's traffic goes (live connections by device and by site, incoming connections) and the router log, for a MikroTik RouterBOARD over the RouterOS API. Enter the IP, username and password in Settings.
 Download [RouterMonitor.apk](https://github.com/AICodePlace/electonics/releases/download/routermon-latest/RouterMonitor.apk). See [`routermon/README.md`](routermon/README.md).
 
 # Weather station: ESP8266 + forecast server (`weatherstation/`)

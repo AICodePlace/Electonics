@@ -31,6 +31,7 @@ You can also choose how often it updates (1, 2, 5 or 10 s), the ping target (def
 | **Dashboard** | Online or offline status, live **download and upload** speed, ping and packet loss (measured from the router), WAN port and its link speed, WAN IP, public IP and gateway, and data used since the router booted. **Graphs:** internet traffic, ping, CPU and memory, and temperature, over 1 min, 5 min, 15 min or 1 h. Touch or drag on a graph to read exact values. There is also a phone speed test (Cloudflare); watch the traffic graph while it runs. |
 | **Interfaces** | Every port, bridge, VLAN, Wi-Fi and PPPoE interface, with its live speed, a small graph, link speed and duplex. Tap one for a full graph, totals, addresses, errors and link-down count. |
 | **Devices** | Connected devices from the DHCP leases and the Wi-Fi registration table (wireless, wifi and CAPsMAN), with name, IP, MAC, Wi-Fi signal (dBm and bars), rate and connected time. |
+| **Traffic** | Where your devices' connections go, in five views. **Now:** every live connection as "device → site", with service, TCP state and speed (only the ones moving data, or all). **By device:** each device as a header with its connections listed under it; tap a header to fold it. **Sites:** every destination, which of your devices use it, and how much. **Incoming:** connections opened from the internet (port forwards, VPN) and where they are forwarded. **Router:** the router's own connections. Rows keep their place while the numbers update: new ones are added at the bottom, closed ones fade out for 15 s, and **Re-sort by speed** puts the busiest on top. **Pause** freezes the list, and search filters by device, site, IP or service. Names come from the router's DNS cache (e.g. `www.netflix.com`) or a reverse lookup. The connection table is read only while this tab is open. |
 | **Router** | Model, RouterOS version, firmware, CPU, serial and uptime, plus CPU, memory and storage meters, health (temperature and voltage), and the router log. |
 
 Graph history is kept while the app is open, about 2 hours at the 2 s setting. The app stops polling when it is in the background, so it uses no battery there.
@@ -48,6 +49,7 @@ Graph history is kept while the app is open, about 2 hours at the 2 s setting. T
 - RouterOS v6 and v7 health formats;
 - durations and rates;
 - WAN detection (DHCP, PPPoE, v6 gateway-status and failover);
+- connections: parsing, direction (outgoing, incoming, local, router), per-device and per-site summaries, DNS cache names with CNAMEs, IPv4/IPv6 subnets, and steady row order;
 - rate calculation, including counter resets;
 - the history ring buffer.
 ```
