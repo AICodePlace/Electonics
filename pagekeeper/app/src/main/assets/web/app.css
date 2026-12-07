@@ -70,6 +70,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .spin { display: inline-block; width: 13px; height: 13px; border: 2px solid rgba(188,208,255,.35); border-top-color: #bcd0ff; border-radius: 50%; animation: sp .7s linear infinite; vertical-align: -2px; }
 @keyframes sp { to { transform: rotate(360deg); } }
 
+/* save-progress checklist on a card */
+.card .c-steps { display: flex; flex-direction: column; gap: 8px; margin: 11px 0 3px; }
+.card .c-steps .st { display: flex; align-items: center; gap: 11px; font-size: 13px; color: var(--text-3); line-height: 1.2; }
+.card .c-steps .st-ic { width: 18px; height: 18px; display: grid; place-items: center; flex: none; }
+.card .c-steps .st-ic svg { width: 16px; height: 16px; }
+.card .c-steps .st.todo { opacity: .55; }
+.card .c-steps .st.done { color: var(--text-2); }
+.card .c-steps .st.done .st-ic { color: #35c48a; }
+.card .c-steps .st.active { color: var(--text); font-weight: 650; }
+.card .c-steps .st.active .st-ic { color: var(--accent); }
+.card .c-steps .st.paused { color: var(--text-2); font-weight: 600; }
+.card .c-steps .st.paused .st-ic { color: #f6c344; }
+.card .c-steps .st.fail { color: #ffb4b4; font-weight: 650; }
+.card .c-steps .st.fail .st-ic { color: var(--danger); }
+.card .c-steps .st-note { color: var(--text-3); font-weight: 400; margin-left: 2px; }
+
 /* empty */
 .empty { padding: 10vh 30px calc(var(--sab) + 40px); text-align: center; color: var(--text-2); }
 .empty[hidden] { display: none; }

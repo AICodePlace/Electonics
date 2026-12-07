@@ -42,6 +42,10 @@ stores it on the phone. No account, no server — everything stays on the device
   down to find where you were.
 - **Library.** A searchable list with the title, site, reading time and a thumbnail. Swipe into a page, or use the
   ⋯ menu to open the original in the browser, share the link, or delete.
+- **Live save progress.** While a page is saving, its card shows a step checklist — *Fetching the page → Reading the
+  article → Downloading images → Saving the original copy → Finishing up* — with a tick on each finished step, a
+  spinner (and an image count) on the one in flight, and the rest greyed out. If a save fails, a red ✕ marks the exact
+  step it stopped on, so you can see where it got stuck.
 - **Notification** when a shared page has finished saving (or if it couldn't be fetched — tap to retry).
 
 ## Install

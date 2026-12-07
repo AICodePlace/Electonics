@@ -33,6 +33,7 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
         val deadline = System.currentTimeMillis() + SAVE_TIMEOUT_MS
         val stop = { isStopped }
         try {
+            Store.setStage(ctx, id, STAGE_FETCH)
             val page = Fetcher.get(url, 30000, deadline = deadline, stop = stop)
             if (isStopped) return Result.success() // paused by the user; leave the state as-is
             if (!page.contentType.contains("html", true) && !looksLikeHtml(page)) {
@@ -42,15 +43,25 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
                 return Result.success()
             }
             val htmlText = page.text()
+            Store.setStage(ctx, id, STAGE_EXTRACT)
             val parsed = extract(htmlText, page.finalUrl)
             val assets = Assets(ctx, id, deadline, stop)
-            val meta = saveImagesAndContent(ctx, id, parsed, page.finalUrl, assets)
+            Store.setStage(ctx, id, STAGE_IMAGES)
+            var lastTick = 0L
+            val meta = saveImagesAndContent(ctx, id, parsed, page.finalUrl, assets) { done, total ->
+                val now = System.currentTimeMillis()
+                val live = done == total || now - lastTick > 400
+                if (live) lastTick = now
+                Store.setStage(ctx, id, STAGE_IMAGES, if (total > 0) "$done / $total images" else null, live)
+            }
             // full text for library search (article text + title + site)
             Store.writeSearchText(ctx, id, parsed.doc.text() + " " + meta.optString("title") + " " + meta.optString("site"))
             // the page as it was, for offline "Original" view (best-effort)
+            Store.setStage(ctx, id, STAGE_ORIGINAL)
             val hasOriginal = Archive.saveOriginal(ctx, id, htmlText, page.finalUrl, assets)
             meta.put("hasOriginal", hasOriginal)
             if (isStopped) return Result.success()
+            Store.setStage(ctx, id, STAGE_FINISH)
             Store.finishReady(ctx, id, meta)
             notify(ctx, id, "Saved for offline reading", meta.optString("title").ifEmpty { Store.hostOf(url) })
             MainActivity.notifyChanged(ctx)
@@ -105,13 +116,21 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     }
 
     /** Download the article's images into the page folder, rewrite their src, and write content.html. */
-    private fun saveImagesAndContent(ctx: Context, id: String, p: Parsed, url: String, assets: Assets): JSONObject {
+    private fun saveImagesAndContent(
+        ctx: Context, id: String, p: Parsed, url: String, assets: Assets,
+        onImage: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): JSONObject {
         var hero: String? = null
         var n = 0
-        for (img in p.doc.select("img")) {
+        val imgs = p.doc.select("img")
+        val total = imgs.size
+        onImage(0, total)
+        var done = 0
+        for (img in imgs) {
             val src = img.absUrl("src").ifEmpty { img.absUrl("data-src") }
             img.removeAttr("srcset"); img.removeAttr("data-src")
             val name = if (src.isNotBlank()) assets.fetch(src, imageOnly = true) else null
+            done++; onImage(done, total)
             if (name == null) { img.remove(); continue }
             img.attr("src", "/pages/$id/$name")
             if (hero == null && assets.sizeOf(name) > 8 * 1024) hero = "/pages/$id/$name"
@@ -156,6 +175,14 @@ class SaveWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     companion object {
         // Whole-save timeout. The user asked for ~1–2 minutes; we use 2 so bigger pages still finish.
         const val SAVE_TIMEOUT_MS = 120_000L
+
+        // Save steps, shown on the card so you can see where a save is (or where it stuck).
+        // Keep in sync with the STEPS list in app.js.
+        const val STAGE_FETCH = 1      // downloading the page
+        const val STAGE_EXTRACT = 2    // pulling out the article
+        const val STAGE_IMAGES = 3     // downloading images
+        const val STAGE_ORIGINAL = 4   // archiving the original page
+        const val STAGE_FINISH = 5     // finishing up
 
         /** Each page's job is unique by id, so it can be cancelled (pause) and replaced (resume/retry). */
         fun enqueue(ctx: Context, id: String, url: String) {

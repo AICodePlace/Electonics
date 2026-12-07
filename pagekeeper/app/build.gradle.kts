@@ -11,8 +11,8 @@ android {
         applicationId = "com.aicodeplace.pagekeeper"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8.0"
+        versionCode = 10
+        versionName = "1.9.0"
     }
 
     // A committed sideload key so every build installs as an update (personal use only).

@@ -10,8 +10,8 @@
     { id: "d1", state: "ready", title: "The quiet craft of writing readable code", site: "example.com",
       byline: "By A. Developer", excerpt: "Clarity beats cleverness. A look at how small naming and structure choices add up.",
       savedAt: Date.now() - 3600e3, wordCount: 1400, readingMin: 6, image: null, url: "https://example.com/readable-code" },
-    { id: "d2", state: "saving", title: "https://news.example.org/climate-report-2026", site: "news.example.org",
-      savedAt: Date.now() - 60e3, url: "https://news.example.org/climate-report-2026" },
+    { id: "d2", state: "saving", stage: 3, note: "4 / 11 images", title: "https://news.example.org/climate-report-2026",
+      site: "news.example.org", savedAt: Date.now() - 60e3, url: "https://news.example.org/climate-report-2026" },
   ];
   const demoHtml = "<p>Clarity beats cleverness. The best code reads like a short explanation of the problem it solves.</p><h2>Names carry weight</h2><p>A good name removes the need for a comment. A bad one invites a wrong guess.</p><blockquote>Write for the person who arrives at midnight with a pager going off.</blockquote><p>Structure is the other half: small functions, obvious data flow, few surprises.</p>";
   const bridge = {
@@ -201,6 +201,28 @@
   const STAR = `<svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z"/></svg>`;
   const CHECK = `<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const RIBBON = `<svg viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/></svg>`;
+  // The steps of a save, shown on the card so you can see where it is (or where it stuck).
+  // Keep in sync with the STAGE_* constants in SaveWorker.kt.
+  const STEPS = ["Fetching the page", "Reading the article", "Downloading images", "Saving the original copy", "Finishing up"];
+  const ST_DOT = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>`;
+  const ST_X = `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+  const ST_PAUSE = `<svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+  // A vertical checklist: steps before the current one are done, the current one is live
+  // (or failed / paused), and the rest wait. On error you can see exactly which step stopped.
+  function stepsHtml(it) {
+    const stage = it.stage || 1;
+    const kind = it.state === "error" ? "fail" : it.state === "paused" ? "paused" : "active";
+    let rows = "";
+    STEPS.forEach((label, i) => {
+      const n = i + 1;
+      const cls = n < stage ? "done" : n === stage ? kind : "todo";
+      const ic = cls === "done" ? CHECK : cls === "active" ? `<span class="spin"></span>`
+        : cls === "fail" ? ST_X : cls === "paused" ? ST_PAUSE : ST_DOT;
+      const note = (n === stage && it.note && cls !== "fail") ? ` <span class="st-note">${esc(it.note)}</span>` : "";
+      rows += `<div class="st ${cls}"><span class="st-ic">${ic}</span><span class="st-lb">${esc(label)}${note}</span></div>`;
+    });
+    return `<div class="c-steps">${rows}</div>`;
+  }
   function cardEl(it) {
     const c = document.createElement("div");
     const hasImg = it.state === "ready" && it.image;
@@ -215,8 +237,9 @@
         <h3 class="c-title">${esc(it.title || it.url)}</h3>
         ${it.excerpt ? `<div class="c-ex">${esc(it.excerpt)}</div>` : ""}
         ${(it.tags && it.tags.length) ? `<div class="c-tags">${it.tags.map((t) => `<span class="c-tag" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</div>` : ""}
+        ${busy ? stepsHtml(it) : ""}
         <div class="c-foot">
-          ${saving ? `<span class="chip saving"><span class="spin"></span> Saving…</span>${selecting ? "" : `<button class="cact" data-act="pause">Pause</button>`}` : ""}
+          ${saving && !selecting ? `<button class="cact" data-act="pause">Pause</button>` : ""}
           ${paused ? `<span class="chip paused">Paused</span>${selecting ? "" : `<button class="cact" data-act="resume">Resume</button>`}` : ""}
           ${error ? `<span class="chip error">Couldn’t save</span>${selecting ? "" : `<button class="cact" data-act="retry">Retry</button>`}` : ""}
           ${it.read ? `<span class="chip read">✓ Read</span>` : ""}

@@ -45,7 +45,23 @@ object Store {
             .put("site", hostOf(url))
             .put("savedAt", System.currentTimeMillis())
             .put("state", SAVING)
+            .put("stage", 1)
         writeMeta(ctx, id, m)
+    }
+
+    /**
+     * Record which step of the save is running (1-based), with an optional short detail
+     * (e.g. "3 / 12 images"), so the library can show exactly where a save is — and, if it
+     * errors, exactly where it stopped. Only annotates a page that is still saving.
+     */
+    @Synchronized
+    fun setStage(ctx: Context, id: String, stage: Int, note: String? = null, notify: Boolean = true) {
+        val m = readMeta(ctx, id) ?: return
+        if (m.optString("state") != SAVING) return
+        m.put("stage", stage)
+        if (note.isNullOrEmpty()) m.remove("note") else m.put("note", note)
+        writeMeta(ctx, id, m)
+        if (notify) MainActivity.notifyChanged(ctx)
     }
 
     @Synchronized
@@ -54,6 +70,8 @@ object Store {
         patch.keys().forEach { m.put(it, patch.get(it)) }
         m.put("state", READY)
         m.remove("error")
+        m.remove("stage")
+        m.remove("note")
         writeMeta(ctx, id, m)
     }
 
@@ -77,6 +95,7 @@ object Store {
     fun markSaving(ctx: Context, id: String) {
         val m = readMeta(ctx, id) ?: return
         m.put("state", SAVING).remove("error")
+        m.put("stage", 1).remove("note")
         writeMeta(ctx, id, m)
     }
 
