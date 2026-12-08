@@ -48,28 +48,36 @@
     saveUrl: function (url) { post("/api/saveUrl", { url: url }); },
     openOriginal: function (url) { post("/api/openExternal", { url: url }); },
     share: function (url, title) { post("/api/share", { url: url, title: title }); },
-  };
 
-  // Desktop-only: a small, unobtrusive link to the Sync & backup page (import/export).
-  // The phone uses the OS share sheet for this; on the desktop we add a tiny affordance.
-  function addSyncButton() {
-    if (document.getElementById("pk-sync-btn")) return;
-    var a = document.createElement("a");
-    a.id = "pk-sync-btn";
-    a.href = "/manage";
-    a.title = "Sync & backup (import / export)";
-    a.textContent = "⇅ Sync";
-    a.style.cssText = [
-      "position:fixed", "left:14px", "bottom:14px", "z-index:9999",
-      "background:#1e293cE6", "color:#cfe0ff", "border:1px solid #2d3d59",
-      "border-radius:20px", "padding:8px 14px", "font:600 13px/1 Inter,Ubuntu,sans-serif",
-      "text-decoration:none", "box-shadow:0 4px 14px #0007", "backdrop-filter:blur(4px)",
-    ].join(";");
-    document.body.appendChild(a);
-  }
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", addSyncButton);
-  } else {
-    addSyncButton();
-  }
+    // Backup & sync (the "Backup & sync" settings sheet calls these).
+    exportLibrary: function () {
+      // trigger a download of the whole library as a .zip
+      var a = document.createElement("a");
+      a.href = "/api/export"; a.download = "pagekeeper-backup.zip";
+      document.body.appendChild(a); a.click(); a.remove();
+    },
+    importLibrary: function () {
+      // pick a .zip and upload its bytes to the backend
+      var inp = document.createElement("input");
+      inp.type = "file"; inp.accept = ".zip"; inp.style.display = "none";
+      inp.addEventListener("change", function () {
+        var f = inp.files && inp.files[0];
+        if (!f) return;
+        var x = new XMLHttpRequest();
+        x.open("POST", "/api/import", true);
+        x.onload = function () {
+          try {
+            var d = JSON.parse(x.responseText);
+            window.alert("Imported " + (d.added || 0) + " page(s).");
+          } catch (e) {}
+          if (window.App && window.App.reload) window.App.reload();
+        };
+        x.send(f);
+        inp.remove();
+      });
+      document.body.appendChild(inp); inp.click();
+    },
+    getServer: function () { return get("/api/getServer"); },
+    setServer: function (addr) { post("/api/setServer", { addr: addr }); },
+  };
 })();

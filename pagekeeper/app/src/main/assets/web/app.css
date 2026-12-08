@@ -322,3 +322,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .titlesheet input, .tagsheet input { width: 100%; padding: 13px 14px; border-radius: 13px; border: 1px solid var(--card-line); background: rgba(255,255,255,.06); color: var(--text); font-size: 16px; outline: none; }
 .titlesheet input:focus, .tagsheet input:focus { border-color: rgba(90,141,255,.6); }
 .tagsheet input { margin-top: 4px; }
+
+/* backup & sync sheet */
+.settingssheet .setgroup { margin-top:16px; padding-top:16px; border-top:1px solid var(--card-line); }
+.settingssheet .setgroup:first-of-type { margin-top:6px; padding-top:0; border-top:0; }
+.settingssheet .setlabel { font-weight:700; font-size:13px; letter-spacing:.3px; margin-bottom:4px; color:var(--text); }
+.settingssheet #serverInput { width:100%; margin-top:4px; padding:13px 14px; border-radius:13px; border:1px solid var(--card-line); background:rgba(255,255,255,.06); color:var(--text); font-size:16px; outline:none; }
+.settingssheet #serverInput:focus { border-color:rgba(90,141,255,.6); }

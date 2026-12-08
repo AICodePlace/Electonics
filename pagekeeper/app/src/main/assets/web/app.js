@@ -33,6 +33,10 @@
     saveUrl: (u) => Native ? Native.saveUrl(u) : demo.unshift({ id: "x" + Date.now(), state: "saving", title: u, site: host(u), savedAt: Date.now(), url: u }),
     openOriginal: (u) => Native ? Native.openOriginal(u) : window.open(u, "_blank"),
     share: (u, t) => Native ? Native.share(u, t) : navigator.share && navigator.share({ url: u, title: t }),
+    exportLibrary: () => { if (Native && Native.exportLibrary) Native.exportLibrary(); },
+    importLibrary: () => { if (Native && Native.importLibrary) Native.importLibrary(); },
+    getServer: () => (Native && Native.getServer) ? Native.getServer() : (localStorage.getItem("pk_server") || ""),
+    setServer: (v) => { if (Native && Native.setServer) Native.setServer(v); else localStorage.setItem("pk_server", v || ""); },
   };
 
   // ---- helpers -------------------------------------------------------------
@@ -605,7 +609,7 @@
   }
   const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["gmenuScrim", "gmenu"], ["addScrim", "addSheet"],
     ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"], ["tagMgrScrim", "tagMgr"],
-    ["confirmScrim", "confirmSheet"]];
+    ["confirmScrim", "confirmSheet"], ["settingsScrim", "settingsSheet"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -1006,6 +1010,21 @@
     toast("Deleted");
     if (wasCurrent) show("library"); else refresh();
   });
+  // settings: backup & sync
+  function openSettings() {
+    try { $("serverInput").value = bridge.getServer() || ""; } catch (e) { $("serverInput").value = ""; }
+    openSheet("settingsScrim", "settingsSheet");
+  }
+  $("settingsBtn").addEventListener("click", openSettings);
+  $("settingsScrim").addEventListener("click", closeSheets);
+  $("exportBtn").addEventListener("click", () => { bridge.exportLibrary(); closeSheets(); });
+  $("importBtn").addEventListener("click", () => { bridge.importLibrary(); closeSheets(); });
+  $("serverSave").addEventListener("click", () => {
+    bridge.setServer($("serverInput").value.trim());
+    closeSheets(); toast("Saved");
+  });
+  $("serverInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("serverSave").click(); });
+
   function openAdd() { $("addInput").value = ""; openSheet("addScrim", "addSheet"); setTimeout(() => $("addInput").focus(), 250); }
   $("addBtn").addEventListener("click", openAdd);
   $("addBtn2").addEventListener("click", openAdd);

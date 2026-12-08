@@ -98,6 +98,28 @@ class MainActivity : Activity() {
         }
     }
 
+    @Deprecated("classic result API: this Activity is not a ComponentActivity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        when (requestCode) {
+            REQ_EXPORT -> Thread {
+                val n = runCatching { Backup.export(this, uri) }.getOrDefault(-1)
+                runOnUiThread { toastMsg(if (n >= 0) "Exported $n page(s)" else "Export failed") }
+            }.start()
+            REQ_IMPORT -> Thread {
+                val n = runCatching { Backup.import(this, uri) }.getOrDefault(-1)
+                runOnUiThread {
+                    if (n >= 0) { reload(); toastMsg("Imported $n page(s)") } else toastMsg("Import failed")
+                }
+            }.start()
+        }
+    }
+
+    private fun toastMsg(s: String) =
+        android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
+
     private fun pushInsets() = web.evaluateJavascript("window.App && App.insets($insetTop, $insetBottom)", null)
     private fun reload() = web.evaluateJavascript("window.App && App.reload && App.reload()", null)
     private fun openExternally(url: String) =
@@ -161,9 +183,40 @@ class MainActivity : Activity() {
             startActivity(Intent.createChooser(s, "Share link"))
         }
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
+
+        // ---- backup / sync (desktop interop) --------------------------------
+        /** Export the whole library to a .zip the user picks (Storage Access Framework). */
+        @JavascriptInterface fun exportLibrary() = runOnUiThread {
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, "pagekeeper-backup.zip")
+            runCatching { @Suppress("DEPRECATION") startActivityForResult(i, REQ_EXPORT) }
+                .onFailure { toastMsg("No file app to export to") }
+        }
+
+        /** Import a backup .zip the user picks, merging it into the library. */
+        @JavascriptInterface fun importLibrary() = runOnUiThread {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+            runCatching { @Suppress("DEPRECATION") startActivityForResult(i, REQ_IMPORT) }
+                .onFailure { toastMsg("No file app to import from") }
+        }
+
+        /** The sync service address the user has set (host[:port]); empty if none yet. */
+        @JavascriptInterface fun getServer(): String =
+            getSharedPreferences("pk", MODE_PRIVATE).getString("server", "") ?: ""
+
+        /** Remember the sync service address for the upcoming sync feature. */
+        @JavascriptInterface fun setServer(addr: String) {
+            getSharedPreferences("pk", MODE_PRIVATE).edit().putString("server", addr.trim()).apply()
+        }
     }
 
     companion object {
+        private const val REQ_EXPORT = 101
+        private const val REQ_IMPORT = 102
         @Volatile private var live: MainActivity? = null
         fun notifyChanged(ctx: android.content.Context) { live?.let { a -> a.runOnUiThread { a.reload() } } }
     }

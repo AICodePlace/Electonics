@@ -568,6 +568,21 @@ class App:
         self.store = Store(data_root())
         self.saver = Saver(self.store, self._changed)
         self._dirty = threading.Event()
+        self._config_file = data_root().parent / "config.json"
+
+    def _config(self) -> dict:
+        try:
+            return json.loads(self._config_file.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def get_server(self) -> str:
+        return self._config().get("server", "")
+
+    def set_server(self, addr: str):
+        cfg = self._config()
+        cfg["server"] = (addr or "").strip()
+        self._config_file.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
 
     def _changed(self):
         self._dirty.set()
@@ -756,6 +771,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             return self._json(self.app.read((q.get("id") or [""])[0]))
         if name == "version":
             return self._send(VERSION, 200, "text/plain; charset=utf-8")
+        if name == "getServer":
+            return self._send(self.app.get_server(), 200, "text/plain; charset=utf-8")
         if name == "export":
             data = self.app.export_bytes()
             self.send_response(200)
@@ -801,6 +818,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             _open_external(b.get("url", ""))
         elif name == "share":
             _open_external(b.get("url", ""))
+        elif name == "setServer":
+            self.app.set_server(b.get("addr", ""))
         else:
             return self._send(b"not found", 404, "text/plain")
         return self._json({"ok": True})

@@ -17,7 +17,7 @@ imports here directly.
   bookmarks, tags, ratings, groups and full-text search — the whole phone UI.
 - **Sync & backup** (phased):
   - **Now:** export your library to a `.zip` and import one from your phone (or
-    another computer). Click **⇅ Sync** (bottom-left).
+    another computer). Open **⚙ Backup & sync** in the header.
   - **Next:** an optional self-hosted sync service (see *Roadmap*).
 
 Your library lives at `~/.local/share/pagekeeper/pages/<id>/` — one folder per
@@ -58,13 +58,13 @@ cp pagekeeper-desktop.desktop ~/.local/share/applications/
 
 ## Moving your phone library across
 
-1. On the phone, export your library (PageKeeper → backup) to a `.zip`.
-   *(The phone-side Export button ships in the next PageKeeper app update — see
-   Roadmap. The desktop can already import any PageKeeper `pages/` zip.)*
+1. On the phone, open PageKeeper (v1.12.0+) → the **⚙ Backup & sync** button in
+   the header → **Export…**, and save the `.zip`.
 2. Copy the `.zip` to this computer.
-3. In the desktop app, click **⇅ Sync** → **Choose backup file…** and pick it.
+3. In the desktop app, open **⚙ Backup & sync** → **Import…** and pick it.
 
-Export works the same way in reverse: **⇅ Sync → Download backup (.zip)**.
+Export works the same way in reverse (**⚙ Backup & sync → Export…**), and you can
+import a desktop backup back onto the phone.
 
 ## How it's built
 

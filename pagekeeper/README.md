@@ -52,6 +52,10 @@ stores it on the phone. No account, no server — everything stays on the device
   spinner (and an image count) on the one in flight, and the rest greyed out. If a save fails, a red ✕ marks the exact
   step it stopped on, so you can see where it got stuck.
 - **Notification** when a shared page has finished saving (or if it couldn't be fetched — tap to retry).
+- **Backup & sync.** The **⚙** button in the header opens *Backup & sync*: **Export** your whole library to a `.zip`
+  (or **Import** one back) — the same format the [desktop app](../pagekeeperdesktop/) uses, so your library moves
+  between phone and computer unchanged. You can also set a **sync server** address for the upcoming self-hosted
+  automatic sync.
 
 ## Install
 
