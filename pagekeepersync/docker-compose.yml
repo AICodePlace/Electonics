@@ -1,0 +1,18 @@
+services:
+  pagekeeper-sync:
+    build: .
+    image: pagekeeper-sync
+    container_name: pagekeeper-sync
+    restart: unless-stopped
+    ports:
+      # host:container — change the left side if 8000 is taken on your server.
+      - "8000:8000"
+    environment:
+      # REQUIRED. Generate one with:  openssl rand -hex 24
+      # Prefer putting it in a .env file next to this compose file (PAGEKEEPER_TOKEN=...).
+      PAGEKEEPER_TOKEN: "${PAGEKEEPER_TOKEN:?set PAGEKEEPER_TOKEN, e.g. in a .env file}"
+    volumes:
+      - pagekeeper-data:/data
+
+volumes:
+  pagekeeper-data:

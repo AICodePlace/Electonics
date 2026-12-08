@@ -228,11 +228,14 @@
   </div>
   <div class="setgroup">
     <div class="setlabel">Sync server</div>
-    <p class="hint">For syncing across devices through your own server. Enter its address, e.g. <b>192.168.1.50:8000</b>. Automatic sync is coming soon.</p>
+    <p class="hint">Sync your library across devices through your own server. Enter its address, e.g. <b>192.168.1.50:8000</b>, and the shared token.</p>
     <input id="serverInput" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="host or IP[:port]">
+    <input id="tokenInput" type="password" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Shared token">
     <div class="add-actions">
-      <button class="btn" id="serverSave">Save address</button>
+      <button class="btn ghost" id="syncNowBtn">Sync now</button>
+      <button class="btn" id="serverSave">Save</button>
     </div>
+    <p class="hint" id="syncStatus"></p>
   </div>
 </div>
 

@@ -36,6 +36,10 @@ class MainActivity : Activity() {
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
 
+        // Keep the library in step with a self-hosted sync server in the background (no-op until one
+        // is configured in Settings).
+        SyncWorker.schedule(this)
+
         web = WebView(this)
         web.setBackgroundColor(Color.parseColor("#0F1726"))
         web.overScrollMode = View.OVER_SCROLL_NEVER
@@ -211,6 +215,33 @@ class MainActivity : Activity() {
         /** Remember the sync service address for the upcoming sync feature. */
         @JavascriptInterface fun setServer(addr: String) {
             getSharedPreferences("pk", MODE_PRIVATE).edit().putString("server", addr.trim()).apply()
+        }
+
+        /** The shared sync token the user has set; empty if none yet. */
+        @JavascriptInterface fun getToken(): String =
+            getSharedPreferences("pk", MODE_PRIVATE).getString("token", "") ?: ""
+
+        /** Remember the shared sync token (the same value the server is started with). */
+        @JavascriptInterface fun setToken(token: String) {
+            getSharedPreferences("pk", MODE_PRIVATE).edit().putString("token", token.trim()).apply()
+        }
+
+        /** A short line describing the last sync ("Not synced yet" until one runs). */
+        @JavascriptInterface fun getSyncStatus(): String =
+            getSharedPreferences("pk", MODE_PRIVATE).getString("sync_status", "Not synced yet") ?: "Not synced yet"
+
+        /**
+         * Sync now, on a background thread (the UI polls getSyncStatus). Stores a short status line
+         * and refreshes the library when pages changed.
+         */
+        @JavascriptInterface fun syncNow() {
+            val prefs = getSharedPreferences("pk", MODE_PRIVATE)
+            prefs.edit().putString("sync_status", "Syncing…").apply()
+            Thread {
+                val r = Sync.run(this@MainActivity, getServer(), getToken())
+                prefs.edit().putString("sync_status", r.summary()).apply()
+                runOnUiThread { if (r.ok) toastMsg("Synced") }
+            }.start()
         }
     }
 

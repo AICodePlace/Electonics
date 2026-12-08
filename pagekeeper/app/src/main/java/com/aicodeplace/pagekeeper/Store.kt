@@ -22,7 +22,8 @@ object Store {
 
     fun root(ctx: Context): File = File(ctx.filesDir, "pages").apply { mkdirs() }
     fun dir(ctx: Context, id: String): File = File(root(ctx), id)
-    private fun metaFile(ctx: Context, id: String) = File(dir(ctx, id), "meta.json")
+    fun metaFile(ctx: Context, id: String) = File(dir(ctx, id), "meta.json")
+    private fun tombstonesFile(ctx: Context) = File(ctx.filesDir, "tombstones.json")
     fun contentFile(ctx: Context, id: String) = File(dir(ctx, id), "content.html")
     fun originalFile(ctx: Context, id: String) = File(dir(ctx, id), "original.html")
     private fun searchFile(ctx: Context, id: String) = File(dir(ctx, id), "search.txt")
@@ -178,9 +179,63 @@ object Store {
         return runCatching { JSONObject(f.readText()) }.getOrNull()
     }
 
-    private fun writeMeta(ctx: Context, id: String, m: JSONObject) {
+    private fun writeMeta(ctx: Context, id: String, m: JSONObject) = writeMeta(ctx, id, m, true)
+
+    /**
+     * Persist a page's meta. When [touch] (the default) it stamps updatedAt with "now", so any
+     * local edit is newer than the copy on the sync server. The sync client pulls remote pages
+     * with touch=false to keep the server's updatedAt, so last-write-wins stays correct.
+     */
+    @Synchronized
+    fun writeMeta(ctx: Context, id: String, m: JSONObject, touch: Boolean) {
+        if (touch) m.put("updatedAt", System.currentTimeMillis())
         dir(ctx, id).mkdirs()
         metaFile(ctx, id).writeText(m.toString())
+    }
+
+    // ---- sync: timestamps, tombstones and the manifest -------------------------------------
+
+    @Synchronized
+    fun readTombstones(ctx: Context): JSONObject {
+        val f = tombstonesFile(ctx)
+        if (!f.exists()) return JSONObject()
+        return runCatching { JSONObject(f.readText()) }.getOrDefault(JSONObject())
+    }
+
+    @Synchronized
+    fun addTombstone(ctx: Context, id: String, ts: Long = System.currentTimeMillis()) {
+        val t = readTombstones(ctx)
+        // keep the newest deletion time if one is already recorded
+        if (ts >= t.optLong(id, 0L)) t.put(id, ts)
+        tombstonesFile(ctx).writeText(t.toString())
+    }
+
+    /** Drop a tombstone once a page with that id exists again (e.g. pulled back from the server). */
+    @Synchronized
+    fun clearTombstone(ctx: Context, id: String) {
+        val t = readTombstones(ctx)
+        if (t.has(id)) { t.remove(id); tombstonesFile(ctx).writeText(t.toString()) }
+    }
+
+    /** updatedAt for a READY page; falls back to savedAt for pages saved before sync existed. */
+    fun updatedAt(ctx: Context, id: String): Long = readMeta(ctx, id)?.let { stamp(it) } ?: 0L
+
+    private fun stamp(m: JSONObject): Long {
+        val u = m.optLong("updatedAt", 0L)
+        return if (u > 0L) u else m.optLong("savedAt", 0L)
+    }
+
+    /**
+     * What this device holds, for a sync diff:
+     *   { "pages": { id: updatedAt (READY only) }, "tombstones": { id: deletedAt } }
+     */
+    fun manifest(ctx: Context): JSONObject {
+        val pages = JSONObject()
+        root(ctx).listFiles { f -> f.isDirectory }?.forEach { d ->
+            val m = readMeta(ctx, d.name) ?: return@forEach
+            if (m.optString("state") == READY) pages.put(d.name, stamp(m))
+        }
+        return JSONObject().put("pages", pages).put("tombstones", readTombstones(ctx))
     }
 
     // Manual order when set ("pos"), otherwise newest first. Smaller sorts higher.
@@ -228,9 +283,14 @@ object Store {
     }
 
     @Synchronized
-    fun delete(ctx: Context, id: String) {
+    fun delete(ctx: Context, id: String) = delete(ctx, id, true)
+
+    /** Delete a page; when [tombstone] (default) record the deletion so it propagates on sync. */
+    @Synchronized
+    fun delete(ctx: Context, id: String, tombstone: Boolean) {
         if (id.contains("/") || id.contains("..")) return
         dir(ctx, id).deleteRecursively()
+        if (tombstone) addTombstone(ctx, id)
     }
 
     fun hostOf(url: String): String = runCatching {

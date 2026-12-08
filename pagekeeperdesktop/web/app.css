@@ -327,5 +327,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .settingssheet .setgroup { margin-top:16px; padding-top:16px; border-top:1px solid var(--card-line); }
 .settingssheet .setgroup:first-of-type { margin-top:6px; padding-top:0; border-top:0; }
 .settingssheet .setlabel { font-weight:700; font-size:13px; letter-spacing:.3px; margin-bottom:4px; color:var(--text); }
-.settingssheet #serverInput { width:100%; margin-top:4px; padding:13px 14px; border-radius:13px; border:1px solid var(--card-line); background:rgba(255,255,255,.06); color:var(--text); font-size:16px; outline:none; }
-.settingssheet #serverInput:focus { border-color:rgba(90,141,255,.6); }
+.settingssheet #serverInput, .settingssheet #tokenInput { width:100%; margin-top:8px; padding:13px 14px; border-radius:13px; border:1px solid var(--card-line); background:rgba(255,255,255,.06); color:var(--text); font-size:16px; outline:none; }
+.settingssheet #serverInput:focus, .settingssheet #tokenInput:focus { border-color:rgba(90,141,255,.6); }
+.settingssheet #syncStatus { margin:10px 2px 0; color:var(--muted, #93a0b7); font-size:13px; }

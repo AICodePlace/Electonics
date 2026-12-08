@@ -37,6 +37,10 @@
     importLibrary: () => { if (Native && Native.importLibrary) Native.importLibrary(); },
     getServer: () => (Native && Native.getServer) ? Native.getServer() : (localStorage.getItem("pk_server") || ""),
     setServer: (v) => { if (Native && Native.setServer) Native.setServer(v); else localStorage.setItem("pk_server", v || ""); },
+    getToken: () => (Native && Native.getToken) ? Native.getToken() : (localStorage.getItem("pk_token") || ""),
+    setToken: (v) => { if (Native && Native.setToken) Native.setToken(v); else localStorage.setItem("pk_token", v || ""); },
+    syncNow: () => { if (Native && Native.syncNow) Native.syncNow(); },
+    syncStatus: () => (Native && Native.getSyncStatus) ? Native.getSyncStatus() : "",
   };
 
   // ---- helpers -------------------------------------------------------------
@@ -1013,17 +1017,35 @@
   // settings: backup & sync
   function openSettings() {
     try { $("serverInput").value = bridge.getServer() || ""; } catch (e) { $("serverInput").value = ""; }
+    try { $("tokenInput").value = bridge.getToken() || ""; } catch (e) { $("tokenInput").value = ""; }
+    try { $("syncStatus").textContent = bridge.syncStatus() || ""; } catch (e) { $("syncStatus").textContent = ""; }
     openSheet("settingsScrim", "settingsSheet");
+  }
+  function saveSync() {
+    bridge.setServer($("serverInput").value.trim());
+    bridge.setToken($("tokenInput").value.trim());
   }
   $("settingsBtn").addEventListener("click", openSettings);
   $("settingsScrim").addEventListener("click", closeSheets);
   $("exportBtn").addEventListener("click", () => { bridge.exportLibrary(); closeSheets(); });
   $("importBtn").addEventListener("click", () => { bridge.importLibrary(); closeSheets(); });
-  $("serverSave").addEventListener("click", () => {
-    bridge.setServer($("serverInput").value.trim());
-    closeSheets(); toast("Saved");
+  $("serverSave").addEventListener("click", () => { saveSync(); closeSheets(); toast("Saved"); });
+  $("syncNowBtn").addEventListener("click", () => {
+    saveSync();
+    bridge.syncNow();
+    $("syncStatus").textContent = "Syncing…";
+    toast("Syncing…");
+    // reflect the result shortly after, and refresh the library
+    let n = 0;
+    const poll = setInterval(() => {
+      n++;
+      try { $("syncStatus").textContent = bridge.syncStatus() || ""; } catch (e) {}
+      refresh();
+      if (n >= 8) clearInterval(poll);
+    }, 1500);
   });
-  $("serverInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("serverSave").click(); });
+  $("serverInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("tokenInput").focus(); });
+  $("tokenInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("serverSave").click(); });
 
   function openAdd() { $("addInput").value = ""; openSheet("addScrim", "addSheet"); setTimeout(() => $("addInput").focus(), 250); }
   $("addBtn").addEventListener("click", openAdd);

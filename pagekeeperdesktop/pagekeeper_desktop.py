@@ -107,12 +107,41 @@ class Store:
         except Exception:
             return None
 
-    def _write_meta(self, pid: str, m: dict):
+    def _write_meta(self, pid: str, m: dict, touch: bool = True):
+        # touch=True stamps updatedAt (used by sync for last-write-wins). Writes that
+        # apply a remote copy keep the remote's updatedAt and pass touch=False.
+        if touch:
+            m["updatedAt"] = int(time.time() * 1000)
         d = self.dir(pid)
         d.mkdir(parents=True, exist_ok=True)
         tmp = d / "meta.json.tmp"
         tmp.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self._meta_file(pid))
+
+    # ---- sync bookkeeping (updatedAt above; tombstones here)
+    def _tombstones_file(self) -> Path:
+        return self.root.parent / "tombstones.json"
+
+    def read_tombstones(self) -> dict:
+        try:
+            return json.loads(self._tombstones_file().read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def add_tombstone(self, pid: str, ts: int = None):
+        with self._lock:
+            t = self.read_tombstones()
+            t[pid] = int(ts if ts is not None else time.time() * 1000)
+            self._tombstones_file().write_text(json.dumps(t, ensure_ascii=False),
+                                               encoding="utf-8")
+
+    def manifest(self) -> dict:
+        pages = {}
+        for m in self._all_metas():
+            # only sync finished pages; a save in flight syncs once it's ready
+            if m.get("state") == READY:
+                pages[m["id"]] = int(m.get("updatedAt", m.get("savedAt", 0)))
+        return {"pages": pages, "tombstones": self.read_tombstones()}
 
     def write_search_text(self, pid: str, text: str):
         self.dir(pid).mkdir(parents=True, exist_ok=True)
@@ -288,11 +317,13 @@ class Store:
                 out.append(pid)
         return out
 
-    def delete(self, pid):
+    def delete(self, pid, tombstone: bool = True):
         if "/" in pid or ".." in pid:
             return
         import shutil
         shutil.rmtree(self.dir(pid), ignore_errors=True)
+        if tombstone:
+            self.add_tombstone(pid)
 
 
 # ----------------------------------------------------------------- the saver
@@ -551,6 +582,108 @@ class Saver:
         return True
 
 
+def _server_base(addr: str) -> str:
+    addr = (addr or "").strip().rstrip("/")
+    if not addr:
+        return ""
+    if not re.match(r"^https?://", addr):
+        addr = "http://" + addr
+    return addr
+
+
+def _page_zip_bytes(store: "Store", pid: str) -> bytes:
+    d = store.dir(pid)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(d.rglob("*")):
+            if f.is_file():
+                z.write(f, str(f.relative_to(d)))
+    return buf.getvalue()
+
+
+def _write_page_zip(store: "Store", pid: str, data: bytes):
+    import shutil
+    d = store.dir(pid)
+    shutil.rmtree(d, ignore_errors=True)
+    d.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for name in z.namelist():
+            if name.endswith("/"):
+                continue
+            parts = [p for p in name.replace("\\", "/").split("/") if p and p != ".."]
+            if not parts:
+                continue
+            out = d / Path(*parts)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(name) as src:
+                out.write_bytes(src.read())
+
+
+def _sync_once(store: "Store", server: str, token: str) -> dict:
+    """Two-way, last-write-wins sync of the local library with the server."""
+    res = {"pulled": 0, "pushed": 0, "deleted_local": 0, "deleted_remote": 0, "error": ""}
+    base = _server_base(server)
+    if not base:
+        res["error"] = "no server set"
+        return res
+    if not token:
+        res["error"] = "no token set"
+        return res
+    headers = {"Authorization": "Bearer " + token}
+    try:
+        r = requests.get(base + "/manifest", headers=headers, timeout=20)
+        if r.status_code == 401:
+            res["error"] = "wrong token"
+            return res
+        r.raise_for_status()
+        remote = r.json()
+    except Exception as e:
+        res["error"] = str(e)
+        return res
+
+    local = store.manifest()
+    lp, lt = local["pages"], local["tombstones"]
+    rp, rt = remote.get("pages", {}), remote.get("tombstones", {})
+    ids = set(lp) | set(rp) | set(lt) | set(rt)
+
+    for pid in ids:
+        lu, ru = lp.get(pid), rp.get(pid)
+        lts, rts = lt.get(pid), rt.get(pid)
+        newest_page = max([t for t in (lu, ru) if t is not None], default=-1)
+        newest_tomb = max([t for t in (lts, rts) if t is not None], default=-1)
+        try:
+            if newest_tomb > newest_page:
+                # a deletion is the most recent fact about this page
+                if lu is not None:               # still present locally -> remove
+                    store.delete(pid, tombstone=False)
+                    store.add_tombstone(pid, newest_tomb)
+                    res["deleted_local"] += 1
+                elif (lts or -1) < newest_tomb:
+                    store.add_tombstone(pid, newest_tomb)
+                if ru is not None or (rts or -1) < newest_tomb:
+                    requests.delete(base + "/page/" + pid, headers={
+                        **headers, "X-Deleted-At": str(newest_tomb)}, timeout=30)
+                    if ru is not None:
+                        res["deleted_remote"] += 1
+            elif newest_page >= 0:
+                if lu is None or (ru is not None and ru > lu):
+                    # pull the server's newer/only copy
+                    rr = requests.get(base + "/page/" + pid, headers=headers, timeout=60)
+                    rr.raise_for_status()
+                    _write_page_zip(store, pid, rr.content)
+                    res["pulled"] += 1
+                elif ru is None or lu > ru:
+                    # push our newer/only copy
+                    requests.put(base + "/page/" + pid, headers={
+                        **headers, "X-Updated-At": str(lu),
+                        "Content-Type": "application/zip"},
+                        data=_page_zip_bytes(store, pid), timeout=120)
+                    res["pushed"] += 1
+        except Exception as e:
+            res["error"] = str(e)
+    return res
+
+
 def _looks_html(text: str) -> bool:
     head = (text or "")[:1000].lower()
     return "<html" in head or "<!doctype html" in head
@@ -583,6 +716,49 @@ class App:
         cfg = self._config()
         cfg["server"] = (addr or "").strip()
         self._config_file.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+
+    def get_token(self) -> str:
+        return self._config().get("token", "")
+
+    def set_token(self, token: str):
+        cfg = self._config()
+        cfg["token"] = (token or "").strip()
+        self._config_file.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+
+    # ---- sync client (last-write-wins against the sync server) --------------
+    def sync_status(self) -> str:
+        return getattr(self, "_sync_status", "Not synced yet")
+
+    def sync_async(self):
+        if getattr(self, "_syncing", False):
+            return
+        threading.Thread(target=self.sync, daemon=True).start()
+
+    def start_auto_sync(self, interval=300):
+        def loop():
+            while True:
+                if self.get_server() and self.get_token():
+                    try:
+                        self.sync()
+                    except Exception:
+                        pass
+                time.sleep(interval)
+        threading.Thread(target=loop, daemon=True).start()
+
+    def sync(self) -> dict:
+        self._syncing = True
+        try:
+            res = _sync_once(self.store, self.get_server(), self.get_token())
+            if res.get("error"):
+                self._sync_status = "Sync failed: " + res["error"]
+            else:
+                self._sync_status = (
+                    f"Synced just now · {res['pulled']} in, {res['pushed']} out, "
+                    f"{res['deleted_local'] + res['deleted_remote']} removed")
+            self._changed()
+            return res
+        finally:
+            self._syncing = False
 
     def _changed(self):
         self._dirty.set()
@@ -773,6 +949,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             return self._send(VERSION, 200, "text/plain; charset=utf-8")
         if name == "getServer":
             return self._send(self.app.get_server(), 200, "text/plain; charset=utf-8")
+        if name == "getToken":
+            return self._send(self.app.get_token(), 200, "text/plain; charset=utf-8")
+        if name == "getSyncStatus":
+            return self._send(self.app.sync_status(), 200, "text/plain; charset=utf-8")
         if name == "export":
             data = self.app.export_bytes()
             self.send_response(200)
@@ -820,6 +1000,10 @@ class ApiHandler(BaseHTTPRequestHandler):
             _open_external(b.get("url", ""))
         elif name == "setServer":
             self.app.set_server(b.get("addr", ""))
+        elif name == "setToken":
+            self.app.set_token(b.get("token", ""))
+        elif name == "syncNow":
+            self.app.sync_async()
         else:
             return self._send(b"not found", 404, "text/plain")
         return self._json({"ok": True})
@@ -983,6 +1167,7 @@ def run_pywebview(app: App, port: int) -> bool:
 def main():
     app = App()
     httpd, port = start_server(app)
+    app.start_auto_sync()
 
     if os.environ.get("PAGEKEEPER_NO_GUI"):
         print(f"PageKeeper backend on http://127.0.0.1:{port}/ (no GUI)")
