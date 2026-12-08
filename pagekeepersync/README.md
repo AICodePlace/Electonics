@@ -4,11 +4,9 @@ A tiny, self-hosted server that keeps your PageKeeper library in sync across you
 phone and desktop. You run it on a server (or any always-on machine) you control,
 point both apps at it, and your saved pages flow between them.
 
-- **Add-only.** Every page carries an `updatedAt` time and the newest version of a
-  page wins, so edits propagate. A page that exists on one device and not the other
-  is simply copied across. Sync **never deletes** — removing a page in an app is
-  local only, and if another synced device still has it, it comes back on the next
-  sync. Nothing is ever lost through syncing.
+- **Last-write-wins per page.** Every page carries an `updatedAt` time; deletions
+  are remembered as tombstones. The most recent change wins, so edits and deletes
+  on either device propagate to the other.
 - **Single user, one shared token.** Every request must carry the same secret
   token. Keep it private; anyone with it can read and change your library.
 - **No dependencies.** Pure Python standard library — one file, `server.py`.
@@ -90,11 +88,10 @@ All requests authenticate with `Authorization: Bearer <token>` (or `X-PK-Token: 
 | Method & path | Purpose |
 |---|---|
 | `GET /health` | Liveness check (`{"ok": true}`), no auth. |
-| `GET /manifest` | `{"pages": {id: updatedAt}}` |
+| `GET /manifest` | `{"pages": {id: updatedAt}, "tombstones": {id: deletedAt}}` |
 | `GET /page/<id>` | Zip of that page's files. |
 | `PUT /page/<id>` | Upload a page zip; header `X-Updated-At: <ms>`. |
-
-There is no delete endpoint: the library is add-only by design.
+| `DELETE /page/<id>` | Record a deletion; header `X-Deleted-At: <ms>`. |
 
 ## Backups
 

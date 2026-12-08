@@ -20,9 +20,9 @@ imports here directly.
     computer). Open **⚙ Backup & sync** in the header.
   - Or sync automatically through your own self-hosted server (see
     [`../pagekeepersync/`](../pagekeepersync/README.md)): set its address and shared
-    token in **⚙ Backup & sync**. Sync is **add-only** — the newest copy of a page
-    wins and a page on only one device is copied to the other; it never deletes, so
-    nothing is lost through syncing.
+    token in **⚙ Backup & sync**. Last-write-wins per page — the newest copy wins,
+    a page on only one device is copied to the other, and deleting a page in an app
+    removes it everywhere.
 
 Your library lives at `~/.local/share/pagekeeper/pages/<id>/` — one folder per
 page (`meta.json`, `content.html`, images, `search.txt`, `original.html`),
@@ -88,5 +88,5 @@ import a desktop backup back onto the phone.
   is a one-tap `.zip`.
 - **Phase 2 (done):** an optional self-hosted **sync service** — deploy a small
   server ([`../pagekeepersync/`](../pagekeepersync/README.md)) and have the phone and
-  desktop sync automatically through it. Add-only: the newest copy of a page wins
-  and pages are never deleted by syncing.
+  desktop sync automatically through it. Last-write-wins per page; deleting a page in
+  an app removes it everywhere.
