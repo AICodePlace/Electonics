@@ -113,5 +113,8 @@ A desktop media browser for Ubuntu/Linux: folder tree on the left, large cached 
 Run it with `cd fastmedia && ./run.sh`. See [`fastmedia/README.md`](fastmedia/README.md).
 
 # PageKeeper for the desktop (`pagekeeperdesktop/`)
-The PageKeeper read-it-later app for Ubuntu/Linux, reusing the phone app's exact UI and on-disk format. Save pages for offline reading, read them in a clean reader, and move your library between phone and desktop with `.zip` import/export (a self-hosted sync service is planned). Python; opens in a Chromium app-mode window.
+The PageKeeper read-it-later app for Ubuntu/Linux, reusing the phone app's exact UI and on-disk format. Save pages for offline reading, read them in a clean reader, and move your library between phone and desktop with `.zip` import/export or the self-hosted sync service. Python; opens in a Chromium app-mode window.
 Run it with `cd pagekeeperdesktop && ./run.sh`. See [`pagekeeperdesktop/README.md`](pagekeeperdesktop/README.md).
+
+# PageKeeper Sync (`pagekeepersync/`)
+A tiny, dependency-free self-hosted server that keeps your PageKeeper library in sync between phone and desktop (last-write-wins per page, one shared token). Run it with Docker (`docker compose up -d --build`), then set the server address and token in each app's **Settings → Backup & sync**. See [`pagekeepersync/README.md`](pagekeepersync/README.md).
