@@ -21,6 +21,8 @@ the folder.
   - GIFs: animated playback.
   - Videos: play/pause, seek slider, time readout, audio.
   - **Previous / Next** at the bottom to step through the folder's files.
+  - A **filmstrip** along the bottom showing the 5 files before and 5 after the
+    current one — click any thumbnail to jump straight to it.
 - Dark theme, keyboard shortcuts, and a clean single-window layout.
 
 ## Requirements

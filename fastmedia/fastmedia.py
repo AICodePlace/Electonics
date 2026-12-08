@@ -267,6 +267,48 @@ def _fmt_time(ms):
     return (f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}")
 
 
+class _FilmThumb(QFrame):
+    """One clickable thumbnail in the viewer's bottom filmstrip."""
+    clicked_index = Signal(int)
+    W, H = 108, 72
+
+    def __init__(self, index, name):
+        super().__init__()
+        self.index = index
+        self.setObjectName("fthumb")
+        self.setFixedSize(self.W, self.H)
+        self.setToolTip(name)
+        self.setCursor(Qt.PointingHandCursor)
+        self._cur = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self._lbl = QLabel()
+        self._lbl.setAlignment(Qt.AlignCenter)
+        lay.addWidget(self._lbl)
+        self._apply_style()
+
+    def set_image(self, img):
+        if img and not img.isNull():
+            pm = QPixmap.fromImage(img).scaled(
+                QSize(self.W - 4, self.H - 4), Qt.KeepAspectRatio,
+                Qt.SmoothTransformation)
+            self._lbl.setPixmap(pm)
+
+    def set_current(self, on):
+        self._cur = on
+        self._apply_style()
+
+    def _apply_style(self):
+        color = "#4c8dff" if self._cur else "#243049"
+        self.setStyleSheet(
+            "#fthumb{border:2px solid %s; border-radius:5px; background:#0b0e14;}"
+            % color)
+
+    def mousePressEvent(self, e):
+        self.clicked_index.emit(self.index)
+        super().mousePressEvent(e)
+
+
 class Viewer(QWidget):
     """Full-window viewer: image / gif / video, with Prev / Next and video controls."""
     closed = Signal()
@@ -275,6 +317,12 @@ class Viewer(QWidget):
         super().__init__()
         self.files = []
         self.index = -1
+        self._pool = QThreadPool.globalInstance()
+        self._film_box = 160
+        self._film_signals = _ThumbSignals()
+        self._film_signals.done.connect(self._on_film_thumb)
+        self._film_slots = {}
+        self._film_gen = 0
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -331,6 +379,13 @@ class Viewer(QWidget):
         c.addWidget(self.time)
         root.addWidget(self.ctl)
 
+        # filmstrip: up to 5 previous + current + 5 next, click to jump
+        self.strip = QWidget()
+        self._strip_lay = QHBoxLayout(self.strip)
+        self._strip_lay.setContentsMargins(12, 4, 12, 2)
+        self._strip_lay.setSpacing(6)
+        root.addWidget(self.strip)
+
         # bottom: Previous / Next
         nav = QHBoxLayout()
         nav.setContentsMargins(12, 8, 12, 12)
@@ -380,6 +435,50 @@ class Viewer(QWidget):
         else:
             self.stack.setCurrentWidget(self.image)
             self.image.clear_media()
+        self._build_strip()
+
+    # ---- filmstrip
+    def _build_strip(self):
+        # clear previous slots
+        while self._strip_lay.count():
+            it = self._strip_lay.takeAt(0)
+            w = it.widget()
+            if w:
+                w.deleteLater()
+        self._film_slots = {}
+        self._film_gen += 1
+        gen = self._film_gen
+        n = len(self.files)
+        if n <= 1:
+            self.strip.setVisible(False)
+            return
+        self.strip.setVisible(True)
+        window = 5  # how many files to show on each side
+        start = max(0, self.index - window)
+        end = min(n - 1, self.index + window)
+        self._strip_lay.addStretch(1)
+        for i in range(start, end + 1):
+            path = self.files[i]
+            t = _FilmThumb(i, Path(path).name)
+            t.clicked_index.connect(self.jump_to)
+            if i == self.index:
+                t.set_current(True)
+            self._strip_lay.addWidget(t)
+            self._film_slots.setdefault(path, []).append(t)
+            self._pool.start(_ThumbTask(path, gen, self._film_box, self._film_signals))
+        self._strip_lay.addStretch(1)
+
+    @Slot(str, int, QImage)
+    def _on_film_thumb(self, path, gen, img):
+        if gen != self._film_gen:
+            return
+        for t in self._film_slots.get(path, []):
+            t.set_image(img)
+
+    def jump_to(self, i):
+        if 0 <= i < len(self.files) and i != self.index:
+            self.index = i
+            self._load()
 
     def _stop_all(self):
         self.player.stop()
