@@ -102,3 +102,7 @@ Each app's workflow in `.github/workflows/` builds and publishes its APK automat
 # Laptop: Lenovo LOQ 15AHP10 on Ubuntu (`laptop/`)
 Specs, drivers and control tools (fans, thermal modes, GPU, battery, RGB, NPU) for the Lenovo LOQ 15AHP10 with the Ryzen 7 250.
 See [`laptop/LOQ-15AHP10-UBUNTU.md`](laptop/LOQ-15AHP10-UBUNTU.md).
+
+# FastMedia: fast media browser and viewer for Ubuntu (`fastmedia/`)
+A desktop media browser for Ubuntu/Linux: folder tree on the left, large cached thumbnails for photos, animated GIFs and videos on the right, and a built-in viewer/player with Previous/Next. Python + PySide6.
+Run it with `cd fastmedia && ./run.sh`. See [`fastmedia/README.md`](fastmedia/README.md).

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FastMedia
+Comment=Fast media browser and viewer for photos, videos and GIFs
+Exec=/PATH/TO/fastmedia/run.sh %f
+Icon=multimedia-photo-viewer
+Terminal=false
+Categories=Graphics;Viewer;AudioVideo;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/tiff;video/mp4;video/x-matroska;video/quicktime;video/webm;inode/directory;
