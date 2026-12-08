@@ -202,7 +202,7 @@ class ImageView(QLabel):
         super().__init__()
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(1, 1)
-        self.setStyleSheet("background:#0b0e14;")
+        self.setStyleSheet("background:#07090e;")
         self._pix = None
 
     def show_image(self, path):
@@ -229,7 +229,7 @@ class GifView(QLabel):
         super().__init__()
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(1, 1)
-        self.setStyleSheet("background:#0b0e14;")
+        self.setStyleSheet("background:#07090e;")
         self._movie = None
         self._native = QSize()
 
@@ -270,7 +270,7 @@ def _fmt_time(ms):
 class _FilmThumb(QFrame):
     """One clickable thumbnail in the viewer's bottom filmstrip."""
     clicked_index = Signal(int)
-    W, H = 108, 72
+    W, H = 118, 80
 
     def __init__(self, index, name):
         super().__init__()
@@ -299,10 +299,13 @@ class _FilmThumb(QFrame):
         self._apply_style()
 
     def _apply_style(self):
-        color = "#4c8dff" if self._cur else "#243049"
-        self.setStyleSheet(
-            "#fthumb{border:2px solid %s; border-radius:5px; background:#0b0e14;}"
-            % color)
+        if self._cur:
+            self.setStyleSheet(
+                "#fthumb{border:2px solid #6c8cff; border-radius:9px; background:#16213c;}")
+        else:
+            self.setStyleSheet(
+                "#fthumb{border:1px solid #1f2a3d; border-radius:9px; background:#0b0f18;}"
+                "#fthumb:hover{border:1px solid #3c5277; background:#121a28;}")
 
     def mousePressEvent(self, e):
         self.clicked_index.emit(self.index)
@@ -328,26 +331,30 @@ class Viewer(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # top bar: title + close
-        top = QHBoxLayout()
-        top.setContentsMargins(12, 8, 12, 8)
+        # top bar: title + counter badge + close
+        topbar = QWidget()
+        topbar.setObjectName("topBar")
+        top = QHBoxLayout(topbar)
+        top.setContentsMargins(16, 10, 16, 10)
         self.title = QLabel("")
-        self.title.setStyleSheet("color:#e7ecf3; font-weight:600;")
+        self.title.setObjectName("viewerTitle")
         self.counter = QLabel("")
-        self.counter.setStyleSheet("color:#8b97aa;")
-        close = QPushButton("✕ Close")
+        self.counter.setObjectName("badge")
+        close = QPushButton("✕  Close")
+        close.setObjectName("close")
+        close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(self.close_viewer)
         top.addWidget(self.title, 1)
         top.addWidget(self.counter)
-        top.addSpacing(10)
+        top.addSpacing(12)
         top.addWidget(close)
-        root.addLayout(top)
+        root.addWidget(topbar)
 
         # center: stacked image / gif / video
         self.image = ImageView()
         self.gif = GifView()
         self.video = QVideoWidget()
-        self.video.setStyleSheet("background:#0b0e14;")
+        self.video.setStyleSheet("background:#07090e;")
         self.stack = QStackedWidget()
         self.stack.addWidget(self.image)   # 0
         self.stack.addWidget(self.gif)     # 1
@@ -364,16 +371,21 @@ class Viewer(QWidget):
 
         # video controls row
         self.ctl = QWidget()
+        self.ctl.setObjectName("ctlBar")
         c = QHBoxLayout(self.ctl)
-        c.setContentsMargins(12, 4, 12, 4)
+        c.setContentsMargins(16, 8, 16, 8)
+        c.setSpacing(12)
         self.playpause = QPushButton()
-        self.playpause.setFixedWidth(44)
+        self.playpause.setObjectName("iconBtn")
+        self.playpause.setCursor(Qt.PointingHandCursor)
         self.playpause.clicked.connect(self.toggle_play)
         self.pos = QSlider(Qt.Horizontal)
         self.pos.setRange(0, 0)
+        self.pos.setCursor(Qt.PointingHandCursor)
         self.pos.sliderMoved.connect(self.player.setPosition)
         self.time = QLabel("0:00 / 0:00")
-        self.time.setStyleSheet("color:#8b97aa;")
+        self.time.setObjectName("timeLbl")
+        self.time.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         c.addWidget(self.playpause)
         c.addWidget(self.pos, 1)
         c.addWidget(self.time)
@@ -381,25 +393,32 @@ class Viewer(QWidget):
 
         # filmstrip: up to 5 previous + current + 5 next, click to jump
         self.strip = QWidget()
+        self.strip.setObjectName("strip")
         self._strip_lay = QHBoxLayout(self.strip)
-        self._strip_lay.setContentsMargins(12, 4, 12, 2)
-        self._strip_lay.setSpacing(6)
+        self._strip_lay.setContentsMargins(14, 10, 14, 10)
+        self._strip_lay.setSpacing(8)
         root.addWidget(self.strip)
 
         # bottom: Previous / Next
-        nav = QHBoxLayout()
-        nav.setContentsMargins(12, 8, 12, 12)
-        self.prev = QPushButton("←  Previous")
-        self.next = QPushButton("Next  →")
+        bottombar = QWidget()
+        bottombar.setObjectName("bottomBar")
+        nav = QHBoxLayout(bottombar)
+        nav.setContentsMargins(16, 10, 16, 14)
+        self.prev = QPushButton("←   Previous")
+        self.prev.setObjectName("nav")
+        self.next = QPushButton("Next   →")
+        self.next.setObjectName("nav")
+        self.prev.setCursor(Qt.PointingHandCursor)
+        self.next.setCursor(Qt.PointingHandCursor)
         self.prev.clicked.connect(self.show_prev)
         self.next.clicked.connect(self.show_next)
         self.name = QLabel("")
+        self.name.setObjectName("viewerName")
         self.name.setAlignment(Qt.AlignCenter)
-        self.name.setStyleSheet("color:#c3ccd9;")
         nav.addWidget(self.prev)
         nav.addWidget(self.name, 1)
         nav.addWidget(self.next)
-        root.addLayout(nav)
+        root.addWidget(bottombar)
 
         self._style_play()
 
@@ -575,7 +594,10 @@ class FastMedia(QMainWindow):
         self.tree.selectionModel().currentChanged.connect(self._on_tree)
 
         self.places = QListWidget()
-        self.places.setMaximumHeight(len(PLACES) * 30 + 8)
+        self.places.setObjectName("places")
+        self.places.setIconSize(QSize(18, 18))
+        self.places.setMaximumHeight(len(PLACES) * 38 + 10)
+        self.places.setCursor(Qt.PointingHandCursor)
         for name, p in PLACES:
             if p.exists():
                 it = QListWidgetItem(self.style().standardIcon(QStyle.SP_DirIcon), name)
@@ -586,18 +608,19 @@ class FastMedia(QMainWindow):
 
         left = QWidget()
         lv = QVBoxLayout(left)
-        lv.setContentsMargins(6, 6, 6, 6)
-        lv.setSpacing(6)
-        lab = QLabel("Places")
-        lab.setStyleSheet("color:#8b97aa; font-weight:600; padding:2px 4px;")
+        lv.setContentsMargins(8, 8, 4, 8)
+        lv.setSpacing(4)
+        lab = QLabel("PLACES")
+        lab.setObjectName("section")
         lv.addWidget(lab)
         lv.addWidget(self.places)
-        lab2 = QLabel("Folders")
-        lab2.setStyleSheet("color:#8b97aa; font-weight:600; padding:2px 4px;")
+        lab2 = QLabel("FOLDERS")
+        lab2.setObjectName("section")
         lv.addWidget(lab2)
         lv.addWidget(self.tree, 1)
 
         self.grid = QListWidget()
+        self.grid.setObjectName("grid")
         self.grid.setViewMode(QListView.IconMode)
         self.grid.setResizeMode(QListView.Adjust)
         self.grid.setMovement(QListView.Static)
@@ -612,18 +635,25 @@ class FastMedia(QMainWindow):
         self.grid.verticalScrollBar().valueChanged.connect(self._schedule_visible)
 
         split = QSplitter()
+        split.setObjectName("split")
+        split.setHandleWidth(10)
         split.addWidget(left)
         split.addWidget(self.grid)
         split.setStretchFactor(0, 0)
         split.setStretchFactor(1, 1)
         split.setSizes([300, 980])
 
+        browser = QWidget()
+        bl = QVBoxLayout(browser)
+        bl.setContentsMargins(10, 10, 10, 10)
+        bl.addWidget(split)
+
         # ---- viewer page
         self.viewer = Viewer()
         self.viewer.closed.connect(self._close_viewer)
 
         self.pages = QStackedWidget()
-        self.pages.addWidget(split)        # 0 browser
+        self.pages.addWidget(browser)      # 0 browser
         self.pages.addWidget(self.viewer)  # 1 viewer
         self.setCentralWidget(self.pages)
 
@@ -652,22 +682,49 @@ class FastMedia(QMainWindow):
     # ---- toolbar
     def _build_toolbar(self):
         tb = QToolBar()
+        tb.setObjectName("toolbar")
         tb.setMovable(False)
         self.addToolBar(tb)
-        openf = QAction("Open folder…", self)
-        openf.triggered.connect(self._pick_folder)
-        tb.addAction(openf)
-        tb.addSeparator()
-        tb.addWidget(QLabel("  Thumbnail size "))
+
+        title = QLabel('<span style="color:#7aa2ff;">✦</span>&nbsp; FastMedia')
+        title.setObjectName("appTitle")
+        tb.addWidget(title)
+
+        tb.addWidget(self._spacer(16))
+        openf = QPushButton("  Open folder…")
+        openf.setObjectName("toolBtn")
+        openf.setIcon(self.style().standardIcon(QStyle.SP_DirOpenIcon))
+        openf.setCursor(Qt.PointingHandCursor)
+        openf.clicked.connect(self._pick_folder)
+        tb.addWidget(openf)
+
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        tb.addWidget(spacer)
+
+        szlbl = QLabel("Thumbnail size")
+        szlbl.setObjectName("toolLbl")
+        tb.addWidget(szlbl)
         self.size_slider = QSlider(Qt.Horizontal)
         self.size_slider.setRange(120, 360)
         self.size_slider.setValue(self._box)
         self.size_slider.setFixedWidth(180)
+        self.size_slider.setCursor(Qt.PointingHandCursor)
         self.size_slider.valueChanged.connect(self._size_preview)
         self.size_slider.sliderReleased.connect(self._size_commit)
+        tb.addWidget(self._spacer(10))
         tb.addWidget(self.size_slider)
-        self._size_label = QLabel(f" {self._box}px ")
+        self._size_label = QLabel(f"{self._box}px")
+        self._size_label.setObjectName("sizeVal")
+        tb.addWidget(self._spacer(8))
         tb.addWidget(self._size_label)
+        tb.addWidget(self._spacer(6))
+
+    @staticmethod
+    def _spacer(w):
+        s = QWidget()
+        s.setFixedWidth(w)
+        return s
 
     def _apply_box(self):
         b = self._box
@@ -835,19 +892,138 @@ class FastMedia(QMainWindow):
 
 
 DARK_QSS = """
-QMainWindow, QWidget { background:#121722; color:#e7ecf3; }
-QToolBar { background:#171d2a; border:0; padding:4px; spacing:6px; }
-QStatusBar { background:#171d2a; color:#8b97aa; }
-QTreeView, QListWidget { background:#0f141e; border:1px solid #222a38; border-radius:8px; }
-QTreeView::item, QListWidget::item { padding:3px; }
-QListWidget::item:selected, QTreeView::item:selected { background:#24406e; color:#fff; }
-QPushButton { background:#24324a; border:1px solid #2d3d59; border-radius:8px; padding:7px 14px; color:#eaf0f8; }
-QPushButton:hover { background:#2c3f5e; }
-QPushButton:disabled { color:#5b6678; background:#1a2130; border-color:#222a38; }
-QSlider::groove:horizontal { height:5px; background:#2a3550; border-radius:3px; }
-QSlider::handle:horizontal { width:15px; margin:-6px 0; border-radius:8px; background:#5a8dff; }
-QSlider::sub-page:horizontal { background:#4a79e0; border-radius:3px; }
-QLabel { color:#e7ecf3; }
+* { font-family: "Inter", "Ubuntu", "Segoe UI", "Noto Sans", sans-serif; }
+QMainWindow, QWidget { background:#0d1016; color:#e9eef6; font-size:13px; }
+
+/* ---- top toolbar ---- */
+QToolBar#toolbar {
+    border:0; padding:8px 12px; spacing:8px;
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #1a2130, stop:1 #141a26);
+    border-bottom:1px solid #222b3b;
+}
+QLabel#appTitle { color:#f2f5fb; font-size:15px; font-weight:700; letter-spacing:0.5px; padding-right:6px; }
+QLabel#appTitle #dot { color:#7aa2ff; }
+QLabel#toolLbl { color:#8793a9; font-weight:600; padding-left:4px; }
+QLabel#sizeVal { color:#aeb9cc; font-weight:600; min-width:46px; }
+
+QPushButton#toolBtn {
+    background:#223049; border:1px solid #2e3f5d; border-radius:9px;
+    padding:7px 14px; color:#e9f0fb; font-weight:600;
+}
+QPushButton#toolBtn:hover { background:#2a3a58; border-color:#3a4f76; }
+QPushButton#toolBtn:pressed { background:#1f2c44; }
+
+/* ---- status bar ---- */
+QStatusBar { background:#10151f; color:#7f8ba0; border-top:1px solid #1d2635; }
+QStatusBar::item { border:0; }
+
+/* ---- left panel: places + folders ---- */
+QLabel#section {
+    color:#6d7a90; font-weight:700; font-size:11px; letter-spacing:1.4px;
+    padding:8px 6px 4px 8px;
+}
+QTreeView, QListWidget {
+    background:#10151f; border:1px solid #1e2736; border-radius:12px;
+    padding:4px; outline:0;
+}
+QTreeView { padding:6px 4px; }
+QTreeView::item, QListWidget#places::item {
+    padding:6px 8px; border-radius:8px; color:#c3cddc;
+}
+QTreeView::item:hover, QListWidget#places::item:hover { background:#17202e; }
+QTreeView::item:selected, QListWidget#places::item:selected {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #2d4a7e, stop:1 #243a63);
+    color:#ffffff;
+}
+QTreeView::branch { background:transparent; }
+
+/* ---- thumbnail grid ---- */
+QListWidget#grid { background:#0b0f17; border:1px solid #1b2433; border-radius:14px; padding:8px; }
+QListWidget#grid::item {
+    padding:6px; border-radius:12px; color:#aab6c8; margin:2px;
+}
+QListWidget#grid::item:hover { background:#141c29; }
+QListWidget#grid::item:selected {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #223a66, stop:1 #1b2e52);
+    color:#ffffff; border:1px solid #3f66b5;
+}
+
+/* ---- buttons ---- */
+QPushButton {
+    background:#1e293c; border:1px solid #2a3851; border-radius:10px;
+    padding:8px 16px; color:#e6edf8; font-weight:600;
+}
+QPushButton:hover { background:#263349; border-color:#36486a; }
+QPushButton:pressed { background:#1a2335; }
+QPushButton:disabled { color:#4e5a69; background:#141b28; border-color:#1d2635; }
+
+QPushButton#nav {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #3f6bd6, stop:1 #3159c0);
+    border:1px solid #4f7ae6; color:#ffffff; padding:9px 20px; border-radius:11px;
+}
+QPushButton#nav:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #4a79e8, stop:1 #3a64cf); }
+QPushButton#nav:pressed { background:#2d51ad; }
+QPushButton#nav:disabled {
+    background:#19202e; border-color:#232d3f; color:#44506a;
+}
+QPushButton#close {
+    background:#1a2231; border:1px solid #2a3449; border-radius:10px; padding:8px 14px; color:#c7d2e2;
+}
+QPushButton#close:hover { background:#3a2230; border-color:#6e3347; color:#ffd9e2; }
+
+QPushButton#iconBtn {
+    background:#223049; border:1px solid #2f4061; border-radius:22px;
+    min-width:44px; min-height:44px; padding:0;
+}
+QPushButton#iconBtn:hover { background:#2b3b5a; }
+
+/* ---- viewer chrome ---- */
+QWidget#topBar {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #141a26, stop:1 #0f141e);
+    border-bottom:1px solid #1d2635;
+}
+QWidget#bottomBar, QWidget#ctlBar {
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #0f141e, stop:1 #141a26);
+    border-top:1px solid #1d2635;
+}
+QWidget#strip { background:#0a0e15; border-top:1px solid #161e2b; }
+QLabel#viewerTitle { color:#f1f5fb; font-weight:700; font-size:14px; }
+QLabel#viewerName { color:#9aa6ba; font-weight:600; }
+QLabel#timeLbl { color:#8f9bb0; font-weight:600; min-width:96px; }
+QLabel#badge {
+    color:#aec3ea; background:#1a2740; border:1px solid #2a3c5e;
+    border-radius:11px; padding:3px 12px; font-weight:700; font-size:12px;
+}
+
+/* ---- sliders ---- */
+QSlider::groove:horizontal { height:6px; background:#222c40; border-radius:3px; }
+QSlider::handle:horizontal {
+    width:16px; height:16px; margin:-6px 0; border-radius:8px;
+    background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #8fb0ff, stop:1 #5a86ef);
+    border:1px solid #6f97ff;
+}
+QSlider::handle:horizontal:hover { background:#9cbaff; }
+QSlider::sub-page:horizontal {
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #3f6bd6, stop:1 #5a86ef);
+    border-radius:3px;
+}
+
+/* ---- scrollbars ---- */
+QScrollBar:vertical { background:transparent; width:12px; margin:4px 2px; }
+QScrollBar::handle:vertical { background:#2a3851; border-radius:5px; min-height:40px; }
+QScrollBar::handle:vertical:hover { background:#38496a; }
+QScrollBar:horizontal { background:transparent; height:12px; margin:2px 4px; }
+QScrollBar::handle:horizontal { background:#2a3851; border-radius:5px; min-width:40px; }
+QScrollBar::handle:horizontal:hover { background:#38496a; }
+QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }
+QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }
+
+QLabel { color:#e9eef6; }
+QToolTip { background:#1a2231; color:#e9eef6; border:1px solid #2a3449; border-radius:6px; padding:4px 8px; }
+
+/* ---- splitter ---- */
+QSplitter#split::handle { background:transparent; }
+QSplitter#split::handle:hover { background:#1b2433; border-radius:3px; }
 """
 
 
