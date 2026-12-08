@@ -50,6 +50,10 @@ See [`smartlist/README.md`](smartlist/README.md).
 An Android app that saves pages for offline reading with a clean reader view. Share a link from Chrome and it stores the article and images on the phone; adjustable text size and Light/Sepia/Dark themes.
 Download [PageKeeper.apk](https://github.com/AICodePlace/Electonics/releases/download/pagekeeper-latest/PageKeeper.apk). See [`pagekeeper/README.md`](pagekeeper/README.md).
 
+# Router Monitor: MikroTik router stats (`routermon/`)
+Live download and upload speed, ping, CPU, memory and temperature graphs, plus interfaces, connected devices (with Wi-Fi signal), where each device's traffic goes (live connections by device and by site, incoming connections) and the router log, for a MikroTik RouterBOARD over the RouterOS API. Enter the IP, username and password in Settings.
+Download [RouterMonitor.apk](https://github.com/AICodePlace/electonics/releases/download/routermon-latest/RouterMonitor.apk). See [`routermon/README.md`](routermon/README.md).
+
 # Weather station: ESP8266 + forecast server (`weatherstation/`)
 An ESP8266 with DHT11, BMP180 and BH1750 sensors forecasts the next 1–5 days on the device and uploads its readings to a FastAPI server. The server stores the history, makes a better forecast and has a web dashboard. Wiring diagrams are included.
 See [`weatherstation/README.md`](weatherstation/README.md). To set up your laptop to build and flash it, see [`weatherstation/LAPTOP_SETUP.md`](weatherstation/LAPTOP_SETUP.md).
@@ -68,6 +72,7 @@ Each app has its own keystore at `<folder>/app/sideload.keystore`. Its passwords
 | AIChef | `pantry/` | `com.aicodeplace.aichef` | `pantry` | `pantry-sideload` | `E1:B4:8D:7F:59:9F:C4:7A:33:F7:01:4B:7B:73:0D:9E:82:AF:CB:75:FF:DD:7F:1C:C5:9F:79:BE:67:4D:E4:E0` |
 | PhotoWise | `photowise/` | `com.aicodeplace.photowise` | `photowise` | `photowise-sideload` | `99:13:10:94:3D:34:29:86:75:A8:62:F4:01:6B:FF:E9:17:0C:66:D2:42:F5:62:11:7B:BA:6A:7C:05:50:32:63` |
 | SmartList | `smartlist/` | `com.aicodeplace.smartlist` | `smartlist` | `smartlist-sideload` | `08:3C:F8:24:60:66:9C:A8:CA:5F:C9:5A:D1:BF:BA:50:F9:B1:ED:05:C1:65:E0:87:5C:42:FA:FF:80:AA:09:5C` |
+| Router Monitor | `routermon/` | `com.aicodeplace.routermon` | `routermon` | `routermon-sideload` | `2C:F9:F1:17:6B:89:93:38:FF:3E:86:F9:F7:12:EB:AC:A1:EA:88:8D:6E:98:F8:58:DD:69:16:FF:8B:1B:D8:B9` |
 
 To check a keystore: `keytool -list -v -keystore smartlist/app/sideload.keystore -storepass smartlist-sideload`.
 To check which key signed an APK: `apksigner verify --print-certs SmartList.apk`.
