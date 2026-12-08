@@ -15,10 +15,14 @@ imports here directly.
 - **Read offline** in a distraction-free reader, with the original page archived
   too (**Reader / Original** toggle), auto-scroll, adjustable text size,
   bookmarks, tags, ratings, groups and full-text search — the whole phone UI.
-- **Sync & backup** (phased):
-  - **Now:** export your library to a `.zip` and import one from your phone (or
-    another computer). Open **⚙ Backup & sync** in the header.
-  - **Next:** an optional self-hosted sync service (see *Roadmap*).
+- **Sync & backup:**
+  - Export your library to a `.zip` and import one from your phone (or another
+    computer). Open **⚙ Backup & sync** in the header.
+  - Or sync automatically through your own self-hosted server (see
+    [`../pagekeepersync/`](../pagekeepersync/README.md)): set its address and shared
+    token in **⚙ Backup & sync**. Sync is **add-only** — the newest copy of a page
+    wins and a page on only one device is copied to the other; it never deletes, so
+    nothing is lost through syncing.
 
 Your library lives at `~/.local/share/pagekeeper/pages/<id>/` — one folder per
 page (`meta.json`, `content.html`, images, `search.txt`, `original.html`),
@@ -80,7 +84,9 @@ import a desktop backup back onto the phone.
 ## Roadmap
 
 - **Phase 1 (done):** desktop app + export/import `.zip`.
-- **Phase 1b:** an Export/Import button in the Android app, so a phone backup is a
-  one-tap `.zip`.
-- **Phase 2:** an optional self-hosted **sync service** — deploy a small server
-  and have the phone and desktop sync automatically through it.
+- **Phase 1b (done):** an Export/Import button in the Android app, so a phone backup
+  is a one-tap `.zip`.
+- **Phase 2 (done):** an optional self-hosted **sync service** — deploy a small
+  server ([`../pagekeepersync/`](../pagekeepersync/README.md)) and have the phone and
+  desktop sync automatically through it. Add-only: the newest copy of a page wins
+  and pages are never deleted by syncing.

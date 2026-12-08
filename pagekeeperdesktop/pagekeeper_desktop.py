@@ -118,30 +118,15 @@ class Store:
         tmp.write_text(json.dumps(m, ensure_ascii=False), encoding="utf-8")
         tmp.replace(self._meta_file(pid))
 
-    # ---- sync bookkeeping (updatedAt above; tombstones here)
-    def _tombstones_file(self) -> Path:
-        return self.root.parent / "tombstones.json"
-
-    def read_tombstones(self) -> dict:
-        try:
-            return json.loads(self._tombstones_file().read_text(encoding="utf-8"))
-        except Exception:
-            return {}
-
-    def add_tombstone(self, pid: str, ts: int = None):
-        with self._lock:
-            t = self.read_tombstones()
-            t[pid] = int(ts if ts is not None else time.time() * 1000)
-            self._tombstones_file().write_text(json.dumps(t, ensure_ascii=False),
-                                               encoding="utf-8")
-
+    # ---- sync bookkeeping: what this device holds (updatedAt per ready page).
+    # Sync is add-only, so there are no tombstones: a delete here is local only.
     def manifest(self) -> dict:
         pages = {}
         for m in self._all_metas():
             # only sync finished pages; a save in flight syncs once it's ready
             if m.get("state") == READY:
                 pages[m["id"]] = int(m.get("updatedAt", m.get("savedAt", 0)))
-        return {"pages": pages, "tombstones": self.read_tombstones()}
+        return {"pages": pages}
 
     def write_search_text(self, pid: str, text: str):
         self.dir(pid).mkdir(parents=True, exist_ok=True)
@@ -317,13 +302,13 @@ class Store:
                 out.append(pid)
         return out
 
-    def delete(self, pid, tombstone: bool = True):
+    def delete(self, pid):
+        # Local-only: removes this device's copy. Sync never deletes, so if the page
+        # still exists on another synced device it is copied back on the next sync.
         if "/" in pid or ".." in pid:
             return
         import shutil
         shutil.rmtree(self.dir(pid), ignore_errors=True)
-        if tombstone:
-            self.add_tombstone(pid)
 
 
 # ----------------------------------------------------------------- the saver
@@ -620,8 +605,12 @@ def _write_page_zip(store: "Store", pid: str, data: bytes):
 
 
 def _sync_once(store: "Store", server: str, token: str) -> dict:
-    """Two-way, last-write-wins sync of the local library with the server."""
-    res = {"pulled": 0, "pushed": 0, "deleted_local": 0, "deleted_remote": 0, "error": ""}
+    """Add-only sync of the local library with the server.
+
+    The newer copy of a page wins; a page on only one side is copied to the other.
+    Nothing is ever deleted through sync, so a page can only ever appear, never vanish.
+    """
+    res = {"pulled": 0, "pushed": 0, "error": ""}
     base = _server_base(server)
     if not base:
         res["error"] = "no server set"
@@ -641,44 +630,26 @@ def _sync_once(store: "Store", server: str, token: str) -> dict:
         res["error"] = str(e)
         return res
 
-    local = store.manifest()
-    lp, lt = local["pages"], local["tombstones"]
-    rp, rt = remote.get("pages", {}), remote.get("tombstones", {})
-    ids = set(lp) | set(rp) | set(lt) | set(rt)
+    lp = store.manifest()["pages"]
+    rp = remote.get("pages", {})
+    ids = set(lp) | set(rp)
 
     for pid in ids:
         lu, ru = lp.get(pid), rp.get(pid)
-        lts, rts = lt.get(pid), rt.get(pid)
-        newest_page = max([t for t in (lu, ru) if t is not None], default=-1)
-        newest_tomb = max([t for t in (lts, rts) if t is not None], default=-1)
         try:
-            if newest_tomb > newest_page:
-                # a deletion is the most recent fact about this page
-                if lu is not None:               # still present locally -> remove
-                    store.delete(pid, tombstone=False)
-                    store.add_tombstone(pid, newest_tomb)
-                    res["deleted_local"] += 1
-                elif (lts or -1) < newest_tomb:
-                    store.add_tombstone(pid, newest_tomb)
-                if ru is not None or (rts or -1) < newest_tomb:
-                    requests.delete(base + "/page/" + pid, headers={
-                        **headers, "X-Deleted-At": str(newest_tomb)}, timeout=30)
-                    if ru is not None:
-                        res["deleted_remote"] += 1
-            elif newest_page >= 0:
-                if lu is None or (ru is not None and ru > lu):
-                    # pull the server's newer/only copy
-                    rr = requests.get(base + "/page/" + pid, headers=headers, timeout=60)
-                    rr.raise_for_status()
-                    _write_page_zip(store, pid, rr.content)
-                    res["pulled"] += 1
-                elif ru is None or lu > ru:
-                    # push our newer/only copy
-                    requests.put(base + "/page/" + pid, headers={
-                        **headers, "X-Updated-At": str(lu),
-                        "Content-Type": "application/zip"},
-                        data=_page_zip_bytes(store, pid), timeout=120)
-                    res["pushed"] += 1
+            if lu is None or (ru is not None and ru > lu):
+                # pull the server's newer / only copy
+                rr = requests.get(base + "/page/" + pid, headers=headers, timeout=60)
+                rr.raise_for_status()
+                _write_page_zip(store, pid, rr.content)
+                res["pulled"] += 1
+            elif ru is None or lu > ru:
+                # push our newer / only copy
+                requests.put(base + "/page/" + pid, headers={
+                    **headers, "X-Updated-At": str(lu),
+                    "Content-Type": "application/zip"},
+                    data=_page_zip_bytes(store, pid), timeout=120)
+                res["pushed"] += 1
         except Exception as e:
             res["error"] = str(e)
     return res
@@ -753,8 +724,7 @@ class App:
                 self._sync_status = "Sync failed: " + res["error"]
             else:
                 self._sync_status = (
-                    f"Synced just now · {res['pulled']} in, {res['pushed']} out, "
-                    f"{res['deleted_local'] + res['deleted_remote']} removed")
+                    f"Synced just now · {res['pulled']} in, {res['pushed']} out")
             self._changed()
             return res
         finally:

@@ -4,9 +4,11 @@ PageKeeper Sync — a tiny self-hosted server that keeps your saved pages in syn
 across devices (phone + desktop).
 
 It stores the central copy of your library and speaks a small REST API that the
-PageKeeper apps use to sync. Sync is **last-write-wins per page**: every page
-carries an `updatedAt` time, deletions are remembered as tombstones, and the
-newest change wins. Single-user: one shared token guards every request.
+PageKeeper apps use to sync. Sync is **add-only**: every page carries an
+`updatedAt` time and the newest version of a page wins, but pages are never
+deleted through syncing — a page that exists on one device and not another is
+simply copied across, so nothing is ever lost. Single-user: one shared token
+guards every request.
 
 No third-party dependencies — just the Python standard library.
 
@@ -20,10 +22,9 @@ Configuration (environment variables)
 API (all requests must send the token as  Authorization: Bearer <token>
      or  X-PK-Token: <token>)
   GET    /health              -> {"ok": true}
-  GET    /manifest            -> {"pages": {id: updatedAt}, "tombstones": {id: deletedAt}}
+  GET    /manifest            -> {"pages": {id: updatedAt}}
   GET    /page/<id>           -> application/zip of that page's files
   PUT    /page/<id>           body: zip of the page's files; header X-Updated-At (ms)
-  DELETE /page/<id>           header X-Deleted-At (ms)
 """
 
 import io
@@ -48,7 +49,11 @@ def now_ms() -> int:
 
 
 class Repo:
-    """The server's copy of the library on disk, plus an index of updatedAt/tombstones."""
+    """The server's copy of the library on disk, plus an index of each page's updatedAt.
+
+    Sync is add-only: pages are created and updated, never deleted. A page that lives on
+    one device and not another is copied across, so nothing is ever lost through syncing.
+    """
 
     def __init__(self, data: Path):
         self.data = data
@@ -60,10 +65,9 @@ class Repo:
         try:
             d = json.loads(self.index_file.read_text(encoding="utf-8"))
             d.setdefault("pages", {})
-            d.setdefault("tombstones", {})
-            return d
+            return {"pages": d["pages"]}
         except Exception:
-            return {"pages": {}, "tombstones": {}}
+            return {"pages": {}}
 
     def _save_index(self, idx: dict):
         tmp = self.data / "index.json.tmp"
@@ -103,18 +107,8 @@ class Repo:
                         out.write_bytes(src.read())
             idx = self._index()
             idx["pages"][pid] = int(updated_at or now_ms())
-            idx["tombstones"].pop(pid, None)
             self._save_index(idx)
             return idx["pages"][pid]
-
-    def delete_page(self, pid: str, deleted_at: int) -> int:
-        with _lock:
-            shutil.rmtree(self.pages / pid, ignore_errors=True)
-            idx = self._index()
-            idx["pages"].pop(pid, None)
-            idx["tombstones"][pid] = int(deleted_at or now_ms())
-            self._save_index(idx)
-            return idx["tombstones"][pid]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -198,18 +192,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": "bad zip"}, 400)
         self._json({"ok": True, "id": pid, "updatedAt": ts})
 
-    def do_DELETE(self):
-        p = urlparse(self.path).path
-        if not self._guard():
-            return
-        if not p.startswith("/page/"):
-            return self._json({"error": "not found"}, 404)
-        pid = self._pid_from_path(p)
-        if pid is None:
-            return
-        deleted = int(self.headers.get("X-Deleted-At") or now_ms())
-        ts = self.repo.delete_page(pid, deleted)
-        self._json({"ok": True, "id": pid, "deletedAt": ts})
+    # No DELETE route: sync is add-only and never removes a page from the library.
 
 
 def main():
