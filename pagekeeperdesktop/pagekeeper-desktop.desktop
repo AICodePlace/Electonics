@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PageKeeper
+Comment=Save web pages and read them later, offline
+Exec=/PATH/TO/pagekeeperdesktop/run.sh
+Icon=accessories-dictionary
+Terminal=false
+Categories=Network;Utility;Office;

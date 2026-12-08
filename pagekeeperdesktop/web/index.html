@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0F1726">
+<title>PageKeeper</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- ============================================================ library -->
+<section class="screen" id="library">
+  <header class="topbar" id="libbar">
+    <div class="brand"><span class="logo" aria-hidden="true"></span>PageKeeper</div>
+    <button class="icon" id="tagMgrBtn" aria-label="Manage tags">
+      <svg viewBox="0 0 24 24"><path d="M3 12l8-8h7a2 2 0 0 1 2 2v7l-8 8a2 2 0 0 1-2.8 0L3 14.8a2 2 0 0 1 0-2.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/></svg>
+    </button>
+    <button class="icon" id="addBtn" aria-label="Add a link">
+      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+  </header>
+  <header class="topbar selbar" id="selbar" hidden>
+    <button class="icon" id="selCancel" aria-label="Cancel selection">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="selcount" id="selCount">Select pages</div>
+    <button class="icon" id="selGroup" aria-label="Add selected to group">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <button class="icon danger" id="selDelete" aria-label="Delete selected">
+      <svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+  <div class="tabs" id="tabs">
+    <button class="tab on" data-tab="all">All</button>
+    <button class="tab" data-tab="bookmarks">Bookmarks</button>
+    <button class="tab" data-tab="read">Read</button>
+    <button class="sitetoggle" id="siteToggle" aria-label="Group by site" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      By site
+    </button>
+  </div>
+  <div class="searchwrap" id="searchwrap">
+    <svg viewBox="0 0 24 24" class="si"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.2-3.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <input id="search" type="search" inputmode="search" placeholder="Search saved pages" autocomplete="off">
+  </div>
+  <div class="list" id="list"></div>
+  <div class="empty" id="empty" hidden>
+    <div class="empty-art" aria-hidden="true">
+      <svg viewBox="0 0 64 64"><rect x="14" y="10" width="30" height="44" rx="4" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M21 22h16M21 30h16M21 38h11" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><path d="M40 8h10v18l-5-4-5 4z" fill="currentColor"/></svg>
+    </div>
+    <h2>No saved pages yet</h2>
+    <p>In Chrome (or any app), open a page, tap <b>Share</b>, and choose <b>Save to PageKeeper</b>. It’s stored for offline reading, with a clean reader view.</p>
+    <button class="btn" id="addBtn2">Paste a link instead</button>
+  </div>
+</section>
+
+<!-- ============================================================ reader -->
+<section class="screen reader" id="reader" hidden>
+  <header class="topbar readerbar" id="readerbar">
+    <button class="icon" id="backBtn" aria-label="Back">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <div class="readerbar-title" id="rbTitle"></div>
+    <div class="readerbar-actions">
+      <button class="icon" id="scrollBtn" aria-label="Auto-scroll"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+      <button class="icon" id="bmBtn" aria-label="Bookmark this spot"><svg viewBox="0 0 24 24"><path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+      <button class="icon" id="aaBtn" aria-label="Text and theme"><span class="aa">Aa</span></button>
+      <button class="icon" id="moreBtn" aria-label="More">
+        <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="segwrap" id="segwrap" hidden>
+    <div class="seg" id="seg">
+      <button data-mode="reader" class="on">Reader</button>
+      <button data-mode="original">Original</button>
+    </div>
+  </div>
+
+  <div class="reading" id="reading">
+    <article class="article" id="article">
+      <div class="a-kicker" id="aKicker"></div>
+      <h1 class="a-title" id="aTitle"></h1>
+      <div class="a-meta" id="aMeta"></div>
+      <div class="a-body" id="aBody"></div>
+      <div class="a-rate" id="aRate"></div>
+      <div class="a-foot" id="aFoot"></div>
+    </article>
+  </div>
+  <iframe class="origframe" id="origFrame" title="Original page" hidden
+          referrerpolicy="no-referrer" sandbox="allow-same-origin allow-popups"></iframe>
+
+  <!-- floating auto-scroll speed control, shown while auto-scroll is running -->
+  <div class="autobar" id="autoBar" hidden>
+    <button class="ab-btn" id="abSlower" aria-label="Slower">
+      <svg viewBox="0 0 24 24"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+    <div class="ab-mid"><span class="ab-spd" id="abSpeed">Speed 3</span></div>
+    <button class="ab-btn" id="abFaster" aria-label="Faster">
+      <svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+    <button class="ab-btn ab-stop" id="abStop" aria-label="Stop auto-scroll">
+      <svg viewBox="0 0 24 24"><path d="M8 6v12M16 6v12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</section>
+
+<!-- Aa panel -->
+<div class="sheet-scrim" id="aaScrim" hidden></div>
+<div class="panel aapanel" id="aaPanel" hidden>
+  <div class="grab"></div>
+  <div class="row">
+    <button class="step" id="fontMinus" aria-label="Smaller text">A−</button>
+    <div class="fontbar"><div id="fontFill"></div></div>
+    <button class="step" id="fontPlus" aria-label="Bigger text">A+</button>
+  </div>
+  <div class="themes" id="themes">
+    <button data-theme="light" aria-label="Light"><span class="sw light"></span>Light</button>
+    <button data-theme="sepia" aria-label="Sepia"><span class="sw sepia"></span>Sepia</button>
+    <button data-theme="dark" aria-label="Dark"><span class="sw dark"></span>Dark</button>
+    <button data-theme="black" aria-label="Black"><span class="sw black"></span>OLED</button>
+  </div>
+</div>
+
+<!-- more menu / add sheet -->
+<div class="sheet-scrim" id="menuScrim" hidden></div>
+<div class="panel menu" id="menu" hidden>
+  <div class="grab"></div>
+  <button class="mi" id="miStar"><svg viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 17.9 6.7 20.7l1-5.8L3.5 9.7l5.9-.9L12 3.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span id="miStarLabel">Star</span></button>
+  <button class="mi" id="miGroup"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span id="miGroupLabel">Add to group…</span></button>
+  <button class="mi" id="miTags"><svg viewBox="0 0 24 24"><path d="M3 12l8-8h7a2 2 0 0 1 2 2v7l-8 8a2 2 0 0 1-2.8 0L3 14.8a2 2 0 0 1 0-2.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="15.5" cy="8.5" r="1.3" fill="currentColor"/></svg>Tags…</button>
+  <div class="mi-move"><button class="mi half" id="miMoveUp"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move up</button><button class="mi half" id="miMoveDown"><svg viewBox="0 0 24 24"><path d="M12 5v13M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move down</button></div>
+  <button class="mi" id="miRead"><svg viewBox="0 0 24 24"><path d="M4 12l5 5L20 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="miReadLabel">Mark as read</span></button>
+  <button class="mi" id="miRename"><svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Rename</button>
+  <button class="mi" id="miOriginal"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Open original in browser</button>
+  <button class="mi" id="miShare"><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="12" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="19" r="2.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11l8-5M8 13l8 5" stroke="currentColor" stroke-width="2"/></svg>Share link</button>
+  <button class="mi danger" id="miDelete"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Delete</button>
+</div>
+
+<!-- group header menu -->
+<div class="sheet-scrim" id="gmenuScrim" hidden></div>
+<div class="panel menu" id="gmenu" hidden>
+  <div class="grab"></div>
+  <div class="mi-move"><button class="mi half" id="gMoveUp"><svg viewBox="0 0 24 24"><path d="M12 19V6M6 12l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move up</button><button class="mi half" id="gMoveDown"><svg viewBox="0 0 24 24"><path d="M12 5v13M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Move down</button></div>
+  <button class="mi" id="gRename"><svg viewBox="0 0 24 24"><path d="M4 20h4L18 10l-4-4L4 16v4zM14 6l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Rename group</button>
+  <button class="mi danger" id="gUngroup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Ungroup all</button>
+</div>
+
+<div class="sheet-scrim" id="addScrim" hidden></div>
+<div class="panel addsheet" id="addSheet" hidden>
+  <div class="grab"></div>
+  <h3>Save a link</h3>
+  <input id="addInput" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…">
+  <p class="hint">Tip: usually you’ll share straight from Chrome instead — open a page, tap Share, choose <b>Save to PageKeeper</b>.</p>
+  <div class="add-actions"><button class="btn ghost" id="addCancel">Cancel</button><button class="btn" id="addSave">Save</button></div>
+</div>
+
+<div class="sheet-scrim" id="tagScrim" hidden></div>
+<div class="panel tagsheet" id="tagSheet" hidden>
+  <div class="grab"></div>
+  <h3>Tags</h3>
+  <div class="gchips" id="tagChips"></div>
+  <input id="tagInput" type="text" inputmode="text" autocomplete="off" placeholder="New tag… (Enter to add)">
+  <div class="add-actions">
+    <button class="btn ghost" id="tagManageBtn">Manage tags</button>
+    <button class="btn" id="tagSave">Save</button>
+  </div>
+</div>
+
+<div class="sheet-scrim" id="tagMgrScrim" hidden></div>
+<div class="panel tagmgr" id="tagMgr" hidden>
+  <div class="grab"></div>
+  <h3>Manage tags</h3>
+  <div class="tagmgr-list" id="tagMgrList"></div>
+</div>
+
+<div class="sheet-scrim" id="titleScrim" hidden></div>
+<div class="panel titlesheet" id="titleSheet" hidden>
+  <div class="grab"></div>
+  <h3 id="titleSheetTitle">Rename page</h3>
+  <input id="titleInput" type="text" inputmode="text" autocomplete="off" placeholder="Page title">
+  <div class="add-actions">
+    <button class="btn ghost" id="titleCancel">Cancel</button>
+    <button class="btn" id="titleSave">Save</button>
+  </div>
+</div>
+
+<div class="sheet-scrim" id="groupScrim" hidden></div>
+<div class="panel groupsheet" id="groupSheet" hidden>
+  <div class="grab"></div>
+  <h3 id="groupSheetTitle">Add to group</h3>
+  <div class="gchips" id="gchips"></div>
+  <input id="groupInput" type="text" inputmode="text" autocomplete="off" placeholder="New group name…">
+  <div class="add-actions">
+    <button class="btn ghost" id="groupRemove" hidden>Remove from group</button>
+    <button class="btn" id="groupSave">Add</button>
+  </div>
+</div>
+
+<div class="sheet-scrim" id="confirmScrim" hidden></div>
+<div class="panel confirmsheet" id="confirmSheet" hidden>
+  <div class="grab"></div>
+  <h3 id="confirmTitle">Delete pages?</h3>
+  <p class="hint" id="confirmText"></p>
+  <div class="add-actions">
+    <button class="btn ghost" id="confirmCancel">Cancel</button>
+    <button class="btn danger" id="confirmDelete">Delete</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="native.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

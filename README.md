@@ -111,3 +111,7 @@ See [`laptop/LOQ-15AHP10-UBUNTU.md`](laptop/LOQ-15AHP10-UBUNTU.md).
 # FastMedia: fast media browser and viewer for Ubuntu (`fastmedia/`)
 A desktop media browser for Ubuntu/Linux: folder tree on the left, large cached thumbnails for photos, animated GIFs and videos on the right, and a built-in viewer/player with Previous/Next. Python + PySide6.
 Run it with `cd fastmedia && ./run.sh`. See [`fastmedia/README.md`](fastmedia/README.md).
+
+# PageKeeper for the desktop (`pagekeeperdesktop/`)
+The PageKeeper read-it-later app for Ubuntu/Linux, reusing the phone app's exact UI and on-disk format. Save pages for offline reading, read them in a clean reader, and move your library between phone and desktop with `.zip` import/export (a self-hosted sync service is planned). Python; opens in a Chromium app-mode window.
+Run it with `cd pagekeeperdesktop && ./run.sh`. See [`pagekeeperdesktop/README.md`](pagekeeperdesktop/README.md).
