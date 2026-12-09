@@ -19,8 +19,6 @@ from . import openmeteo
 from .config import Settings, settings as default_settings
 from .db import Database, now_ts
 
-import utils.transport
-import utils.session
 log = logging.getLogger("weather")
 STATIC = Path(__file__).parent / "static"
 
