@@ -240,8 +240,22 @@ class MainActivity : Activity() {
             Thread {
                 val r = Sync.run(this@MainActivity, getServer(), getToken())
                 prefs.edit().putString("sync_status", r.summary()).apply()
-                runOnUiThread { if (r.ok) toastMsg("Synced") }
+                // Show the full result (counts) so the user sees exactly what moved.
+                runOnUiThread { toastMsg(r.summary()) }
             }.start()
+        }
+
+        /**
+         * Open the server's read-only web view in the browser. The token is passed once in the URL;
+         * the server immediately swaps it for a cookie and redirects to a clean URL.
+         */
+        @JavascriptInterface fun openServerView() = runOnUiThread {
+            val server = getServer()
+            if (server.isBlank()) { toastMsg("Set a sync server first"); return@runOnUiThread }
+            val base = Sync.baseUrl(server)
+            val url = base.trimEnd('/') + "/view?token=" + android.net.Uri.encode(getToken())
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+            runCatching { startActivity(i) }.onFailure { toastMsg("No browser to open the view") }
         }
     }
 

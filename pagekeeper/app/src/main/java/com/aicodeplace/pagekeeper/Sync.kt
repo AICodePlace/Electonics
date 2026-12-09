@@ -34,12 +34,25 @@ object Sync {
         var deletedRemote = 0
         var error = ""
         val ok get() = error.isEmpty()
+        val removed get() = deletedLocal + deletedRemote
 
-        /** A short, human line for the UI ("Synced · 1 in, 2 out, 0 removed" / "Sync failed: ..."). */
-        fun summary(): String =
-            if (error.isNotEmpty()) "Sync failed: $error"
-            else "Synced · $pulled in, $pushed out, ${deletedLocal + deletedRemote} removed"
+        /**
+         * A human line for the UI / toast. Spells out exactly what moved, e.g.
+         * "Synced · 2 received · 1 sent · 1 removed", or "Up to date — nothing to sync".
+         */
+        fun summary(): String {
+            if (error.isNotEmpty()) return "Sync failed: $error"
+            if (pulled == 0 && pushed == 0 && removed == 0) return "Up to date — nothing to sync"
+            val parts = ArrayList<String>()
+            parts.add("$pulled received")
+            parts.add("$pushed sent")
+            if (removed > 0) parts.add("$removed removed")
+            return "Synced · " + parts.joinToString(" · ")
+        }
     }
+
+    /** Public form of [base] so the UI can build the server's web-view URL. */
+    fun baseUrl(server: String): String = base(server)
 
     private fun base(server: String): String {
         var s = server.trim().trimEnd('/')

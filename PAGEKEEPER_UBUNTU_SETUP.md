@@ -227,12 +227,22 @@ server address and the **same** token everywhere.
 3. Tap **Save**, then **Sync now**. The status line shows the result
    (e.g. "Synced · 2 in, 0 out").
 
-Both apps also sync automatically in the background (about hourly). From then on:
+After **Sync now**, the status line shows exactly what moved (e.g. "Synced · 2
+received · 1 sent"). Both apps also sync automatically in the background (about
+hourly). From then on:
 
 - Saving a page on one device makes it appear on the others on the next sync.
 - **Deleting a page in an app removes it from the server and the other devices.**
 - A page that exists on only one device is copied to the others, so every app ends up
   with every page.
+
+### Browse the server library in a browser (view only)
+
+The sync server also serves a **read-only web view** — open the server address in any
+browser (`http://<server>:8000/`, or your HTTPS domain), enter the token once, and you
+get a clean, read-only list of everything stored, each page opening in a reader. It
+never changes or deletes anything. The **View server library** button in each app's
+**Backup & sync** sheet opens this same view.
 
 ### Phone (Android)
 

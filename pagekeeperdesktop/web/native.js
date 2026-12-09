@@ -83,5 +83,6 @@
     setToken: function (token) { post("/api/setToken", { token: token }); },
     syncNow: function () { post("/api/syncNow", {}); },
     getSyncStatus: function () { return get("/api/getSyncStatus"); },
+    openServerView: function () { post("/api/openServerView", {}); },
   };
 })();

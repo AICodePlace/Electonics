@@ -752,9 +752,14 @@ class App:
             if res.get("error"):
                 self._sync_status = "Sync failed: " + res["error"]
             else:
-                self._sync_status = (
-                    f"Synced just now · {res['pulled']} in, {res['pushed']} out, "
-                    f"{res['deleted_local'] + res['deleted_remote']} removed")
+                removed = res["deleted_local"] + res["deleted_remote"]
+                if res["pulled"] == 0 and res["pushed"] == 0 and removed == 0:
+                    self._sync_status = "Up to date — nothing to sync"
+                else:
+                    parts = [f"{res['pulled']} received", f"{res['pushed']} sent"]
+                    if removed:
+                        parts.append(f"{removed} removed")
+                    self._sync_status = "Synced · " + " · ".join(parts)
             self._changed()
             return res
         finally:
@@ -1004,6 +1009,11 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.app.set_token(b.get("token", ""))
         elif name == "syncNow":
             self.app.sync_async()
+        elif name == "openServerView":
+            base = _server_base(self.app.get_server())
+            if base:
+                tok = quote(self.app.get_token() or "", safe="")
+                _open_external(base.rstrip("/") + "/view?token=" + tok)
         else:
             return self._send(b"not found", 404, "text/plain")
         return self._json({"ok": True})

@@ -70,7 +70,22 @@ in the apps.
 
 **Android** and **Desktop**: open **Settings → Backup & sync**, enter the server
 address (`host:port`, or your HTTPS domain) and the same shared token, then tap
-**Sync now**. The desktop app and the phone also sync in the background on their own.
+**Sync now**. The result line shows exactly what moved (e.g. "Synced · 2 received ·
+1 sent"). The desktop app and the phone also sync in the background on their own.
+
+## 5. Browse the library in a browser (view only)
+
+The server also serves a **read-only web view** — no app required. Open the server
+address in any browser:
+
+```
+http://<server>:8000/        (or your HTTPS domain)
+```
+
+Enter your token once (it's stored in a cookie) and you get a clean, read-only list
+of every saved page, each opening in a reader view. It never changes or deletes
+anything. In the apps, the **View server library** button in **Backup & sync** opens
+this same view.
 
 ## Configuration
 
@@ -92,6 +107,10 @@ All requests authenticate with `Authorization: Bearer <token>` (or `X-PK-Token: 
 | `GET /page/<id>` | Zip of that page's files. |
 | `PUT /page/<id>` | Upload a page zip; header `X-Updated-At: <ms>`. |
 | `DELETE /page/<id>` | Record a deletion; header `X-Deleted-At: <ms>`. |
+
+Plus a browser-facing **read-only web view** (token via a login form / cookie):
+`GET /` or `/view` (library), `GET /view/<id>` (reader), `GET /pages/<id>/<file>`
+(a page's images). These never modify anything.
 
 ## Backups
 

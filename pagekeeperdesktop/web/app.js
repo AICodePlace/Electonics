@@ -41,6 +41,7 @@
     setToken: (v) => { if (Native && Native.setToken) Native.setToken(v); else localStorage.setItem("pk_token", v || ""); },
     syncNow: () => { if (Native && Native.syncNow) Native.syncNow(); },
     syncStatus: () => (Native && Native.getSyncStatus) ? Native.getSyncStatus() : "",
+    openServerView: () => { if (Native && Native.openServerView) Native.openServerView(); },
   };
 
   // ---- helpers -------------------------------------------------------------
@@ -1046,6 +1047,11 @@
   });
   $("serverInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("tokenInput").focus(); });
   $("tokenInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("serverSave").click(); });
+  $("viewServerBtn").addEventListener("click", () => {
+    if (!$("serverInput").value.trim()) { toast("Set a sync server first"); return; }
+    saveSync();
+    bridge.openServerView();
+  });
 
   function openAdd() { $("addInput").value = ""; openSheet("addScrim", "addSheet"); setTimeout(() => $("addInput").focus(), 250); }
   $("addBtn").addEventListener("click", openAdd);
