@@ -26,6 +26,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Caches saved by the compromised 6029c97 runs may be poisoned.
+          cache-disabled: true
       - name: Check the UI parses
         run: node --check app/src/main/assets/web/app.js
       - name: Build release APK

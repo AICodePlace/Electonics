@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DirSync
+Comment=Keep phone folders in sync with this computer
+Exec=@DIR@/run.sh
+Icon=folder-sync
+Terminal=false
+Categories=Utility;FileTools;
