@@ -1,0 +1,48 @@
+name: Build DirSync APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['dirsync/**', '.github/workflows/dirsync-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dirsync-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dirsync/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Caches saved by the compromised 6029c97 runs may be poisoned.
+          cache-disabled: true
+      - name: Server unit tests
+        run: ./gradlew --no-daemon :core:test :core:installDist
+      - name: Ubuntu app tests (against the real server code)
+        working-directory: dirsync/ubuntu
+        run: python3 -m unittest discover -s tests -v
+      - name: Build release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Publish to the "dirsync-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk DirSync.apk
+          gh release delete dirsync-latest --yes --cleanup-tag || true
+          gh release create dirsync-latest DirSync.apk \
+            --target "$GITHUB_SHA" \
+            --title "DirSync — latest build" \
+            --notes "Build #${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. On your phone, download DirSync.apk and open it to install or update. The Ubuntu app is in dirsync/ubuntu."

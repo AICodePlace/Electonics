@@ -54,6 +54,10 @@ Download [PageKeeper.apk](https://github.com/AICodePlace/Electonics/releases/dow
 Live download and upload speed, ping, CPU, memory and temperature graphs, plus interfaces, connected devices (with Wi-Fi signal), where each device's traffic goes (live connections by device and by site, incoming connections) and the router log, for a MikroTik RouterBOARD over the RouterOS API. Enter the IP, username and password in Settings.
 Download [RouterMonitor.apk](https://github.com/AICodePlace/electonics/releases/download/routermon-latest/RouterMonitor.apk). See [`routermon/README.md`](routermon/README.md).
 
+# DirSync: phone ⇄ Ubuntu folder sync (`dirsync/`)
+Keeps chosen phone folders in sync with folders on Ubuntu, over USB (fast, via adb) or Wi-Fi. A folder pair can sync both ways, phone → PC (backup) or PC → phone. Deleted files go to a trash folder, and conflicts keep both copies. It can sync by itself when you plug the phone in.
+Phone app: download [DirSync.apk](https://github.com/AICodePlace/electonics/releases/download/dirsync-latest/DirSync.apk). Ubuntu app: `dirsync/ubuntu/install.sh`. See [`dirsync/README.md`](dirsync/README.md).
+
 # Weather station: ESP8266 + forecast server (`weatherstation/`)
 An ESP8266 with DHT11, BMP180 and BH1750 sensors forecasts the next 1–5 days on the device and uploads its readings to a FastAPI server. The server stores the history, makes a better forecast and has a web dashboard. Wiring diagrams are included.
 See [`weatherstation/README.md`](weatherstation/README.md). To set up your laptop to build and flash it, see [`weatherstation/LAPTOP_SETUP.md`](weatherstation/LAPTOP_SETUP.md).

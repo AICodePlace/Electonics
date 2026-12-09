@@ -1,0 +1,10 @@
+[Unit]
+Description=DirSync: sync phone folders when the phone is plugged in
+
+[Service]
+ExecStart=/usr/bin/python3 -u @DIR@/dirsync.py watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
