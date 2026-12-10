@@ -161,6 +161,18 @@ object Mdns {
 object Http {
     class Result(val status: Int, val body: String)
 
+    /**
+     * Rewrite a `.local` URL to one using the station's current IP, so a normal browser
+     * (which can't resolve `.local` on most phones) can open it. Non-`.local` URLs are
+     * returned unchanged. Throws IOException if the name can't be found on the Wi-Fi.
+     */
+    fun resolvedUrl(ctx: Context, url: String): String {
+        val u = try { URL(url) } catch (e: Exception) { throw IOException("invalid address") }
+        if (!u.host.endsWith(".local", ignoreCase = true)) return url
+        val ip = Mdns.resolve(ctx, u.host) ?: throw IOException("can’t find ${u.host} on this Wi-Fi")
+        return URL(u.protocol, ip.hostAddress, u.port, u.file).toString()
+    }
+
     /** GET [url] and return the status and body. Throws IOException with a short, readable message. */
     fun get(ctx: Context, url: String, timeoutMs: Int): Result {
         val u = try { URL(url) } catch (e: Exception) { throw IOException("invalid address") }

@@ -1180,6 +1180,15 @@
   $("scrim").addEventListener("click", closeSettings);
   $("saveBtn").addEventListener("click", saveSettings);
   $("testBtn").addEventListener("click", testConnections);
+  // Open the station's own page in the system browser. On the phone the app resolves the
+  // station's .local name to its IP first, because phone browsers can't resolve .local.
+  function openEspInBrowser() {
+    const host = ($("set-esp").value || "").trim() || cfg.esp || "weather-esp.local";
+    const url = base(host) + "/";
+    if (Native && Native.openInBrowser) Native.openInBrowser(url);
+    else window.open(url, "_blank", "noopener");
+  }
+  $("openEspBtn").addEventListener("click", openEspInBrowser);
   $("ranges").addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
     [...$("ranges").children].forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-checked", String(x === b)); });

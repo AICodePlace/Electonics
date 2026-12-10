@@ -104,6 +104,7 @@ What it does:
 - Keeps 7 days of hourly averages in RAM and in LittleFS flash, so they survive reboots. After a reflash it pulls its history back from the server (`/api/devices/{id}/hourly`).
 - Recomputes the forecast every 5 minutes and sends it along with the readings.
 - Web page at `http://weather-esp.local/` (or its IP) shows the current readings and the forecast. JSON is at `/api/forecast`.
+  - **Opening it in a phone browser:** phone browsers (Android Chrome in particular) can't resolve `.local` names, so `http://weather-esp.local/` shows "can't reach / offline" even when the station is up. Use the board's **IP** instead (`http://<ip>/` — the OLED's bottom line and your router both show it), or tap **Settings → "Open the station's page in your browser"** in the app, which finds the IP for you. The app itself works regardless because it resolves `.local` on its own. On a laptop, install mDNS (Avahi/`libnss-mdns` on Linux, Bonjour on Windows; macOS already has it) to make `.local` work in the browser.
 - With the OLED build: current values plus 3 days on the display.
 - **Wi-Fi watchdog:** if Wi-Fi stays down for 60 s, or the board is "connected" but the router stops answering pings 3 minutes in a row, it restarts. It keeps doing that about once a minute until Wi-Fi is back. Unsent readings are saved to flash before each restart and sent after it. The ping check only switches on after the router has answered once, so a router that ignores pings never causes restarts.
 

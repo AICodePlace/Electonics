@@ -127,6 +127,8 @@
     <input id="set-esp" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="weather-esp.local">
     <small>The name from <code>HOSTNAME</code> plus <code>.local</code>, or the board's IP address, e.g. 192.168.68.113.</small>
   </label>
+  <button class="btn ghost small" id="openEspBtn" type="button">Open the station's page in your browser ↗</button>
+  <p class="hint" id="openEspHint">Phone browsers can't resolve <code>.local</code> names — this finds the station's IP and opens its page, so it works in Chrome.</p>
   <label class="field">
     <span>Server address</span>
     <input id="set-server" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.10:8000">

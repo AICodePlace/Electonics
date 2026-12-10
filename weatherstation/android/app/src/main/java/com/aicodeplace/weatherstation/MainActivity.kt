@@ -145,6 +145,37 @@ class MainActivity : Activity() {
             }
         }
 
+        /**
+         * Open [url] in the system browser. If it's a `.local` address we resolve it to the
+         * station's current IP first (phone browsers can't resolve `.local`), so the page opens.
+         */
+        @JavascriptInterface
+        fun openInBrowser(url: String) {
+            val lower = url.lowercase()
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return
+            pool.execute {
+                val resolved = try {
+                    Http.resolvedUrl(this@MainActivity, url)
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        android.widget.Toast.makeText(
+                            this@MainActivity, e.message ?: "Couldn't find the station", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return@execute
+                }
+                runOnUiThread {
+                    runCatching {
+                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(resolved)))
+                    }.onFailure {
+                        android.widget.Toast.makeText(
+                            this@MainActivity, "No browser to open the page", android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
+        }
+
         @JavascriptInterface
         fun version(): String = BuildConfig.VERSION_NAME
 
