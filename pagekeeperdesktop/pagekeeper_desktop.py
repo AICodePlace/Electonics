@@ -176,6 +176,26 @@ class Store:
                 m.pop(k, None)
             self._write_meta(pid, m)
 
+    def create_text(self, title: str, html: str, text: str) -> str:
+        """Save a manually-entered (or imported .txt/.md) note. HTML is pre-rendered by the page."""
+        pid = self.new_id()
+        clean = (text or "").strip()
+        name = (title or "").strip()
+        if not name:
+            name = next((ln.strip() for ln in clean.splitlines() if ln.strip()), "")[:120] or "Untitled"
+        words = len([w for w in re.split(r"\s+", clean) if w])
+        with self._lock:
+            self.dir(pid).mkdir(parents=True, exist_ok=True)
+            self.content_file(pid).write_text(html or "", encoding="utf-8")
+            self.write_search_text(pid, name + "\n" + clean)
+            self._write_meta(pid, {
+                "id": pid, "url": "", "title": name, "site": "note",
+                "savedAt": int(time.time() * 1000), "state": READY,
+                "excerpt": re.sub(r"\s+", " ", clean)[:200],
+                "readingMin": max(1, round(words / 220.0)),
+            })
+        return pid
+
     def mark_error(self, pid: str, message: str):
         with self._lock:
             m = self.read_meta(pid) or {"id": pid}
@@ -976,6 +996,9 @@ class ApiHandler(BaseHTTPRequestHandler):
         pid = b.get("id", "")
         if name == "saveUrl":
             self.app.save_url(b.get("url", ""))
+        elif name == "addText":
+            s.create_text(b.get("title", ""), b.get("html", ""), b.get("text", ""))
+            self.app._changed()
         elif name == "remove":
             s.delete(pid)
             self.app._changed()

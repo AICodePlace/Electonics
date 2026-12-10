@@ -155,9 +155,25 @@
 <div class="sheet-scrim" id="addScrim" hidden></div>
 <div class="panel addsheet" id="addSheet" hidden>
   <div class="grab"></div>
-  <h3>Save a link</h3>
-  <input id="addInput" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…">
-  <p class="hint">Tip: usually you’ll share straight from Chrome instead — open a page, tap Share, choose <b>Save to PageKeeper</b>.</p>
+  <h3>Add to library</h3>
+  <div class="addseg" id="addModes">
+    <button class="addsegbtn on" data-addmode="link" type="button">Link</button>
+    <button class="addsegbtn" data-addmode="text" type="button">Text</button>
+  </div>
+
+  <div id="addLinkPane">
+    <input id="addInput" type="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="https://…">
+    <p class="hint">Tip: usually you’ll share straight from Chrome instead — open a page, tap Share, choose <b>Save to PageKeeper</b>.</p>
+  </div>
+
+  <div id="addTextPane" hidden>
+    <input id="addTitle" type="text" autocapitalize="sentences" autocomplete="off" placeholder="Title">
+    <textarea id="addBody" rows="8" placeholder="Paste or type the text here…"></textarea>
+    <label class="checkrow"><input type="checkbox" id="addMd"> <span>This is Markdown</span></label>
+    <p class="hint">Or add a text file: <button class="linklike" id="addFileBtn" type="button">choose a .txt or .md file</button>. No link needed — the text is saved and read offline.</p>
+    <input id="addFile" type="file" accept=".txt,.md,.markdown,text/plain,text/markdown" hidden>
+  </div>
+
   <div class="add-actions"><button class="btn ghost" id="addCancel">Cancel</button><button class="btn" id="addSave">Save</button></div>
 </div>
 

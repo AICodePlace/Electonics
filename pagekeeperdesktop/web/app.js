@@ -31,6 +31,11 @@
     setBookmark: (id, frac) => { if (Native) Native.setBookmark(id, frac); else { const d = demo.find((x) => x.id === id); if (d) d.bookmark = frac < 0 ? undefined : frac; } },
     setRating: (id, n) => { if (Native) Native.setRating(id, n); else { const d = demo.find((x) => x.id === id); if (d) d.rating = n || undefined; } },
     saveUrl: (u) => Native ? Native.saveUrl(u) : demo.unshift({ id: "x" + Date.now(), state: "saving", title: u, site: host(u), savedAt: Date.now(), url: u }),
+    addText: (title, html, text) => {
+      if (Native && Native.addText) { Native.addText(title, html, text); return; }
+      demo.unshift({ id: "x" + Date.now(), state: "ready", title: title, site: "note", savedAt: Date.now(), url: "",
+        excerpt: (text || "").slice(0, 200), _html: html });
+    },
     openOriginal: (u) => Native ? Native.openOriginal(u) : window.open(u, "_blank"),
     share: (u, t) => Native ? Native.share(u, t) : navigator.share && navigator.share({ url: u, title: t }),
     exportLibrary: () => { if (Native && Native.exportLibrary) Native.exportLibrary(); },
@@ -48,6 +53,51 @@
   const setDemoState = (id, s) => { const d = demo.find((x) => x.id === id); if (d) d.state = s; };
   const esc = (s) => (s == null ? "" : String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])));
   const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch (e) { return u; } };
+  const firstLine = (s) => (String(s || "").split(/\r?\n/).find((l) => l.trim()) || "").trim().slice(0, 120);
+
+  // Inline Markdown on already-HTML-escaped text (so no raw HTML can slip through).
+  function mdInline(s) {
+    const codes = [];
+    s = s.replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+    s = s.replace(/\[([^\]]+)\]\(([^)\s"']+)\)/g, (m, t, u) =>
+      /^(https?:|mailto:)/i.test(u) ? `<a href="${u}" rel="noopener noreferrer">${t}</a>` : m);
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/__([^_]+)__/g, "<strong>$1</strong>");
+    s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>").replace(/(^|[\s(])_([^_]+)_(?=[\s).,!?]|$)/g, "$1<em>$2</em>");
+    return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[+i]}</code>`);
+  }
+
+  // Minimal, safe Markdown -> HTML (headings, lists, quotes, code, hr, links, bold/italic).
+  function mdToHtml(src) {
+    const lines = esc(src).replace(/\r\n?/g, "\n").split("\n");
+    const out = []; let i = 0, para = [], listType = null, listItems = [];
+    const flushPara = () => { if (para.length) { out.push("<p>" + mdInline(para.join(" ")) + "</p>"); para = []; } };
+    const flushList = () => { if (listType) { out.push(`<${listType}>` + listItems.map((t) => "<li>" + mdInline(t) + "</li>").join("") + `</${listType}>`); listType = null; listItems = []; } };
+    while (i < lines.length) {
+      const line = lines[i];
+      if (/^```/.test(line.trim())) {
+        flushPara(); flushList(); const buf = []; i++;
+        while (i < lines.length && !/^```/.test(lines[i].trim())) { buf.push(lines[i]); i++; }
+        i++; out.push("<pre><code>" + buf.join("\n") + "</code></pre>"); continue;
+      }
+      const h = line.match(/^(#{1,6})\s+(.*)$/);
+      if (h) { flushPara(); flushList(); const n = h[1].length; out.push(`<h${n}>` + mdInline(h[2].trim()) + `</h${n}>`); i++; continue; }
+      if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); i++; continue; }
+      const q = line.match(/^>\s?(.*)$/);
+      if (q) { flushPara(); flushList(); out.push("<blockquote>" + mdInline(q[1]) + "</blockquote>"); i++; continue; }
+      const ul = line.match(/^\s*[-*+]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (ul || ol) { flushPara(); const t = ul ? "ul" : "ol"; if (listType && listType !== t) flushList(); listType = t; listItems.push(ul ? ul[1] : ol[1]); i++; continue; }
+      if (!line.trim()) { flushPara(); flushList(); i++; continue; }
+      para.push(line.trim()); i++;
+    }
+    flushPara(); flushList();
+    return out.join("\n") || "<p></p>";
+  }
+
+  // Plain text -> HTML: blank lines split paragraphs, single newlines become <br>.
+  function txtToHtml(src) {
+    return esc(src).replace(/\r\n?/g, "\n").split(/\n{2,}/)
+      .map((p) => (p.trim() ? "<p>" + p.replace(/\n/g, "<br>") + "</p>" : "")).join("\n") || "<p></p>";
+  }
   function ago(ms) {
     const s = (Date.now() - ms) / 1000;
     if (s < 60) return "just now";
@@ -443,9 +493,16 @@
     $("aMeta").innerHTML = meta.join(" <span style='opacity:.4'>·</span> ");
     $("aBody").innerHTML = data.html || "<p>(No readable text was found on this page. Open the original to read it.)</p>";
     hookLinks($("aBody"));
-    $("aFoot").innerHTML = `<a class="orig" id="footOrig">Open original on ${esc(m.site || host(m.url))}
-      <svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>`;
-    $("footOrig").addEventListener("click", () => bridge.openOriginal(m.url));
+    // Manual text / imported files have no source URL, so there's nothing to "open original" on.
+    if (m.url) {
+      $("aFoot").hidden = false;
+      $("aFoot").innerHTML = `<a class="orig" id="footOrig">Open original on ${esc(m.site || host(m.url))}
+        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M14 4h6v6M20 4l-9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></a>`;
+      $("footOrig").addEventListener("click", () => bridge.openOriginal(m.url));
+    } else {
+      $("aFoot").hidden = true;
+      $("aFoot").innerHTML = "";
+    }
     renderStars(m.rating || 0);
     updateBookmarkBtn();
     // Offline "Original" view, when we managed to archive the page as it was.
@@ -1053,11 +1110,58 @@
     bridge.openServerView();
   });
 
-  function openAdd() { $("addInput").value = ""; openSheet("addScrim", "addSheet"); setTimeout(() => $("addInput").focus(), 250); }
+  let addMode = "link";
+  function setAddMode(mode) {
+    addMode = mode;
+    for (const b of $("addModes").querySelectorAll(".addsegbtn")) b.classList.toggle("on", b.dataset.addmode === mode);
+    $("addLinkPane").hidden = mode !== "link";
+    $("addTextPane").hidden = mode !== "text";
+  }
+  function openAdd() {
+    $("addInput").value = ""; $("addTitle").value = ""; $("addBody").value = ""; $("addMd").checked = false;
+    setAddMode("link");
+    openSheet("addScrim", "addSheet");
+    setTimeout(() => $("addInput").focus(), 250);
+  }
   $("addBtn").addEventListener("click", openAdd);
   $("addBtn2").addEventListener("click", openAdd);
   $("addCancel").addEventListener("click", closeSheets);
+  for (const b of $("addModes").querySelectorAll(".addsegbtn")) {
+    b.addEventListener("click", () => {
+      setAddMode(b.dataset.addmode);
+      setTimeout(() => (b.dataset.addmode === "text" ? $("addTitle") : $("addInput")).focus(), 60);
+    });
+  }
+
+  // Load a .txt / .md file into the Text form (read in the browser; no upload needed).
+  $("addFileBtn").addEventListener("click", () => $("addFile").click());
+  $("addFile").addEventListener("change", () => {
+    const f = $("addFile").files && $("addFile").files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      const name = (f.name || "").replace(/\.(txt|md|markdown)$/i, "");
+      if (!$("addTitle").value.trim()) $("addTitle").value = name;
+      $("addBody").value = String(r.result || "");
+      $("addMd").checked = /\.(md|markdown)$/i.test(f.name || "");
+      setAddMode("text");
+    };
+    r.onerror = () => toast("Couldn’t read that file");
+    r.readAsText(f);
+    $("addFile").value = "";
+  });
+
+  function saveText() {
+    const title = $("addTitle").value.trim();
+    const body = $("addBody").value;
+    if (!body.trim()) { toast("Nothing to save"); return; }
+    const html = $("addMd").checked ? mdToHtml(body) : txtToHtml(body);
+    const name = title || firstLine(body) || "Untitled";
+    bridge.addText(name, html, body);
+    closeSheets(); toast("Added"); setTimeout(refresh, 250);
+  }
   $("addSave").addEventListener("click", () => {
+    if (addMode === "text") { saveText(); return; }
     const u = $("addInput").value.trim();
     if (!u) return;
     bridge.saveUrl(u); closeSheets(); toast("Saving page…"); setTimeout(refresh, 300);

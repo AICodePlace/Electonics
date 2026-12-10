@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var insetTop = 0
     private var insetBottom = 0
+    private var fileChooser: android.webkit.ValueCallback<Array<Uri>>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -74,6 +75,23 @@ class MainActivity : Activity() {
         }
         web.addJavascriptInterface(Bridge(), "Native")
 
+        // Let the page's <input type=file> (for importing a .txt/.md note) open a picker.
+        web.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView,
+                callback: android.webkit.ValueCallback<Array<Uri>>,
+                params: FileChooserParams
+            ): Boolean {
+                fileChooser?.onReceiveValue(null)
+                fileChooser = callback
+                val i = runCatching { params.createIntent() }.getOrNull()
+                    ?: Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                return runCatching {
+                    @Suppress("DEPRECATION") startActivityForResult(i, REQ_FILECHOOSER); true
+                }.getOrElse { fileChooser = null; false }
+            }
+        }
+
         web.setOnApplyWindowInsetsListener { v, insets ->
             val d = resources.displayMetrics.density
             if (Build.VERSION.SDK_INT >= 30) {
@@ -105,6 +123,13 @@ class MainActivity : Activity() {
     @Deprecated("classic result API: this Activity is not a ComponentActivity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_FILECHOOSER) {
+            val cb = fileChooser; fileChooser = null
+            cb?.onReceiveValue(
+                android.webkit.WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            )
+            return
+        }
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
@@ -179,6 +204,13 @@ class MainActivity : Activity() {
             val id = Store.newId()
             Store.createPending(this@MainActivity, id, m, null)
             SaveWorker.enqueue(this@MainActivity, id, m)
+        }
+        /** Save a manually-entered (or imported .txt/.md) note. HTML is pre-rendered by the page. */
+        @JavascriptInterface fun addText(title: String, html: String, text: String) {
+            Thread {
+                runCatching { Store.createText(this@MainActivity, title, html, text) }
+                runOnUiThread { reload() }
+            }.start()
         }
         @JavascriptInterface fun openOriginal(url: String) = runOnUiThread { openExternally(url) }
         @JavascriptInterface fun share(url: String, title: String) = runOnUiThread {
@@ -262,6 +294,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_EXPORT = 101
         private const val REQ_IMPORT = 102
+        private const val REQ_FILECHOOSER = 103
         @Volatile private var live: MainActivity? = null
         fun notifyChanged(ctx: android.content.Context) { live?.let { a -> a.runOnUiThread { a.reload() } } }
     }

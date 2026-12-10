@@ -46,6 +46,7 @@
     setBookmark: function (id, fraction) { post("/api/setBookmark", { id: id, fraction: fraction }); },
     setRating: function (id, rating) { post("/api/setRating", { id: id, rating: rating }); },
     saveUrl: function (url) { post("/api/saveUrl", { url: url }); },
+    addText: function (title, html, text) { post("/api/addText", { title: title, html: html, text: text }); },
     openOriginal: function (url) { post("/api/openExternal", { url: url }); },
     share: function (url, title) { post("/api/share", { url: url, title: title }); },
 

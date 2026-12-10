@@ -65,6 +65,34 @@ object Store {
         if (notify) MainActivity.notifyChanged(ctx)
     }
 
+    /**
+     * Create a finished page from text the user typed/pasted or imported from a .txt/.md file.
+     * [html] is the rendered body (shown in the reader); [text] is the plain text (for search and
+     * the excerpt). There is no source URL, so the page has no "Open original".
+     */
+    @Synchronized
+    fun createText(ctx: Context, title: String, html: String, text: String): String {
+        val id = newId()
+        dir(ctx, id).mkdirs()
+        val clean = text.trim()
+        val name = title.trim().ifEmpty { clean.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(120) ?: "Untitled" }
+        val words = clean.split(Regex("\\s+")).count { it.isNotEmpty() }
+        val m = JSONObject()
+            .put("id", id)
+            .put("url", "")
+            .put("title", name)
+            .put("site", "note")
+            .put("savedAt", System.currentTimeMillis())
+            .put("state", READY)
+            .put("excerpt", clean.replace(Regex("\\s+"), " ").take(200))
+            .put("readingMin", maxOf(1, Math.round(words / 200.0).toInt()))
+        contentFile(ctx, id).writeText(html)
+        writeSearchText(ctx, id, (name + "\n" + clean))
+        writeMeta(ctx, id, m)   // stamps updatedAt
+        MainActivity.notifyChanged(ctx)
+        return id
+    }
+
     @Synchronized
     fun finishReady(ctx: Context, id: String, patch: JSONObject) {
         val m = readMeta(ctx, id) ?: JSONObject().put("id", id)
