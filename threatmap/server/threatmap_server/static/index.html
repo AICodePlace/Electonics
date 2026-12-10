@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThreatMap</title>
+<style>
+  :root { color-scheme: dark; --bg: #05080f; --panel: rgba(12,18,30,.86); --line: #1d2a40; --text: #d7e2f2; --dim: #7d8ca5; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .panel { position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(6px); }
+  #top { top: 12px; left: 12px; display: flex; gap: 18px; align-items: baseline; }
+  #top b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  #top small { color: var(--dim); display: block; }
+  #status { width: 8px; height: 8px; border-radius: 50%; background: #c33; display: inline-block; margin-right: 6px; }
+  #status.on { background: #2c6; }
+  #feed { right: 12px; top: 12px; width: 360px; max-height: calc(100% - 24px); overflow: hidden; }
+  #feed h3, #side h3 { margin: 0 0 6px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .ev { display: grid; grid-template-columns: 8px 1fr auto; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); align-items: center; }
+  .ev i { width: 8px; height: 8px; border-radius: 50%; }
+  .ev .m { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev .d { color: var(--dim); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .new { font-size: 9px; color: #000; background: #ffd34d; border-radius: 3px; padding: 0 3px; margin-left: 4px; }
+  #side { left: 12px; bottom: 12px; width: 300px; }
+  .row { display: flex; justify-content: space-between; gap: 8px; }
+  .row span:last-child { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #legend { left: 330px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: 520px; }
+  #legend span { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; user-select: none; }
+  #legend span.off { opacity: .35; }
+  #legend i { width: 9px; height: 9px; border-radius: 50%; }
+  #note { position: absolute; bottom: 4px; right: 12px; color: var(--dim); font-size: 10px; }
+  @media (max-width: 900px) { #feed { display: none; } #legend { left: 12px; bottom: 210px; } }
+</style>
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="top" class="panel">
+  <div><span id="status"></span><b id="rate">0</b><small>events / min</small></div>
+  <div><b id="indicators">–</b><small>bad IPs in feeds</small></div>
+  <div><b id="feeds">–</b><small>feeds online</small></div>
+</div>
+<div id="feed" class="panel"><h3>Live events</h3><div id="list"></div></div>
+<div id="side" class="panel"><h3>Top source countries (feeds)</h3><div id="countries"></div><h3 style="margin-top:8px">Top attacked ports today (DShield)</h3><div id="ports"></div></div>
+<div id="legend" class="panel"></div>
+<div id="note">Targets are estimated (feeds list attackers only). <span id="attr"></span> Map: Natural Earth.</div>
+<script>
+const COLORS = { bruteforce: "#ff4d6d", scan: "#4dabff", web: "#ffa94d", botnet: "#c77dff", malware: "#ff6b3d",
+  phishing: "#ffd34d", spam: "#69db7c", voip: "#3bc9db", compromised: "#f783ac", reputation: "#adb5bd" };
+const token = new URLSearchParams(location.search).get("token") || "";
+const q = token ? "?token=" + encodeURIComponent(token) : "";
+const cv = document.getElementById("map"), ctx = cv.getContext("2d");
+let world = null, W = 0, H = 0, dpr = 1, base = null;
+const arcs = [], hidden = new Set(), names = {};
+
+function proj(lon, lat) { // equirectangular, clipped to 60°S..80°N
+  const s = Math.min(W / 360, H / 140), ox = (W - 360 * s) / 2, oy = (H - 140 * s) / 2;
+  return [ox + (lon + 180) * s, oy + (80 - lat) * s];
+}
+function resize() {
+  dpr = devicePixelRatio || 1; W = innerWidth; H = innerHeight;
+  cv.width = W * dpr; cv.height = H * dpr; base = null;
+}
+function drawBase() {
+  base = document.createElement("canvas"); base.width = W * dpr; base.height = H * dpr;
+  const b = base.getContext("2d"); b.scale(dpr, dpr);
+  b.fillStyle = "#05080f"; b.fillRect(0, 0, W, H);
+  b.strokeStyle = "rgba(60,90,140,.12)"; b.lineWidth = 1;
+  for (let lon = -180; lon <= 180; lon += 30) { b.beginPath(); b.moveTo(...proj(lon, 80)); b.lineTo(...proj(lon, -60)); b.stroke(); }
+  for (let lat = -60; lat <= 80; lat += 20) { b.beginPath(); b.moveTo(...proj(-180, lat)); b.lineTo(...proj(180, lat)); b.stroke(); }
+  if (!world) return;
+  b.fillStyle = "#0f1a2c"; b.strokeStyle = "#24395c"; b.lineWidth = .6;
+  for (const c of world.countries) for (const r of c.p) {
+    b.beginPath();
+    for (let i = 0; i < r.length; i += 2) { const [x, y] = proj(r[i], Math.max(-60, r[i + 1])); i ? b.lineTo(x, y) : b.moveTo(x, y); }
+    b.closePath(); b.fill(); b.stroke();
+  }
+}
+function curve(a, b, t) { // quadratic bezier bending "up"
+  const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const c = [mx, my - d * .35], u = 1 - t;
+  return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]];
+}
+function frame(now) {
+  if (!base) drawBase();
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(base, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = arcs.length - 1; i >= 0; i--) {
+    const a = arcs[i], age = (now - a.t0) / 1000, fly = 1.6, life = fly + 1.2;
+    if (age > life) { arcs.splice(i, 1); continue; }
+    const p0 = proj(a.e.src.lon, a.e.src.lat), p1 = proj(a.e.dst.lon, a.e.dst.lat), head = Math.min(age / fly, 1);
+    const tail = Math.max(0, head - .35), fade = age > fly ? 1 - (age - fly) / (life - fly) : 1;
+    ctx.strokeStyle = a.c; ctx.lineWidth = 1.6; ctx.globalAlpha = .85 * fade; ctx.beginPath();
+    for (let k = 0; k <= 24; k++) { const [x, y] = curve(p0, p1, tail + (head - tail) * k / 24); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    ctx.globalAlpha = fade; ctx.fillStyle = a.c;
+    const [hx, hy] = curve(p0, p1, head); ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, 7); ctx.fill();
+    ctx.globalAlpha = .5 * (1 - Math.min(age / 1.2, 1)); ctx.beginPath(); ctx.arc(p0[0], p0[1], 3 + age * 10, 0, 7); ctx.fill();
+    if (age > fly) { ctx.globalAlpha = .6 * fade; ctx.beginPath(); ctx.arc(p1[0], p1[1], 2 + (age - fly) * 14, 0, 7); ctx.strokeStyle = a.c; ctx.stroke(); }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  requestAnimationFrame(frame);
+}
+function addEvents(evs, backlog) {
+  const list = document.getElementById("list");
+  for (const e of evs) {
+    if (hidden.has(e.category)) continue;
+    if (!backlog) arcs.push({ e, c: COLORS[e.category] || "#fff", t0: performance.now() + Math.random() * 250 });
+    const div = document.createElement("div"); div.className = "ev";
+    const where = [e.src.city, e.src.country].filter(Boolean).join(", ");
+    div.innerHTML = `<i style="background:${COLORS[e.category]}"></i><div><div class="m"></div><div class="d"></div></div><span class="d"></span>`;
+    div.querySelector(".m").textContent = `${e.ip}${e.port ? ":" + e.port : ""} — ${names[e.category] || e.category}`;
+    if (e.fresh) div.querySelector(".m").insertAdjacentHTML("beforeend", '<span class="new">NEW</span>');
+    div.querySelector(".d").textContent = `${where} → ${e.dst.city} · ${e.feedName}`;
+    div.lastElementChild.textContent = new Date(e.ts).toLocaleTimeString([], { hour12: false });
+    div.title = e.detail;
+    list.prepend(div);
+  }
+  while (list.children.length > 40) list.lastChild.remove();
+  if (arcs.length > 250) arcs.splice(0, arcs.length - 250);
+}
+function rows(el, items) {
+  el.replaceChildren(...items.map(([a, b]) => { const d = document.createElement("div"); d.className = "row";
+    d.innerHTML = "<span></span><span></span>"; d.children[0].textContent = a; d.children[1].textContent = b; return d; }));
+}
+const fmt = n => n.toLocaleString();
+function stats(s) {
+  document.getElementById("rate").textContent = fmt(s.live.perMinute);
+  document.getElementById("indicators").textContent = fmt(s.dataset.indicators);
+  document.getElementById("feeds").textContent = `${s.feeds.ok}/${s.feeds.enabled}`;
+  const dn = new Intl.DisplayNames(["en"], { type: "region" });
+  rows(document.getElementById("countries"), s.dataset.topCountries.slice(0, 6).map(c => [dn.of(c.cc) || c.cc, fmt(c.count)]));
+  rows(document.getElementById("ports"), s.topPorts.slice(0, 5).map(p => [`${p.port} ${p.name}`, fmt(p.records)]));
+}
+function legend(cats) {
+  const el = document.getElementById("legend"); el.replaceChildren();
+  for (const c of cats) {
+    names[c.id] = c.label;
+    const s = document.createElement("span"); s.title = c.description;
+    s.innerHTML = `<i style="background:${COLORS[c.id]}"></i>`; s.append(c.label);
+    s.onclick = () => { hidden.has(c.id) ? hidden.delete(c.id) : hidden.add(c.id); s.classList.toggle("off"); };
+    el.append(s);
+  }
+}
+function connect() {
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws${q}`);
+  const st = document.getElementById("status");
+  ws.onopen = () => st.classList.add("on");
+  ws.onclose = () => { st.classList.remove("on"); setTimeout(connect, 3000); };
+  ws.onmessage = m => {
+    const d = JSON.parse(m.data);
+    if (d.type === "hello") { legend(d.categories); document.getElementById("attr").textContent = d.geoAttribution || ""; }
+    else if (d.type === "events") addEvents(d.events, d.backlog);
+    else if (d.type === "stats") stats(d.stats);
+  };
+}
+addEventListener("resize", resize); resize();
+fetch("/world.json").then(r => r.json()).then(w => { world = w; base = null; });
+requestAnimationFrame(frame); connect();
+</script>
+</body>
+</html>

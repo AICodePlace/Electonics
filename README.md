@@ -122,3 +122,8 @@ Run it with `cd pagekeeperdesktop && ./run.sh`. See [`pagekeeperdesktop/README.m
 
 # PageKeeper Sync (`pagekeepersync/`)
 A tiny, dependency-free self-hosted server that keeps your PageKeeper library in sync between phone and desktop (last-write-wins per page, one shared token). Run it with Docker (`docker compose up -d --build`), then set the server address and token in each app's **Settings → Backup & sync**. See [`pagekeepersync/README.md`](pagekeepersync/README.md).
+
+# Threat Map: live cyber-attack map (`threatmap/`)
+A world map of cyber attacks as they are reported: arcs from attacker to target, coloured by type (brute force, scanning, web attacks, botnets, malware, phishing, spam…), with a live list, statistics and feed status. A small Python server collects 33 public threat feeds and streams them to the app.
+Download [ThreatMap.apk](https://github.com/AICodePlace/electonics/releases/download/threatmap-latest/ThreatMap.apk) and run the server.
+See [`threatmap/README.md`](threatmap/README.md).

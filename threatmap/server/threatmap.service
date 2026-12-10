@@ -1,0 +1,18 @@
+# Copy to /etc/systemd/system/threatmap.service, adjust the paths, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now threatmap
+[Unit]
+Description=ThreatMap server (threat feed aggregator)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=threatmap
+WorkingDirectory=/opt/threatmap/server
+EnvironmentFile=-/etc/threatmap.env
+Environment=TM_DATA_DIR=/var/lib/threatmap
+StateDirectory=threatmap
+ExecStart=/opt/threatmap/server/.venv/bin/python -m threatmap_server
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
