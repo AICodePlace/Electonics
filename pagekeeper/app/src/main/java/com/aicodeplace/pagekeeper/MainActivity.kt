@@ -206,9 +206,25 @@ class MainActivity : Activity() {
             SaveWorker.enqueue(this@MainActivity, id, m)
         }
         /** Save a manually-entered (or imported .txt/.md) note. HTML is pre-rendered by the page. */
-        @JavascriptInterface fun addText(title: String, html: String, text: String) {
+        @JavascriptInterface fun addText(title: String, html: String, text: String) = addText(title, html, text, false)
+        @JavascriptInterface fun addText(title: String, html: String, text: String, md: Boolean) {
             Thread {
-                runCatching { Store.createText(this@MainActivity, title, html, text) }
+                runCatching { Store.createText(this@MainActivity, title, html, text, md) }
+                runOnUiThread { reload() }
+            }.start()
+        }
+
+        /** The raw source of an editable note (for the Edit sheet): {text, md}, or "{}" if none. */
+        @JavascriptInterface fun readSource(id: String): String {
+            val src = Store.source(this@MainActivity, id) ?: return "{}"
+            val md = Store.readMeta(this@MainActivity, id)?.optBoolean("md", false) ?: false
+            return JSONObject().put("text", src).put("md", md).toString()
+        }
+
+        /** Replace a saved page's title and body text (from the Edit sheet). */
+        @JavascriptInterface fun updateText(id: String, title: String, html: String, text: String, md: Boolean) {
+            Thread {
+                runCatching { Store.updateText(this@MainActivity, id, title, html, text, md) }
                 runOnUiThread { reload() }
             }.start()
         }

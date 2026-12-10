@@ -92,6 +92,14 @@ class Store:
     def _search_file(self, pid: str) -> Path:
         return self.dir(pid) / "search.txt"
 
+    def _source_file(self, pid: str) -> Path:
+        # The raw text/markdown a note was written from, so editing round-trips exactly.
+        return self.dir(pid) / "source.txt"
+
+    def source(self, pid: str):
+        f = self._source_file(pid)
+        return f.read_text(encoding="utf-8") if f.exists() else None
+
     @staticmethod
     def new_id() -> str:
         import random
@@ -176,7 +184,7 @@ class Store:
                 m.pop(k, None)
             self._write_meta(pid, m)
 
-    def create_text(self, title: str, html: str, text: str) -> str:
+    def create_text(self, title: str, html: str, text: str, md: bool = False) -> str:
         """Save a manually-entered (or imported .txt/.md) note. HTML is pre-rendered by the page."""
         pid = self.new_id()
         clean = (text or "").strip()
@@ -187,14 +195,36 @@ class Store:
         with self._lock:
             self.dir(pid).mkdir(parents=True, exist_ok=True)
             self.content_file(pid).write_text(html or "", encoding="utf-8")
+            self._source_file(pid).write_text(text or "", encoding="utf-8")
             self.write_search_text(pid, name + "\n" + clean)
             self._write_meta(pid, {
                 "id": pid, "url": "", "title": name, "site": "note",
-                "savedAt": int(time.time() * 1000), "state": READY,
+                "savedAt": int(time.time() * 1000), "state": READY, "md": bool(md),
                 "excerpt": re.sub(r"\s+", " ", clean)[:200],
                 "readingMin": max(1, round(words / 220.0)),
             })
         return pid
+
+    def update_text(self, pid: str, title: str, html: str, text: str, md: bool) -> bool:
+        """Edit a saved page's title and body text. Bumps updatedAt so the change syncs."""
+        clean = (text or "").strip()
+        name = (title or "").strip()
+        if not name:
+            name = next((ln.strip() for ln in clean.splitlines() if ln.strip()), "")[:120] or "Untitled"
+        words = len([w for w in re.split(r"\s+", clean) if w])
+        with self._lock:
+            m = self.read_meta(pid)
+            if not m:
+                return False
+            m["title"] = name
+            m["md"] = bool(md)
+            m["excerpt"] = re.sub(r"\s+", " ", clean)[:200]
+            m["readingMin"] = max(1, round(words / 220.0))
+            self.content_file(pid).write_text(html or "", encoding="utf-8")
+            self._source_file(pid).write_text(text or "", encoding="utf-8")
+            self.write_search_text(pid, name + "\n" + clean)
+            self._write_meta(pid, m)
+        return True
 
     def mark_error(self, pid: str, message: str):
         with self._lock:
@@ -970,6 +1000,12 @@ class ApiHandler(BaseHTTPRequestHandler):
             return self._json(ids)
         if name == "read":
             return self._json(self.app.read((q.get("id") or [""])[0]))
+        if name == "readSource":
+            src = s.source((q.get("id") or [""])[0])
+            if src is None:
+                return self._json({})
+            m = s.read_meta((q.get("id") or [""])[0]) or {}
+            return self._json({"text": src, "md": bool(m.get("md"))})
         if name == "version":
             return self._send(VERSION, 200, "text/plain; charset=utf-8")
         if name == "getServer":
@@ -997,7 +1033,10 @@ class ApiHandler(BaseHTTPRequestHandler):
         if name == "saveUrl":
             self.app.save_url(b.get("url", ""))
         elif name == "addText":
-            s.create_text(b.get("title", ""), b.get("html", ""), b.get("text", ""))
+            s.create_text(b.get("title", ""), b.get("html", ""), b.get("text", ""), bool(b.get("md")))
+            self.app._changed()
+        elif name == "updateText":
+            s.update_text(pid, b.get("title", ""), b.get("html", ""), b.get("text", ""), bool(b.get("md")))
             self.app._changed()
         elif name == "remove":
             s.delete(pid)

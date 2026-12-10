@@ -27,10 +27,18 @@ object Store {
     fun contentFile(ctx: Context, id: String) = File(dir(ctx, id), "content.html")
     fun originalFile(ctx: Context, id: String) = File(dir(ctx, id), "original.html")
     private fun searchFile(ctx: Context, id: String) = File(dir(ctx, id), "search.txt")
+    // The raw text/markdown a note was written from, so editing round-trips exactly.
+    private fun sourceFile(ctx: Context, id: String) = File(dir(ctx, id), "source.txt")
 
     fun writeSearchText(ctx: Context, id: String, text: String) {
         dir(ctx, id).mkdirs()
         searchFile(ctx, id).writeText(text.lowercase())
+    }
+
+    /** The raw source text of an editable note, or null for a fetched page that has none. */
+    fun source(ctx: Context, id: String): String? {
+        val f = sourceFile(ctx, id)
+        return if (f.exists()) f.readText() else null
     }
 
     fun newId(): String = System.currentTimeMillis().toString(36) + "-" +
@@ -71,7 +79,7 @@ object Store {
      * the excerpt). There is no source URL, so the page has no "Open original".
      */
     @Synchronized
-    fun createText(ctx: Context, title: String, html: String, text: String): String {
+    fun createText(ctx: Context, title: String, html: String, text: String, md: Boolean = false): String {
         val id = newId()
         dir(ctx, id).mkdirs()
         val clean = text.trim()
@@ -84,13 +92,39 @@ object Store {
             .put("site", "note")
             .put("savedAt", System.currentTimeMillis())
             .put("state", READY)
+            .put("md", md)
             .put("excerpt", clean.replace(Regex("\\s+"), " ").take(200))
             .put("readingMin", maxOf(1, Math.round(words / 200.0).toInt()))
         contentFile(ctx, id).writeText(html)
+        sourceFile(ctx, id).writeText(text)
         writeSearchText(ctx, id, (name + "\n" + clean))
         writeMeta(ctx, id, m)   // stamps updatedAt
         MainActivity.notifyChanged(ctx)
         return id
+    }
+
+    /**
+     * Edit a saved page's title and body text. [html] is the re-rendered body; [text] the raw
+     * source (kept so a later edit round-trips); [md] whether the source is Markdown. Works on any
+     * page — a fetched article becomes text-backed after its first edit. Bumps updatedAt so the
+     * change propagates on the next sync.
+     */
+    @Synchronized
+    fun updateText(ctx: Context, id: String, title: String, html: String, text: String, md: Boolean): Boolean {
+        val m = readMeta(ctx, id) ?: return false
+        val clean = text.trim()
+        val name = title.trim().ifEmpty { clean.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(120) ?: "Untitled" }
+        val words = clean.split(Regex("\\s+")).count { it.isNotEmpty() }
+        m.put("title", name)
+        m.put("md", md)
+        m.put("excerpt", clean.replace(Regex("\\s+"), " ").take(200))
+        m.put("readingMin", maxOf(1, Math.round(words / 200.0).toInt()))
+        contentFile(ctx, id).writeText(html)
+        sourceFile(ctx, id).writeText(text)
+        writeSearchText(ctx, id, (name + "\n" + clean))
+        writeMeta(ctx, id, m)   // stamps updatedAt
+        MainActivity.notifyChanged(ctx)
+        return true
     }
 
     @Synchronized

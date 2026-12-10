@@ -31,10 +31,20 @@
     setBookmark: (id, frac) => { if (Native) Native.setBookmark(id, frac); else { const d = demo.find((x) => x.id === id); if (d) d.bookmark = frac < 0 ? undefined : frac; } },
     setRating: (id, n) => { if (Native) Native.setRating(id, n); else { const d = demo.find((x) => x.id === id); if (d) d.rating = n || undefined; } },
     saveUrl: (u) => Native ? Native.saveUrl(u) : demo.unshift({ id: "x" + Date.now(), state: "saving", title: u, site: host(u), savedAt: Date.now(), url: u }),
-    addText: (title, html, text) => {
-      if (Native && Native.addText) { Native.addText(title, html, text); return; }
+    addText: (title, html, text, md) => {
+      if (Native && Native.addText) { Native.addText(title, html, text, !!md); return; }
       demo.unshift({ id: "x" + Date.now(), state: "ready", title: title, site: "note", savedAt: Date.now(), url: "",
-        excerpt: (text || "").slice(0, 200), _html: html });
+        excerpt: (text || "").slice(0, 200), _html: html, _src: text, _md: !!md });
+    },
+    readSource: (id) => {
+      if (Native && Native.readSource) { try { return JSON.parse(Native.readSource(id) || "{}"); } catch (e) { return {}; } }
+      const d = demo.find((x) => x.id === id);
+      return d && d._src != null ? { text: d._src, md: !!d._md } : {};
+    },
+    updateText: (id, title, html, text, md) => {
+      if (Native && Native.updateText) { Native.updateText(id, title, html, text, !!md); return; }
+      const d = demo.find((x) => x.id === id);
+      if (d) { d.title = title; d._html = html; d._src = text; d._md = !!md; d.excerpt = (text || "").slice(0, 200); }
     },
     openOriginal: (u) => Native ? Native.openOriginal(u) : window.open(u, "_blank"),
     share: (u, t) => Native ? Native.share(u, t) : navigator.share && navigator.share({ url: u, title: t }),
@@ -97,6 +107,16 @@
   function txtToHtml(src) {
     return esc(src).replace(/\r\n?/g, "\n").split(/\n{2,}/)
       .map((p) => (p.trim() ? "<p>" + p.replace(/\n/g, "<br>") + "</p>" : "")).join("\n") || "<p></p>";
+  }
+
+  // Rendered HTML -> editable plain text: used to seed the Edit box for a page that has no stored
+  // source (a fetched article being edited for the first time). Blocks become paragraphs.
+  function htmlToText(html) {
+    const d = document.createElement("div");
+    d.innerHTML = html || "";
+    d.querySelectorAll("br").forEach((b) => b.replaceWith("\n"));
+    d.querySelectorAll("p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,tr").forEach((e) => e.append("\n\n"));
+    return (d.textContent || "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   function ago(ms) {
     const s = (Date.now() - ms) / 1000;
@@ -670,8 +690,8 @@
     }
   }
   const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["gmenuScrim", "gmenu"], ["addScrim", "addSheet"],
-    ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"], ["tagMgrScrim", "tagMgr"],
-    ["confirmScrim", "confirmSheet"], ["settingsScrim", "settingsSheet"]];
+    ["editScrim", "editSheet"], ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"],
+    ["tagMgrScrim", "tagMgr"], ["confirmScrim", "confirmSheet"], ["settingsScrim", "settingsSheet"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -722,6 +742,41 @@
       toast("Renamed");
       refresh();
     });
+  }
+
+  // ---- edit a saved page's title + text ------------------------------------
+  let editItem = null;
+  function openEditSheet(it) {
+    editItem = it;
+    const src = bridge.readSource(it.id) || {};
+    const hasSource = typeof src.text === "string";
+    $("editTitle").value = it.title || "";
+    // A note keeps its exact source; a fetched page is seeded from its readable text the first time.
+    $("editBody").value = hasSource ? src.text : htmlToText(bridge.read(it.id).html || "");
+    $("editMd").checked = !!src.md;
+    $("editHint").hidden = hasSource || !it.url;
+    $("editHint").textContent = "This replaces the saved text. Images and exact formatting from the original page aren’t kept — the original is still a tap away on the web.";
+    openSheet("editScrim", "editSheet");
+    setTimeout(() => $("editTitle").focus(), 250);
+  }
+  function saveEdit() {
+    const it = editItem; if (!it) return;
+    const title = $("editTitle").value.trim();
+    const body = $("editBody").value;
+    if (!body.trim()) { toast("Nothing to save"); return; }
+    const md = $("editMd").checked;
+    const html = md ? mdToHtml(body) : txtToHtml(body);
+    const name = title || firstLine(body) || "Untitled";
+    bridge.updateText(it.id, name, html, body, md);
+    const src = state.items.find((x) => x.id === it.id);
+    if (src) { src.title = name; src.excerpt = body.slice(0, 200); }
+    if (state.current && state.current.id === it.id) {
+      state.current.title = name;
+      $("aTitle").textContent = name; $("rbTitle").textContent = name;
+      $("aBody").innerHTML = html; hookLinks($("aBody"));
+    }
+    editItem = null;
+    closeSheets(); toast("Saved"); setTimeout(refresh, 250);
   }
 
   // ---- manual ordering (move pages & groups up / down) ---------------------
@@ -1053,6 +1108,10 @@
     refresh();
   });
   $("miRename").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openTitleSheet(menuItem); });
+  $("miEdit").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openEditSheet(menuItem); });
+  $("editCancel").addEventListener("click", () => { editItem = null; closeSheets(); });
+  $("editScrim").addEventListener("click", () => { editItem = null; closeSheets(); });
+  $("editSave").addEventListener("click", saveEdit);
   $("titleCancel").addEventListener("click", closeSheets);
   $("titleScrim").addEventListener("click", closeSheets);
   $("titleSave").addEventListener("click", saveTextSheet);
@@ -1155,9 +1214,10 @@
     const title = $("addTitle").value.trim();
     const body = $("addBody").value;
     if (!body.trim()) { toast("Nothing to save"); return; }
-    const html = $("addMd").checked ? mdToHtml(body) : txtToHtml(body);
+    const md = $("addMd").checked;
+    const html = md ? mdToHtml(body) : txtToHtml(body);
     const name = title || firstLine(body) || "Untitled";
-    bridge.addText(name, html, body);
+    bridge.addText(name, html, body, md);
     closeSheets(); toast("Added"); setTimeout(refresh, 250);
   }
   $("addSave").addEventListener("click", () => {

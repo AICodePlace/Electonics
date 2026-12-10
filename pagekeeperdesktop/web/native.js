@@ -30,6 +30,7 @@
     list: function () { return get("/api/list"); },
     search: function (query) { return get("/api/search?q=" + q(query)); },
     read: function (id) { return get("/api/read?id=" + q(id)); },
+    readSource: function (id) { return get("/api/readSource?id=" + q(id)); },
     version: function () { return get("/api/version"); },
 
     // fire-and-forget mutations
@@ -46,7 +47,8 @@
     setBookmark: function (id, fraction) { post("/api/setBookmark", { id: id, fraction: fraction }); },
     setRating: function (id, rating) { post("/api/setRating", { id: id, rating: rating }); },
     saveUrl: function (url) { post("/api/saveUrl", { url: url }); },
-    addText: function (title, html, text) { post("/api/addText", { title: title, html: html, text: text }); },
+    addText: function (title, html, text, md) { post("/api/addText", { title: title, html: html, text: text, md: !!md }); },
+    updateText: function (id, title, html, text, md) { post("/api/updateText", { id: id, title: title, html: html, text: text, md: !!md }); },
     openOriginal: function (url) { post("/api/openExternal", { url: url }); },
     share: function (url, title) { post("/api/share", { url: url, title: title }); },
 
