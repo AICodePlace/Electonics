@@ -10,6 +10,9 @@ and streams the attacks to the app over a WebSocket.
  Blocklist.de, …)     geolocates, dedupes)              stats, feeds, settings)
 ```
 
+**Setting it up? Follow [DEPLOY.md](DEPLOY.md)**: server install (Docker, systemd or by hand), connecting the app,
+HTTPS, updates and troubleshooting.
+
 ## Install the app
 Download **[ThreatMap.apk](https://github.com/AICodePlace/electonics/releases/download/threatmap-latest/ThreatMap.apk)** on your phone and open it.
 Each push to `threatmap/` (outside `server/`) builds a new APK at the same link.
