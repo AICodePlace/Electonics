@@ -127,3 +127,7 @@ A tiny, dependency-free self-hosted server that keeps your PageKeeper library in
 A world map of cyber attacks as they are reported: arcs from attacker to target, coloured by type (brute force, scanning, web attacks, botnets, malware, phishing, spam…), with a live list, statistics and feed status. A small Python server collects 33 public threat feeds and streams them to the app.
 Download [ThreatMap.apk](https://github.com/AICodePlace/electonics/releases/download/threatmap-latest/ThreatMap.apk) and run the server.
 See [`threatmap/README.md`](threatmap/README.md).
+
+# EarthView: Earth from space and weather satellites (`earthview/`)
+Whole-Earth pictures from NASA EPIC, a world map with 10 m Sentinel-2 and daily NASA photos, live weather-satellite layers (Meteosat, GOES, Himawari, rain), and for any place (search, GPS or map tap) the forecast, a 2-hour satellite animation and recent Sentinel-2 photos. All sources are free and no key is needed; see [`earthview/KEYS.md`](earthview/KEYS.md) for the optional free accounts.
+Download [EarthView.apk](https://github.com/AICodePlace/electonics/releases/download/earthview-latest/EarthView.apk). See [`earthview/README.md`](earthview/README.md).
