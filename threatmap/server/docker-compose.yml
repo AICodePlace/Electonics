@@ -1,0 +1,18 @@
+services:
+  threatmap:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - threatmap-data:/data
+    environment:
+      # Pick a long random token and enter the same one in the app's settings.
+      TM_TOKEN: "${TM_TOKEN:-}"
+      TM_EVENTS_PER_SECOND: "6"
+      # Optional keys for extra feeds:
+      ABUSEIPDB_KEY: "${ABUSEIPDB_KEY:-}"
+      ABUSECH_AUTH_KEY: "${ABUSECH_AUTH_KEY:-}"
+      OTX_KEY: "${OTX_KEY:-}"
+volumes:
+  threatmap-data:
