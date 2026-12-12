@@ -22,6 +22,7 @@
     retry: (id) => Native && Native.retry(id),
     resume: (id) => Native ? Native.resume(id) : setDemoState(id, "saving"),
     pause: (id) => Native ? Native.pause(id) : setDemoState(id, "paused"),
+    markDone: (id) => { if (Native && Native.markDone) Native.markDone(id); else { const d = demo.find((x) => x.id === id); if (d) { d.state = "ready"; delete d.error; delete d.stage; } } },
     star: (id, on) => { if (Native) Native.star(id, on); else { const d = demo.find((x) => x.id === id); if (d) d.starred = on; } return on; },
     setGroup: (id, name) => { if (Native) Native.setGroup(id, name || ""); else { const d = demo.find((x) => x.id === id); if (d) d.group = name || undefined; } },
     setTitle: (id, t) => { if (Native) Native.setTitle(id, t); else { const d = demo.find((x) => x.id === id); if (d) d.title = t; } },
@@ -706,6 +707,9 @@
     $("miGroupLabel").textContent = it && it.group ? "Move to group…" : "Add to group…";
     $("miReadLabel").textContent = it && it.read ? "Mark as unread" : "Mark as read";
     $("miRead").classList.toggle("on", !!(it && it.read));
+    // "Mark as done" only makes sense for a page that didn't finish (failed or paused): it clears
+    // the error/paused state so a page you've since given text to reads like any saved page.
+    $("miDone").style.display = (it && (it.state === "error" || it.state === "paused")) ? "" : "none";
     // Manual move only makes sense in the ordered library (All tab, not searching, not by-site).
     const canMove = state.view === "library" && state.tab === "all" && !state.query.trim() && !state.bySite;
     $("menu").querySelector(".mi-move").style.display = canMove ? "" : "none";
@@ -1109,6 +1113,17 @@
   });
   $("miRename").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openTitleSheet(menuItem); });
   $("miEdit").addEventListener("click", () => { $("menuScrim").hidden = true; $("menu").classList.remove("open"); if (menuItem) openEditSheet(menuItem); });
+  $("miDone").addEventListener("click", () => {
+    const it = menuItem;
+    closeSheets();
+    if (!it) return;
+    bridge.markDone(it.id);
+    const src = state.items.find((x) => x.id === it.id);
+    if (src) { src.state = "ready"; delete src.error; delete src.stage; delete src.note; }
+    if (state.current && state.current.id === it.id) state.current.state = "ready";
+    toast("Marked as done");
+    setTimeout(refresh, 250);
+  });
   $("editCancel").addEventListener("click", () => { editItem = null; closeSheets(); });
   $("editScrim").addEventListener("click", () => { editItem = null; closeSheets(); });
   $("editSave").addEventListener("click", saveEdit);

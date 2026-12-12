@@ -145,6 +145,22 @@ object Store {
         writeMeta(ctx, id, m)
     }
 
+    /**
+     * Mark a page that didn't finish (failed or paused) as done, so it reads like any saved page.
+     * Clears the error/paused state; leaves the body as-is (the user can give it text via Edit).
+     * Bumps updatedAt so the change propagates on the next sync.
+     */
+    @Synchronized
+    fun markDone(ctx: Context, id: String): Boolean {
+        val m = readMeta(ctx, id) ?: return false
+        m.put("state", READY)
+        m.remove("error"); m.remove("stage"); m.remove("note")
+        if (!contentFile(ctx, id).exists()) contentFile(ctx, id).writeText("")
+        writeMeta(ctx, id, m)
+        MainActivity.notifyChanged(ctx)
+        return true
+    }
+
     /** Mark a save as paused by the user (its background job is cancelled). */
     @Synchronized
     fun markPaused(ctx: Context, id: String) {

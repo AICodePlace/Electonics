@@ -38,6 +38,7 @@
     retry: function (id) { post("/api/retry", { id: id }); },
     resume: function (id) { post("/api/resume", { id: id }); },
     pause: function (id) { post("/api/pause", { id: id }); },
+    markDone: function (id) { post("/api/markDone", { id: id }); },
     star: function (id, on) { post("/api/star", { id: id, on: !!on }); return on; },
     setGroup: function (id, group) { post("/api/setGroup", { id: id, group: group || "" }); },
     setTitle: function (id, title) { post("/api/setTitle", { id: id, title: title }); },

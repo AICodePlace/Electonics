@@ -188,6 +188,14 @@ class MainActivity : Activity() {
             SaveWorker.cancel(this@MainActivity, id)
             Store.markPaused(this@MainActivity, id)
         }
+        /** Mark a failed/paused page as done so it stops showing as a failed save. */
+        @JavascriptInterface fun markDone(id: String) {
+            SaveWorker.cancel(this@MainActivity, id)
+            Thread {
+                runCatching { Store.markDone(this@MainActivity, id) }
+                runOnUiThread { reload() }
+            }.start()
+        }
         @JavascriptInterface fun star(id: String, on: Boolean): Boolean =
             Store.setStarred(this@MainActivity, id, on)
         @JavascriptInterface fun setGroup(id: String, group: String) =

@@ -253,6 +253,20 @@ class Store:
             m.pop("note", None)
             self._write_meta(pid, m)
 
+    def mark_done(self, pid: str) -> bool:
+        """Mark a failed/paused page as done so it reads like any saved page. Bumps updatedAt."""
+        with self._lock:
+            m = self.read_meta(pid)
+            if not m:
+                return False
+            m["state"] = READY
+            for k in ("error", "stage", "note"):
+                m.pop(k, None)
+            if not self.content_file(pid).exists():
+                self.content_file(pid).write_text("", encoding="utf-8")
+            self._write_meta(pid, m)
+        return True
+
     def _patch(self, pid: str, fn):
         with self._lock:
             m = self.read_meta(pid)
@@ -1045,6 +1059,9 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.app.restart(pid)
         elif name == "pause":
             self.app.pause(pid)
+        elif name == "markDone":
+            s.mark_done(pid)
+            self.app._changed()
         elif name == "star":
             s.set_starred(pid, b.get("on"))
         elif name == "setGroup":
