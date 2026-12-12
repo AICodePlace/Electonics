@@ -137,6 +137,8 @@
   const state = { view: "library", tab: "all", items: [], query: "", matchIds: null, current: null, mode: "reader", listScroll: 0,
     selecting: false, selected: new Set(), suppressClick: false, groupTargets: [], groupCurrent: null,
     bySite: localStorage.getItem("bySite") === "1",
+    hideRead: localStorage.getItem("hideRead") === "1",
+    hiddenTags: new Set(JSON.parse(localStorage.getItem("hiddenTags") || "[]")),
     autoScroll: false, scrollSpeed: Math.min(6, Math.max(1, +(localStorage.getItem("scrollSpeed") || 3))), rafId: 0, lastTs: 0, scrollAcc: 0,
     font: +(localStorage.getItem("font") || 18), theme: localStorage.getItem("theme") || "dark" };
 
@@ -176,8 +178,16 @@
         [it.title, it.site, it.excerpt, it.group, ...(it.tags || [])]
           .some((f) => (f || "").toLowerCase().includes(lq)));
     }
-    return items.filter(tabMatch);
+    items = items.filter(tabMatch);
+    // Hide read / hidden-tag filters apply while browsing, not while searching (a search — including
+    // tapping a tag on a card — is an explicit request to see those pages).
+    if (!q) {
+      if (state.hideRead && state.tab !== "read") items = items.filter((it) => !it.read);
+      if (state.hiddenTags.size) items = items.filter((it) => !(it.tags || []).some((t) => state.hiddenTags.has(t)));
+    }
+    return items;
   }
+  const filtersActive = () => state.hideRead || state.hiddenTags.size > 0;
   function runSearch() {
     const q = state.query.trim();
     state.matchIds = (Native && q) ? (() => { try { return bridge.search(q); } catch (e) { return null; } })() : null;
@@ -194,6 +204,7 @@
       const n = document.createElement("div");
       n.className = "noresults";
       n.textContent = searching ? "No pages match “" + state.query.trim() + "”."
+        : filtersActive() ? "Nothing to show with the current filter. Tap the funnel to change it."
         : state.tab === "read" ? "No pages marked read yet. Finish a page, or use ⋯ → Mark as read."
         : state.tab === "bookmarks" ? "No bookmarks yet. Open a page and tap the ribbon to save your spot."
         : "No saved pages yet.";
@@ -692,7 +703,7 @@
   }
   const SHEETS = [["aaScrim", "aaPanel"], ["menuScrim", "menu"], ["gmenuScrim", "gmenu"], ["addScrim", "addSheet"],
     ["editScrim", "editSheet"], ["groupScrim", "groupSheet"], ["titleScrim", "titleSheet"], ["tagScrim", "tagSheet"],
-    ["tagMgrScrim", "tagMgr"], ["confirmScrim", "confirmSheet"], ["settingsScrim", "settingsSheet"]];
+    ["tagMgrScrim", "tagMgr"], ["filterScrim", "filterSheet"], ["confirmScrim", "confirmSheet"], ["settingsScrim", "settingsSheet"]];
   function closeSheets() {
     SHEETS.forEach(([s, p]) => { $(s).hidden = true; $(p).classList.remove("open"); });
     setTimeout(() => SHEETS.forEach(([, p]) => { if (!$(p).classList.contains("open")) $(p).hidden = true; }), 300);
@@ -1017,6 +1028,40 @@
     renderTagMgr();
   }
 
+  // ---- filter: hide read pages / show-hide per tag -------------------------
+  const EYE = `<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+  const EYEOFF = `<svg viewBox="0 0 24 24"><path d="M4 4l16 16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9.5 5.4A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3 3.8M6.2 7.2A17 17 0 0 0 2 12s3.5 7 10 7a10 10 0 0 0 3.6-.7" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+  function updateFilterBtn() {
+    const b = $("filterBtn"); if (!b) return;
+    b.classList.toggle("on", filtersActive());
+  }
+  function openFilterSheet() { renderFilter(); openSheet("filterScrim", "filterSheet"); }
+  function renderFilter() {
+    $("fltHideRead").checked = state.hideRead;
+    const box = $("fltTags");
+    box.replaceChildren();
+    const tags = allTags();
+    if (!tags.length) {
+      const h = document.createElement("div"); h.className = "ghint";
+      h.textContent = "No tags yet. Open a page’s ⋯ menu → Tags… to add some, then hide or show them here.";
+      box.append(h);
+    }
+    for (const [name, count] of tags) {
+      const hidden = state.hiddenTags.has(name);
+      const b = document.createElement("button");
+      b.className = "gchip" + (hidden ? " hid" : "");
+      b.innerHTML = `${esc(name)} <span class="chip-ct">${count}</span> <span class="chip-eye">${hidden ? EYEOFF : EYE}</span>`;
+      b.setAttribute("aria-pressed", hidden ? "true" : "false");
+      b.addEventListener("click", () => {
+        if (state.hiddenTags.has(name)) state.hiddenTags.delete(name); else state.hiddenTags.add(name);
+        localStorage.setItem("hiddenTags", JSON.stringify([...state.hiddenTags]));
+        renderFilter(); updateFilterBtn(); renderList();
+      });
+      box.append(b);
+    }
+    $("fltReset").style.display = filtersActive() ? "" : "none";
+  }
+
   // ---- data ----------------------------------------------------------------
   function refresh() {
     state.items = bridge.list();
@@ -1133,6 +1178,19 @@
   $("titleInput").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTextSheet(); });
   // tags
   $("tagMgrBtn").addEventListener("click", openTagMgr);
+  $("filterBtn").addEventListener("click", openFilterSheet);
+  $("filterScrim").addEventListener("click", closeSheets);
+  $("fltDone").addEventListener("click", closeSheets);
+  $("fltHideRead").addEventListener("change", (e) => {
+    state.hideRead = e.target.checked;
+    localStorage.setItem("hideRead", state.hideRead ? "1" : "0");
+    updateFilterBtn(); renderFilter(); renderList();
+  });
+  $("fltReset").addEventListener("click", () => {
+    state.hideRead = false; state.hiddenTags.clear();
+    localStorage.setItem("hideRead", "0"); localStorage.setItem("hiddenTags", "[]");
+    updateFilterBtn(); renderFilter(); renderList();
+  });
   $("tagSave").addEventListener("click", saveTags);
   $("tagInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addTagFromInput(); } });
   $("tagManageBtn").addEventListener("click", () => { $("tagScrim").hidden = true; $("tagSheet").classList.remove("open"); openTagMgr(); });
@@ -1272,5 +1330,6 @@
   // ---- start ---------------------------------------------------------------
   applyReader();
   updateSiteToggle();
+  updateFilterBtn();
   refresh();
 })();

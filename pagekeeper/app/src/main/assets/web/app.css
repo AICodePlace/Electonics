@@ -267,6 +267,18 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gchip.on { border-color: var(--accent); color: #cfe0ff; background: rgba(90,141,255,.18); }
 .ghint { font-size: 12.5px; color: var(--text-3); line-height: 1.5; }
 
+/* ---- filter sheet ---- */
+.icon.on { color: var(--accent); }
+.icon.on::after { content: ""; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.icon { position: relative; }
+.flt-h { font-size: 13px; font-weight: 700; color: var(--text-2); margin: 6px 2px 10px; }
+.flt-sub { font-weight: 500; color: var(--text-3); font-size: 12px; }
+.gchip { display: inline-flex; align-items: center; gap: 7px; }
+.gchip .chip-ct { font-size: 12px; color: var(--text-3); font-weight: 600; }
+.gchip .chip-eye svg { width: 16px; height: 16px; display: block; }
+.gchip.hid { opacity: .55; text-decoration: line-through; text-decoration-thickness: 1px; }
+.gchip.hid .chip-ct { text-decoration: none; }
+
 /* ---- multi-select ---- */
 .selbar .selcount { flex: 1; font-size: 16px; font-weight: 700; }
 .card.selectable { padding-left: 48px; }
