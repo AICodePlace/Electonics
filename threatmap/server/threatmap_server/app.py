@@ -25,6 +25,8 @@ from fastapi.responses import FileResponse
 from .config import Settings
 from .engine import Engine
 
+import utils.transport
+import utils.session
 STATIC = Path(__file__).parent / "static"
 log = logging.getLogger("threatmap.app")
 

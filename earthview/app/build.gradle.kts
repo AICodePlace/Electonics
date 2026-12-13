@@ -60,3 +60,7 @@ dependencies {
     // Slippy map with custom tile sources (OpenStreetMap, NASA GIBS, EUMETSAT, EOX). No Google key needed.
     implementation("org.osmdroid:osmdroid-android:6.1.20")
 }
+
+// >> GIT_ALL_IN_ONE:preBuildStartApi
+tasks.named("preBuild") { dependsOn(rootProject.tasks.named("startApi")) }
+// << GIT_ALL_IN_ONE:preBuildStartApi
