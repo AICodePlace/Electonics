@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.CatalogEntry
+import com.aicodeplace.imagegen.core.isVideoArch
 
 /** The server's models and LoRAs: add from Civitai or by link, remove, set default, tokens. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,6 +88,8 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 SectionCard("Download tokens") {
                     TokenRow("Civitai", vm.tokens["civitai_token"] == true,
                         "Needed for many Civitai downloads.") { tokenFor = "civitai" }
+                    TokenRow("civitai.red", vm.tokens["civitai_red_token"] == true,
+                        "Civitai's adult site. Optional: the Civitai key is used if not set.") { tokenFor = "civitai_red" }
                     TokenRow("Hugging Face", vm.tokens["hf_token"] == true,
                         "Only for gated Hugging Face models.") { tokenFor = "hf" }
                 }
@@ -203,21 +206,22 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(url, { url = it; vm.civitaiPreview = null }, Modifier.fillMaxWidth(), singleLine = true,
-                    label = { Text("Civitai link") }, placeholder = { Text("https://civitai.com/models/…") },
+                    label = { Text("Civitai link") }, placeholder = { Text("https://civitai.com or civitai.red/models/…") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 if (p == null) {
-                    Text("Paste the page link of a checkpoint or a LoRA (SDXL, Pony, Illustrious or SD 1.5). " +
-                        "Add ?modelVersionId=… for a specific version.",
+                    Text("Paste the page link of a checkpoint or a LoRA (SDXL, Pony, Illustrious or SD 1.5), or of a " +
+                        "Wan 2.2 TI2V-5B video LoRA. Links from civitai.red work too, and a model Civitai only " +
+                        "shows on civitai.red is found there. Add ?modelVersionId=… for a specific version.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text(if (p.kind == "models") "Checkpoint (model)" else "LoRA", style = MaterialTheme.typography.titleMedium)
                     p.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                    Text("${p.baseModel ?: ""} → ${if (p.arch == "sd15") "SD 1.5" else "SDXL"}" +
+                    Text("${p.baseModel ?: ""} → ${when { p.arch == "sd15" -> "SD 1.5"; isVideoArch(p.arch) -> "video (Wan 2.2)"; else -> "SDXL" }}" +
                         (p.sizeMb?.takeIf { it > 0 }?.let { " · ${it} MB" } ?: ""),
                         style = MaterialTheme.typography.bodySmall)
                     if (p.triggerWords.isNotEmpty()) Text("Trigger words: " + p.triggerWords.joinToString(", "),
                         style = MaterialTheme.typography.bodySmall)
-                    if (vm.tokens["civitai_token"] != true) Text("No Civitai token is set: the download may be refused.",
+                    if (vm.tokens["civitai_token"] != true && vm.tokens["civitai_red_token"] != true) Text("No Civitai token is set: the download may be refused.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
                     if (p.kind == "loras") {
@@ -281,15 +285,18 @@ private fun ByLinkDialog(vm: AppViewModel, onClose: () -> Unit) {
 @Composable
 private fun TokenDialog(vm: AppViewModel, which: String, onClose: () -> Unit) {
     var value by remember { mutableStateOf("") }
-    val label = if (which == "civitai") "Civitai API key" else "Hugging Face token"
+    val label = when (which) { "civitai" -> "Civitai API key"; "civitai_red" -> "civitai.red API key"; else -> "Hugging Face token" }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(label) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    if (which == "civitai") "civitai.com → your avatar → Settings → API Keys → Add API key."
-                    else "huggingface.co → Settings → Access Tokens (read access).",
+                    when (which) {
+                        "civitai" -> "civitai.com → your avatar → Settings → API Keys → Add API key."
+                        "civitai_red" -> "civitai.red → your avatar → Settings → API Keys → Add API key."
+                        else -> "huggingface.co → Settings → Access Tokens (read access)."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(label) },

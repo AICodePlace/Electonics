@@ -4,6 +4,7 @@ Accepted inputs:
     https://civitai.com/models/133005/juggernaut-xl
     https://civitai.com/models/133005?modelVersionId=1759168
     https://civitai.com/api/download/models/1759168
+    the same links on civitai.red (Civitai's site for adult content; same API, same ids)
     133005            (model id)        v:1759168 (version id)
 """
 import json
@@ -12,7 +13,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-API = "https://civitai.com/api/v1"
+HOSTS = ("civitai.com", "civitai.red")  # same catalog and ids; adult content is shown on civitai.red
+
+
+def _api(host):
+    return f"https://{host}/api/v1"
 
 # Civitai "baseModel" -> what the image server can load.
 SDXL_BASES = ("sdxl", "pony", "illustrious", "noobai", "playground")
@@ -25,6 +30,10 @@ class CivitaiError(ValueError):
     pass
 
 
+class NotFound(CivitaiError):
+    """Not found or refused on one host: worth trying the other one."""
+
+
 def _get(url, token):
     headers = {"User-Agent": "imggen-backend", "Accept": "application/json"}
     if token:
@@ -34,35 +43,42 @@ def _get(url, token):
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         if e.code in (400, 404):
-            raise CivitaiError("Civitai has no model or version with that id.")
+            raise NotFound("Civitai has no model or version with that id.")
         if e.code in (401, 403):
-            raise CivitaiError("Civitai refused the request: set your Civitai token first.")
+            raise NotFound("Civitai refused the request: set your Civitai token first.")
         raise CivitaiError(f"Civitai API error {e.code}.")
     except urllib.error.URLError as e:
         raise CivitaiError(f"Can't reach Civitai: {e.reason}")
 
 
+def host_of(netloc):
+    """civitai.com or civitai.red for a link's host, else None."""
+    n = netloc.lower().split(":")[0]
+    return next((h for h in HOSTS if n == h or n.endswith("." + h)), None)
+
+
 def parse_ref(text):
-    """Return (model_id, version_id); either may be None."""
+    """Return (model_id, version_id, host); ids may be None, host is the link's site (civitai.com by default)."""
     t = text.strip()
     if re.fullmatch(r"\d+", t):
-        return int(t), None
+        return int(t), None, HOSTS[0]
     m = re.fullmatch(r"v:(\d+)", t)
     if m:
-        return None, int(m.group(1))
+        return None, int(m.group(1)), HOSTS[0]
     u = urllib.parse.urlparse(t if "://" in t else "https://" + t)
-    if not u.netloc.endswith("civitai.com"):
-        raise CivitaiError("Not a Civitai link.")
+    host = host_of(u.netloc)
+    if not host:
+        raise CivitaiError("Not a Civitai link (civitai.com or civitai.red).")
     q = urllib.parse.parse_qs(u.query)
     version = int(q["modelVersionId"][0]) if q.get("modelVersionId", [""])[0].isdigit() else None
     m = re.search(r"/api/download/models/(\d+)", u.path)
     if m:
-        return None, int(m.group(1))
+        return None, int(m.group(1)), host
     m = re.search(r"/models/(\d+)", u.path)
     if m:
-        return int(m.group(1)), version
+        return int(m.group(1)), version, host
     if version:
-        return None, version
+        return None, version, host
     raise CivitaiError("Could not find a model id in that link.")
 
 
@@ -94,9 +110,31 @@ def slug(name):
     return (s[:48].rstrip("-") or "civitai-model")
 
 
-def resolve(text, token=None):
-    """Look the link up on Civitai. Returns (kind, suggested_name, entry)."""
-    model_id, version_id = parse_ref(text)
+def token_for(host, tokens):
+    """The token for a host: its own, else the other site's (one Civitai account works on both)."""
+    tokens = tokens or {}
+    own = tokens.get("civitai_red_token" if host == "civitai.red" else "civitai_token")
+    return own or tokens.get("civitai_token") or tokens.get("civitai_red_token")
+
+
+def resolve(text, tokens=None):
+    """Look the link up on Civitai: first on the link's site, then on the other one
+    (some adult models are only shown on civitai.red). Returns (kind, suggested_name, entry).
+    tokens: {"civitai_token": ..., "civitai_red_token": ...}; a plain string is the civitai.com token."""
+    if isinstance(tokens, str) or tokens is None:
+        tokens = {"civitai_token": tokens}
+    model_id, version_id, first = parse_ref(text)
+    error = None
+    for host in (first,) + tuple(h for h in HOSTS if h != first):
+        try:
+            return _resolve_on(host, model_id, version_id, token_for(host, tokens))
+        except NotFound as e:
+            error = error or e
+    raise error
+
+
+def _resolve_on(host, model_id, version_id, token):
+    API = _api(host)
     if version_id:
         v = _get(f"{API}/model-versions/{version_id}", token)
         model_id = v.get("modelId", model_id)
@@ -128,7 +166,7 @@ def resolve(text, token=None):
         "base_model": base,
         "trigger_words": [w.strip() for w in (v.get("trainedWords") or []) if w and w.strip()],
         "title": f"{mname} ({v.get('name', '')})".strip(),
-        "civitai_url": f"https://civitai.com/models/{model_id}?modelVersionId={v.get('id')}",
+        "civitai_url": f"https://{host}/models/{model_id}?modelVersionId={v.get('id')}",
         "size_mb": round((f.get("sizeKB") or 0) / 1024),
     }
     return kind, slug(mname), entry

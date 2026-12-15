@@ -201,7 +201,7 @@ def launch_server():
         return st  # already on its way up
     print("Uploading server code...")
     write_remote_files()
-    env = {k: os.environ[k] for k in ("HF_TOKEN", "CIVITAI_TOKEN", "IMGGEN_UI_PASSWORD", "IMGGEN_UI_USER")
+    env = {k: os.environ[k] for k in ("HF_TOKEN", "CIVITAI_TOKEN", "CIVITAI_RED_TOKEN", "IMGGEN_UI_PASSWORD", "IMGGEN_UI_USER")
            if os.environ.get(k)}
     code = (
         "import subprocess, os, json\n"

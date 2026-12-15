@@ -11,7 +11,7 @@
     imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"]
     imggenctl.py rm <model|lora> <name>
     imggenctl.py default <model>
-    imggenctl.py token civitai|hf [<value>]    set a token (empty value or --clear removes it)
+    imggenctl.py token civitai|civitai_red|hf [<value>]    set a token (empty value or --clear removes it)
     imggenctl.py tokens                        which tokens are set
     imggenctl.py start [L4|T4|A100|H100]  /  stop
     imggenctl.py autostop <minutes>            0 = never
@@ -89,7 +89,7 @@ def main():
     d = sub.add_parser("default")
     d.add_argument("model")
     t = sub.add_parser("token")
-    t.add_argument("which", choices=["civitai", "hf"]); t.add_argument("value", nargs="?")
+    t.add_argument("which", choices=["civitai", "civitai_red", "hf"]); t.add_argument("value", nargs="?")
     t.add_argument("--clear", action="store_true")
     sub.add_parser("tokens")
     s = sub.add_parser("start")

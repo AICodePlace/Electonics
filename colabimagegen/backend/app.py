@@ -670,14 +670,14 @@ def catalog_add_lora(body: dict = Body(...)):
 
 @app.post("/api/catalog/civitai", dependencies=[Depends(auth)])
 def catalog_add_civitai(body: dict = Body(...)):
-    """{url, name?, weight?, dry_run?} Looks the link up on Civitai (checkpoint or LoRA, SDXL or SD 1.5)
+    """{url, name?, weight?, dry_run?} Looks the link up on Civitai, civitai.com or civitai.red (checkpoint or LoRA, SDXL or SD 1.5)
     and adds it. With dry_run it only returns what it would add."""
     try:
-        kind, suggested, entry = civitai.resolve(body.get("url", ""), SECRETS.get("civitai_token"))
+        kind, suggested, entry = civitai.resolve(body.get("url", ""), {k: SECRETS.get(k) for k in ("civitai_token", "civitai_red_token")})
     except civitai.CivitaiError as e:
         raise HTTPException(400, str(e))
     name = (body.get("name") or suggested).strip()
-    result = {"kind": kind, "name": name, **entry, "token_set": SECRETS.status()["civitai_token"]}
+    result = {"kind": kind, "name": name, **entry, "token_set": SECRETS.status()["civitai_token"] or SECRETS.status()["civitai_red_token"]}
     if kind == "loras":
         result["default_weight"] = float(body.get("weight", 1.0))
     if body.get("dry_run"):
@@ -744,9 +744,9 @@ def secrets_status():
 
 @app.put("/api/secrets", dependencies=[Depends(auth)])
 def secrets_set(body: dict = Body(...)):
-    """{civitai_token?, hf_token?} An empty string removes a token."""
+    """{civitai_token?, civitai_red_token?, hf_token?} An empty string removes a token."""
     changed = {}
-    for k in ("civitai_token", "hf_token"):
+    for k in SECRETS.KEYS:
         if k in body:
             try:
                 SECRETS.set(k, body[k])

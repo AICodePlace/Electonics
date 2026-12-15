@@ -142,7 +142,7 @@ class Catalog:
 class Secrets:
     """Download tokens, kept in secrets.json (mode 600) and exported to the environment,
     which is where imggen.py picks them up when it starts a VM. Never returned by the API."""
-    KEYS = {"civitai_token": "CIVITAI_TOKEN", "hf_token": "HF_TOKEN"}
+    KEYS = {"civitai_token": "CIVITAI_TOKEN", "civitai_red_token": "CIVITAI_RED_TOKEN", "hf_token": "HF_TOKEN"}
 
     def __init__(self, data_dir: Path):
         self.path = data_dir / "secrets.json"

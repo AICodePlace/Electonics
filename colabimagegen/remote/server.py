@@ -16,6 +16,7 @@ import re
 import secrets
 import subprocess
 import sys
+from urllib.parse import urlparse
 import threading
 import time
 import traceback
@@ -52,6 +53,7 @@ VIDEO_DTYPE = torch.bfloat16 if DEVICE == "cuda" else torch.float32
 VIDEO_ARCHS = ("wan5b",)  # Wan 2.2 TI2V-5B (diffusers repo); LoRAs of this arch go with it
 HF_TOKEN = os.environ.get("HF_TOKEN") or None
 CIVITAI_TOKEN = os.environ.get("CIVITAI_TOKEN") or None
+CIVITAI_RED_TOKEN = os.environ.get("CIVITAI_RED_TOKEN") or None  # civitai.red (Civitai's adult site)
 UI_USER = os.environ.get("IMGGEN_UI_USER") or "admin"
 UI_PASS = os.environ.get("IMGGEN_UI_PASSWORD") or secrets.token_urlsafe(9)
 
@@ -106,8 +108,11 @@ def fetch(source, dest_dir, name):
         owner_repo, filename = source[3:].rsplit("/", 1)
         return Path(hf_hub_download(owner_repo, filename, token=HF_TOKEN))
     headers = {"User-Agent": "imggen"}
-    if "civitai.com" in source and CIVITAI_TOKEN:
-        headers["Authorization"] = f"Bearer {CIVITAI_TOKEN}"
+    host = urlparse(source).netloc.lower()
+    civ = (CIVITAI_RED_TOKEN or CIVITAI_TOKEN) if host.endswith("civitai.red") else \
+        (CIVITAI_TOKEN or CIVITAI_RED_TOKEN) if host.endswith("civitai.com") else None
+    if civ:
+        headers["Authorization"] = f"Bearer {civ}"
     if "huggingface.co" in source and HF_TOKEN:
         headers["Authorization"] = f"Bearer {HF_TOKEN}"
     tmp = dest.with_suffix(".part")
@@ -461,9 +466,11 @@ def api_remove(body: dict = Body(...)):
 @api.post("/secrets")
 def api_secrets(body: dict = Body(...)):
     """Update download tokens without restarting (the backend pushes them here)."""
-    global HF_TOKEN, CIVITAI_TOKEN
+    global HF_TOKEN, CIVITAI_TOKEN, CIVITAI_RED_TOKEN
     if "civitai_token" in body:
         CIVITAI_TOKEN = body["civitai_token"] or None
+    if "civitai_red_token" in body:
+        CIVITAI_RED_TOKEN = body["civitai_red_token"] or None
     if "hf_token" in body:
         HF_TOKEN = body["hf_token"] or None
     return {"ok": True}
@@ -570,7 +577,7 @@ def build_ui():
             gr.Button("Refresh status").click(refresh, None, [model, lora_sel, status_md])
             gr.Markdown("### Add a model\nSource: a Hugging Face repo in diffusers format "
                         "(`owner/repo`), or a direct link to a `.safetensors` checkpoint "
-                        "(Civitai download links work when CIVITAI_TOKEN is set).")
+                        "(Civitai and civitai.red download links work when CIVITAI_TOKEN is set).")
             with gr.Row():
                 m_name = gr.Textbox(label="Name")
                 m_src = gr.Textbox(label="Source")
