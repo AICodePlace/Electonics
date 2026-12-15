@@ -52,6 +52,24 @@ class ApiTest {
                      {"name":"web ui.png","time":90,"meta":{}}]}""".trimIndent()
                 path == "/api/images/web%20ui.png" && ex.requestMethod == "DELETE" -> 204 to ""
                 path == "/api/session" && ex.requestMethod == "POST" -> 409 to """{"detail":"Session is already ready."}"""
+                path == "/api/catalog" -> 200 to """
+                    {"default_model":"juggernaut-xl",
+                     "models":[{"name":"juggernaut-xl","source":"RunDiffusion/Juggernaut-XL-v9","arch":"sdxl"}],
+                     "loras":[{"name":"film","source":"https://civitai.com/api/download/models/1","arch":"sdxl",
+                               "default_weight":0.8,"trigger_words":["kodak portra"],"base_model":"SDXL 1.0",
+                               "civitai_url":"https://civitai.com/models/9","size_mb":200}]}""".trimIndent()
+                path == "/api/catalog/civitai" -> {
+                    val b = JSONObject(body)
+                    200 to """{"kind":"loras","name":"${b.optString("name", "film-grain")}","source":"https://civitai.com/api/download/models/5",
+                        "arch":"sdxl","default_weight":${b.optDouble("weight")},"trigger_words":["grain"],"base_model":"Pony",
+                        "token_set":true}"""
+                }
+                path == "/api/catalog/loras/film" && ex.requestMethod == "POST" ->
+                    200 to """{"name":"film","source":"s","arch":"sdxl","default_weight":${JSONObject(body).getDouble("default_weight")}}"""
+                path == "/api/catalog/loras/film" && ex.requestMethod == "DELETE" -> 204 to ""
+                path == "/api/secrets" -> 200 to (if (ex.requestMethod == "PUT")
+                    """{"civitai_token":${JSONObject(body).getString("civitai_token").isNotEmpty()},"hf_token":false}"""
+                    else """{"civitai_token":false,"hf_token":false}""")
                 else -> 404 to """{"detail":"No such thing."}"""
             }
             val bytes = out.toByteArray()
@@ -134,6 +152,30 @@ class ApiTest {
         api.deleteImage("web ui.png")
         assertEquals("DELETE", requests.last().first)
         assertTrue(api.thumbUrl("web ui.png").endsWith("/api/images/web%20ui.png/thumb"))
+    }
+
+    @Test
+    fun catalogCivitaiAndTokens() {
+        val c = api.catalog()
+        assertEquals("juggernaut-xl", c.defaultModel)
+        val film = c.loras.single()
+        assertEquals(listOf("kodak portra"), film.triggerWords)
+        assertEquals(200, film.sizeMb)
+        assertEquals(0.8, film.defaultWeight, 0.0)
+
+        val preview = api.civitai("https://civitai.com/models/5", name = "grainy", weight = 0.6, dryRun = true)
+        assertEquals("loras", preview.kind)
+        assertEquals("grainy", preview.name)
+        assertEquals(0.6, preview.defaultWeight, 0.0)
+        assertTrue(JSONObject(requests.last().third).getBoolean("dry_run"))
+
+        assertEquals(0.5, api.updateLora("film", weight = 0.5).defaultWeight, 0.0)
+        api.removeEntry("loras", "film")
+        assertEquals("DELETE", requests.last().first)
+
+        assertEquals(false, api.tokens()["civitai_token"])
+        assertEquals(true, api.setToken("civitai", " abc ")["civitai_token"])
+        assertEquals("abc", JSONObject(requests.last().third).getString("civitai_token"))
     }
 
     @Test

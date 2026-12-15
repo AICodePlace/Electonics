@@ -9,7 +9,47 @@ import java.net.URLEncoder
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
-data class LoraInfo(val name: String, val arch: String, val defaultWeight: Double)
+data class LoraInfo(val name: String, val arch: String, val defaultWeight: Double, val triggerWords: List<String> = emptyList())
+
+/** One model or LoRA in the server's catalog. */
+data class CatalogEntry(
+    val kind: String,                 // models | loras
+    val name: String,
+    val source: String,
+    val arch: String,
+    val defaultWeight: Double = 1.0,
+    val triggerWords: List<String> = emptyList(),
+    val baseModel: String? = null,
+    val title: String? = null,
+    val civitaiUrl: String? = null,
+    val sizeMb: Int? = null,
+) {
+    companion object {
+        fun parse(kind: String, o: JSONObject) = CatalogEntry(
+            kind = kind,
+            name = o.optString("name"),
+            source = o.optString("source"),
+            arch = o.optString("arch", "sdxl"),
+            defaultWeight = o.optDouble("default_weight", 1.0),
+            triggerWords = o.optJSONArray("trigger_words").strings(),
+            baseModel = o.str("base_model"),
+            title = o.str("title"),
+            civitaiUrl = o.str("civitai_url"),
+            sizeMb = if (o.has("size_mb")) o.optInt("size_mb") else null,
+        )
+    }
+}
+
+data class Catalog(val defaultModel: String, val models: List<CatalogEntry>, val loras: List<CatalogEntry>) {
+    companion object {
+        fun parse(o: JSONObject): Catalog {
+            fun list(kind: String) = o.optJSONArray(kind)?.let { a ->
+                (0 until a.length()).map { CatalogEntry.parse(kind, a.getJSONObject(it)) }
+            } ?: emptyList()
+            return Catalog(o.optString("default_model"), list("models"), list("loras"))
+        }
+    }
+}
 
 data class Defaults(
     val negativePrompt: String = "",
@@ -39,6 +79,7 @@ data class ServerState(
     val uiUser: String?,
     val uiPassword: String?,
     val jobsRunning: Int,
+    val defaultModel: String? = null,
 ) {
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
@@ -49,7 +90,8 @@ data class ServerState(
             val loras = o.optJSONObject("loras")?.let { l ->
                 l.keys().asSequence().sorted().map { k ->
                     val v = l.getJSONObject(k)
-                    LoraInfo(k, v.optString("arch", "sdxl"), v.optDouble("default_weight", 1.0))
+                    LoraInfo(k, v.optString("arch", "sdxl"), v.optDouble("default_weight", 1.0),
+                        v.optJSONArray("trigger_words").strings())
                 }.toList()
             } ?: emptyList()
             val models = o.optJSONObject("models")?.let { m ->
@@ -83,6 +125,7 @@ data class ServerState(
                 uiUser = o.str("ui_user"),
                 uiPassword = o.str("ui_password"),
                 jobsRunning = o.optInt("jobs_running", 0),
+                defaultModel = o.str("default_model"),
             )
         }
     }
@@ -209,6 +252,40 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun addModel(kind: String, name: String, source: String, arch: String, weight: Double = 1.0) =
         ServerState.parse(request("POST", "/api/models", JSONObject()
             .put("kind", kind).put("name", name).put("source", source).put("arch", arch).put("weight", weight)))
+
+    // -- catalog: works while the GPU is off; changes reach a running GPU too
+    fun catalog() = Catalog.parse(request("GET", "/api/catalog"))
+
+    /** Looks a Civitai link up. With [dryRun] nothing is added: shows what would be. */
+    fun civitai(url: String, name: String? = null, weight: Double = 1.0, dryRun: Boolean = false): CatalogEntry {
+        val o = request("POST", "/api/catalog/civitai", JSONObject().put("url", url).put("weight", weight)
+            .put("dry_run", dryRun).apply { if (!name.isNullOrBlank()) put("name", name.trim()) })
+        return CatalogEntry.parse(o.optString("kind"), o)
+    }
+
+    fun addEntry(kind: String, name: String, source: String, arch: String, weight: Double = 1.0,
+                 triggerWords: List<String> = emptyList()) = CatalogEntry.parse(kind, request(
+        "POST", "/api/catalog/$kind", JSONObject().put("name", name.trim()).put("source", source.trim())
+            .put("arch", arch).put("weight", weight).put("trigger_words", JSONArray(triggerWords))))
+
+    fun updateLora(name: String, weight: Double? = null, triggerWords: List<String>? = null) =
+        CatalogEntry.parse("loras", request("POST", "/api/catalog/loras/${enc(name)}", JSONObject().apply {
+            weight?.let { put("default_weight", it) }
+            triggerWords?.let { put("trigger_words", JSONArray(it)) }
+        }))
+
+    fun removeEntry(kind: String, name: String) { request("DELETE", "/api/catalog/$kind/${enc(name)}") }
+    fun setDefaultModel(name: String) = Catalog.parse(request("PUT", "/api/catalog/default", JSONObject().put("model", name)))
+
+    /** Which download tokens are set on the server (the values are never sent back). */
+    fun tokens(): Map<String, Boolean> = request("GET", "/api/secrets").let { o ->
+        o.keys().asSequence().associateWith { o.optBoolean(it) }
+    }
+
+    fun setToken(which: String, value: String): Map<String, Boolean> =
+        request("PUT", "/api/secrets", JSONObject().put("${which}_token", value.trim())).let { o ->
+            o.keys().asSequence().associateWith { o.optBoolean(it) }
+        }
 
     fun setAutoStop(minutes: Double) =
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))

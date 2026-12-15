@@ -1,0 +1,164 @@
+"""The server's own list of models and LoRAs, plus download tokens.
+
+Kept in IMGGEN_DATA (catalog.json, secrets.json), so it survives GPU sessions and is
+available while the GPU is off. It is seeded once from ../config.json. When a session
+starts, the backend sends it to the VM as the VM's config.json.
+"""
+import json
+import os
+import re
+import threading
+from pathlib import Path
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
+HF_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
+KINDS = ("models", "loras")
+ARCHS = ("sdxl", "sd15")
+EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae")
+
+
+def check_source(source):
+    s = source.strip()
+    if s.startswith(("https://", "http://", "hf:", "/")) or HF_REPO_RE.match(s):
+        return s
+    raise ValueError("Source must be a download link, a Hugging Face repo (owner/name) or hf:owner/repo/file.")
+
+
+class Catalog:
+    def __init__(self, data_dir: Path, seed_config: Path):
+        self.path = data_dir / "catalog.json"
+        self.seed_config = seed_config
+        self.lock = threading.RLock()
+        if self.path.exists():
+            self.data = json.loads(self.path.read_text())
+        else:
+            cfg = json.loads(seed_config.read_text())
+            self.data = {"default_model": cfg["default_model"], "models": cfg["models"], "loras": cfg["loras"]}
+            self._save()
+
+    def _save(self):
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, indent=2))
+        tmp.replace(self.path)
+
+    # -- views
+    def listing(self):
+        with self.lock:
+            out = {"default_model": self.data["default_model"]}
+            for kind in KINDS:
+                out[kind] = [{"name": n, **e} for n, e in sorted(self.data[kind].items())]
+            return out
+
+    def state_view(self):
+        """The compact form /api/state has always returned."""
+        with self.lock:
+            return {
+                "models": {n: e.get("arch", "sdxl") for n, e in sorted(self.data["models"].items())},
+                "loras": {n: {"arch": e.get("arch", "sdxl"), "default_weight": e.get("default_weight", 1.0),
+                              "trigger_words": e.get("trigger_words", [])}
+                          for n, e in sorted(self.data["loras"].items())},
+                "default_model": self.data["default_model"],
+            }
+
+    def vm_config(self):
+        """config.json for the VM: the repo's settings with this catalog's models and LoRAs."""
+        with self.lock:
+            cfg = json.loads(self.seed_config.read_text())
+            cfg["default_model"] = self.data["default_model"]
+            cfg["models"] = {n: {k: v for k, v in e.items() if k in ("source", "arch", "vae")}
+                             for n, e in self.data["models"].items()}
+            cfg["loras"] = {n: {k: v for k, v in e.items() if k in ("source", "arch", "default_weight")}
+                            for n, e in self.data["loras"].items()}
+            return cfg
+
+    # -- changes
+    def add(self, kind, name, source, arch="sdxl", weight=1.0, replace=False, **extra):
+        if kind not in KINDS:
+            raise ValueError("kind must be 'models' or 'loras'.")
+        name = (name or "").strip()
+        if not NAME_RE.match(name):
+            raise ValueError("Name: letters, digits, '.', '_' or '-', up to 60 characters.")
+        if arch not in ARCHS:
+            raise ValueError("arch must be 'sdxl' or 'sd15'.")
+        entry = {"source": check_source(source), "arch": arch}
+        if kind == "loras":
+            entry["default_weight"] = max(-2.0, min(2.0, float(weight)))
+        for k in EXTRA_FIELDS:
+            if extra.get(k) not in (None, "", []):
+                entry[k] = extra[k]
+        with self.lock:
+            if name in self.data[kind] and not replace:
+                raise KeyError(f"'{name}' already exists. Pick another name or remove it first.")
+            self.data[kind][name] = entry
+            self._save()
+        return {"name": name, **entry}
+
+    def update(self, kind, name, **changes):
+        with self.lock:
+            e = self.data.get(kind, {}).get(name)
+            if e is None:
+                raise LookupError(f"No {kind[:-1]} named '{name}'.")
+            if "default_weight" in changes and kind == "loras":
+                e["default_weight"] = max(-2.0, min(2.0, float(changes["default_weight"])))
+            if "trigger_words" in changes:
+                e["trigger_words"] = [w.strip() for w in changes["trigger_words"] if w.strip()]
+            if "arch" in changes:
+                if changes["arch"] not in ARCHS:
+                    raise ValueError("arch must be 'sdxl' or 'sd15'.")
+                e["arch"] = changes["arch"]
+            self._save()
+            return {"name": name, **e}
+
+    def remove(self, kind, name):
+        with self.lock:
+            if name not in self.data.get(kind, {}):
+                raise LookupError(f"No {kind[:-1]} named '{name}'.")
+            if kind == "models" and name == self.data["default_model"]:
+                raise ValueError("That is the default model: choose another default first.")
+            del self.data[kind][name]
+            self._save()
+
+    def set_default(self, name):
+        with self.lock:
+            if name not in self.data["models"]:
+                raise LookupError(f"No model named '{name}'.")
+            self.data["default_model"] = name
+            self._save()
+
+    def get(self, kind, name):
+        with self.lock:
+            e = self.data.get(kind, {}).get(name)
+            return None if e is None else {"name": name, **e}
+
+
+class Secrets:
+    """Download tokens, kept in secrets.json (mode 600) and exported to the environment,
+    which is where imggen.py picks them up when it starts a VM. Never returned by the API."""
+    KEYS = {"civitai_token": "CIVITAI_TOKEN", "hf_token": "HF_TOKEN"}
+
+    def __init__(self, data_dir: Path):
+        self.path = data_dir / "secrets.json"
+        self.values = json.loads(self.path.read_text()) if self.path.exists() else {}
+        for k, env in self.KEYS.items():
+            if self.values.get(k):
+                os.environ[env] = self.values[k]
+
+    def set(self, key, value):
+        if key not in self.KEYS:
+            raise ValueError(f"Unknown token '{key}'.")
+        value = (value or "").strip()
+        if value:
+            self.values[key] = value
+            os.environ[self.KEYS[key]] = value
+        else:
+            self.values.pop(key, None)
+            os.environ.pop(self.KEYS[key], None)
+        self.path.touch(mode=0o600, exist_ok=True)
+        os.chmod(self.path, 0o600)
+        self.path.write_text(json.dumps(self.values))
+
+    def get(self, key):
+        return os.environ.get(self.KEYS[key]) or None
+
+    def status(self):
+        return {k: bool(os.environ.get(env)) for k, env in self.KEYS.items()}

@@ -49,6 +49,11 @@ fun App(vm: AppViewModel) {
         SetupScreen(vm, snack)
         return
     }
+    if (vm.showCatalog) {
+        BackHandler { vm.showCatalog = false }
+        CatalogScreen(vm, snack)
+        return
+    }
     LaunchedEffect(vm.tab) { if (vm.tab == Tab.GALLERY && vm.gallery.isEmpty()) vm.refreshGallery() }
     BackHandler(enabled = vm.tab != Tab.SESSION) { vm.tab = Tab.SESSION }
 

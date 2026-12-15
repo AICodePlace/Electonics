@@ -68,7 +68,13 @@ After any change, run `sudo systemctl restart colabimggen`.
 | `IMGGEN_UI_PASSWORD` | fixed password for the Colab web UI (otherwise random each session) |
 | `IMGGEN_DATA` | where images are kept (default `~/.local/share/colabimggen/images`) |
 
-Models and LoRAs that are always available are set in `../config.json`, the same file the laptop script uses.
+**Models and LoRAs** live in the server's catalog (`catalog.json` in the data folder). It is seeded once from
+`../config.json` and then managed from the app (GPU → Manage models & LoRAs), the API or `imggenctl.py`.
+It works while the GPU is off. You can add from a Civitai link: the type, base model and trigger words are read from Civitai.
+**Download tokens** (Civitai, Hugging Face) can be set the same ways. They are stored only on the server and never sent back.
+
+`imggenctl.py` manages the server from any terminal: `IMGGEN_URL=… IMGGEN_KEY=… ./imggenctl.py --help`.
+For a step-by-step install that an agent can follow, see [`../DEPLOY_SERVER.md`](../DEPLOY_SERVER.md).
 
 ## Useful commands
 ```bash
@@ -90,6 +96,13 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET | `/api/jobs/{id}` | `status`, `progress`, `images` |
 | GET | `/api/images` / `/api/images/{name}` / `/api/images/{name}/thumb` | the gallery (newest first, with the settings used) |
 | DELETE | `/api/images/{name}` | delete an image |
-| POST | `/api/load` `{model}` · `/api/models` `{kind, name, source, arch, weight}` | switch the model, or add a model or LoRA |
+| POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
+| GET | `/api/catalog` | all models and LoRAs: source, type, trigger words, Civitai link, size |
+| POST | `/api/catalog/civitai` `{url, name?, weight?, dry_run?}` | add a checkpoint or LoRA from a Civitai link (type and base model are detected) |
+| POST | `/api/catalog/models` `{name, source, arch, vae?}` · `/api/catalog/loras` `{name, source, arch, weight, trigger_words?}` | add by link or Hugging Face repo |
+| PATCH or POST | `/api/catalog/loras/{name}` `{default_weight?, trigger_words?}` | edit a LoRA |
+| DELETE | `/api/catalog/{models\|loras}/{name}` | remove an entry |
+| PUT | `/api/catalog/default` `{model}` | the model a new session loads |
+| GET / PUT | `/api/secrets` `{civitai_token?, hf_token?}` | which tokens are set / set them (empty string removes); values are never returned |
 | PUT | `/api/settings` `{auto_stop_minutes}` | change auto-stop |
 | GET | `/api/log` | the GPU server's install and run log |

@@ -98,11 +98,17 @@ def api(method, path, body=None):
     return remote(code)
 
 
+# The backend replaces this to send its own model / LoRA catalog to the VM.
+CONFIG_PROVIDER = None
+
+
 def write_remote_files():
+    config = (json.dumps(CONFIG_PROVIDER(), indent=1).encode() if CONFIG_PROVIDER
+              else (HERE / "config.json").read_bytes())
     files = {
         f"{REMOTE_HOME}/server.py": (HERE / "remote" / "server.py").read_bytes(),
         f"{REMOTE_HOME}/bootstrap.sh": (HERE / "remote" / "bootstrap.sh").read_bytes(),
-        f"{REMOTE_HOME}/config.json": (HERE / "config.json").read_bytes(),
+        f"{REMOTE_HOME}/config.json": config,
     }
     payload = {k: base64.b64encode(v).decode() for k, v in files.items()}
     code = (

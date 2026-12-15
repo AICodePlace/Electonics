@@ -342,6 +342,28 @@ def api_add(body: dict = Body(...)):
     return {"ok": True}
 
 
+@api.post("/remove")
+def api_remove(body: dict = Body(...)):
+    kind, name = body["kind"], body["name"]
+    path = BASE / "user_additions.json"
+    add = json.loads(path.read_text()) if path.exists() else {"models": {}, "loras": {}}
+    add.get(kind, {}).pop(name, None)
+    path.write_text(json.dumps(add, indent=2))
+    CFG[kind].pop(name, None)
+    return {"ok": True}
+
+
+@api.post("/secrets")
+def api_secrets(body: dict = Body(...)):
+    """Update download tokens without restarting (the backend pushes them here)."""
+    global HF_TOKEN, CIVITAI_TOKEN
+    if "civitai_token" in body:
+        CIVITAI_TOKEN = body["civitai_token"] or None
+    if "hf_token" in body:
+        HF_TOKEN = body["hf_token"] or None
+    return {"ok": True}
+
+
 @api.get("/outputs")
 def api_outputs():
     return {"files": list_outputs(500)}

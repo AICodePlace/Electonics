@@ -57,7 +57,7 @@ fun CreateScreen(vm: AppViewModel) {
     val s = vm.state
     val d = vm.draft
     var more by rememberSaveable { mutableStateOf(false) }
-    val model = d.model?.takeIf { s?.models?.containsKey(it) == true } ?: s?.model
+    val model = d.model?.takeIf { s?.models?.containsKey(it) == true } ?: s?.model ?: s?.defaultModel
     val arch = s?.archOf(model) ?: "sdxl"
     val defaults = s?.defaults
 
@@ -121,6 +121,17 @@ fun CreateScreen(vm: AppViewModel) {
                         })
                         Text(l.name, Modifier.weight(1f))
                         if (on) Text("%.2f".format(w), style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (on && l.triggerWords.isNotEmpty()) {
+                        val missing = l.triggerWords.filter { !d.prompt.contains(it, ignoreCase = true) }
+                        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Trigger: " + l.triggerWords.joinToString(", "), Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (missing.isNotEmpty()) TextButton({
+                                vm.updateDraft(d.copy(prompt = (d.prompt.trimEnd().removeSuffix(",") +
+                                    (if (d.prompt.isBlank()) "" else ", ") + missing.joinToString(", "))))
+                            }) { Text("+ add to prompt") }
+                        }
                     }
                     if (on) {
                         Slider(

@@ -14,6 +14,8 @@ import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.aicodeplace.imagegen.core.ApiClient
 import com.aicodeplace.imagegen.core.ApiException
+import com.aicodeplace.imagegen.core.Catalog
+import com.aicodeplace.imagegen.core.CatalogEntry
 import com.aicodeplace.imagegen.core.GenParams
 import com.aicodeplace.imagegen.core.ImageInfo
 import com.aicodeplace.imagegen.core.Job
@@ -194,10 +196,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshState()
     }
 
-    fun addModel(kind: String, name: String, source: String, arch: String, weight: Double, onOk: () -> Unit) = action {
-        state = call { it.addModel(kind, name.trim(), source.trim(), arch, weight) }
-        say("Added $name")
+    // ------------------------------------------------------------ models & LoRAs (server catalog)
+    var showCatalog by mutableStateOf(false)
+    var catalog by mutableStateOf<Catalog?>(null)
+        private set
+    var tokens by mutableStateOf<Map<String, Boolean>>(emptyMap())
+        private set
+    /** Result of a Civitai lookup, shown before adding. */
+    var civitaiPreview by mutableStateOf<CatalogEntry?>(null)
+
+    fun openCatalog() {
+        showCatalog = true
+        refreshCatalog()
+    }
+
+    fun refreshCatalog() {
+        viewModelScope.launch {
+            try {
+                catalog = call { it.catalog() }
+                tokens = call { it.tokens() }
+            } catch (e: Exception) {
+                say(errorText(e))
+            }
+        }
+    }
+
+    private suspend fun afterCatalogChange() {
+        catalog = call { it.catalog() }
+        refreshState()
+    }
+
+    fun lookupCivitai(url: String) = action {
+        civitaiPreview = null
+        civitaiPreview = call { it.civitai(url.trim(), dryRun = true) }
+    }
+
+    fun addFromCivitai(url: String, name: String, weight: Double, onOk: () -> Unit) = action {
+        val e = call { it.civitai(url.trim(), name, weight) }
+        civitaiPreview = null
+        afterCatalogChange()
+        say("Added ${e.name}")
         onOk()
+    }
+
+    fun addByLink(kind: String, name: String, source: String, arch: String, weight: Double, triggers: String,
+                  onOk: () -> Unit) = action {
+        val words = triggers.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val e = call { it.addEntry(kind, name, source, arch, weight, words) }
+        afterCatalogChange()
+        say("Added ${e.name}")
+        onOk()
+    }
+
+    fun removeEntry(e: CatalogEntry) = action {
+        call { it.removeEntry(e.kind, e.name) }
+        if (e.kind == "loras") updateDraft(draft.copy(loras = draft.loras - e.name))
+        afterCatalogChange()
+        say("Removed ${e.name}")
+    }
+
+    fun setDefaultModel(name: String) = action {
+        catalog = call { it.setDefaultModel(name) }
+        refreshState()
+    }
+
+    fun setLoraWeight(name: String, weight: Double) = action {
+        call { it.updateLora(name, weight = weight) }
+        afterCatalogChange()
+    }
+
+    fun setToken(which: String, value: String) = action {
+        tokens = call { it.setToken(which, value) }
+        say(if (value.isBlank()) "Token removed" else "Token saved on the server")
     }
 
     fun setAutoStop(minutes: Double) = action { state = call { it.setAutoStop(minutes) } }
@@ -225,7 +295,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft
         if (d.prompt.isBlank()) return say("Write a prompt first.")
         if (!s.isReady) return say("Start the GPU session first.")
-        val model = d.model?.takeIf { it in s.models } ?: s.model
+        val model = d.model?.takeIf { it in s.models } ?: s.model ?: s.defaultModel
         val arch = s.archOf(model)
         val (w, h) = d.size.size(arch)
         val loras = d.loras.filterKeys { n -> s.loras.any { it.name == n && it.arch == arch } }

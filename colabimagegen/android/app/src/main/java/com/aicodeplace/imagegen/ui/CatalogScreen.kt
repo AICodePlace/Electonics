@@ -1,0 +1,312 @@
+package com.aicodeplace.imagegen.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.aicodeplace.imagegen.AppViewModel
+import com.aicodeplace.imagegen.core.CatalogEntry
+
+/** The server's models and LoRAs: add from Civitai or by link, remove, set default, tokens. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
+    var civitai by remember { mutableStateOf(false) }
+    var byLink by remember { mutableStateOf(false) }
+    var tokenFor by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<CatalogEntry?>(null) }
+    val cat = vm.catalog
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Models & LoRAs") },
+                navigationIcon = {
+                    IconButton({ vm.showCatalog = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snack) },
+    ) { pad ->
+        LazyColumn(
+            Modifier.fillMaxSize().padding(pad),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                SectionCard("Download tokens") {
+                    TokenRow("Civitai", vm.tokens["civitai_token"] == true,
+                        "Needed for many Civitai downloads.") { tokenFor = "civitai" }
+                    TokenRow("Hugging Face", vm.tokens["hf_token"] == true,
+                        "Only for gated Hugging Face models.") { tokenFor = "hf" }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ vm.civitaiPreview = null; civitai = true }, Modifier.weight(1f)) { Text("Add from Civitai") }
+                    OutlinedButton({ byLink = true }, Modifier.weight(1f)) { Text("Add by link") }
+                }
+            }
+            if (cat == null) {
+                item { CircularProgressIndicator(Modifier.padding(24.dp)) }
+            } else {
+                item { Text("Models", style = MaterialTheme.typography.titleMedium) }
+                items(cat.models, key = { "m/" + it.name }) { e ->
+                    EntryCard(e, isDefault = e.name == cat.defaultModel, vm = vm, onDelete = { deleting = e })
+                }
+                item { Text("LoRAs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                if (cat.loras.isEmpty()) item { Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                items(cat.loras, key = { "l/" + it.name }) { e ->
+                    EntryCard(e, isDefault = false, vm = vm, onDelete = { deleting = e })
+                }
+            }
+            item { Spacer(Modifier.padding(24.dp)) }
+        }
+    }
+
+    if (civitai) CivitaiDialog(vm) { civitai = false }
+    if (byLink) ByLinkDialog(vm) { byLink = false }
+    tokenFor?.let { which -> TokenDialog(vm, which) { tokenFor = null } }
+    deleting?.let { e ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Remove ${e.name}?") },
+            text = { Text("It is removed from the server's list. You can add it again later.") },
+            confirmButton = {
+                Button(
+                    onClick = { deleting = null; vm.removeEntry(e) },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Remove") }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun TokenRow(label: String, set: Boolean, hint: String, onEdit: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("$label: " + if (set) "set ✓" else "not set", style = MaterialTheme.typography.bodyMedium,
+                color = if (set) Ready else MaterialTheme.colorScheme.onSurface)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TextButton(onEdit) { Text(if (set) "Change" else "Set") }
+    }
+}
+
+@Composable
+private fun Tag(text: String) {
+    Text(
+        text, style = MaterialTheme.typography.labelSmall,
+        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onDelete: () -> Unit) {
+    val uri = LocalUriHandler.current
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(e.name, style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Tag(if (e.arch == "sd15") "SD 1.5" else "SDXL")
+                    e.baseModel?.takeIf { it.lowercase() !in setOf("sdxl 1.0", "sd 1.5") }?.let { Tag(it) }
+                    if (isDefault) Tag("default")
+                    e.sizeMb?.takeIf { it > 0 }?.let { Tag(if (it >= 1024) "%.1f GB".format(it / 1024.0) else "$it MB") }
+                }
+                e.title?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            if (e.kind == "models") {
+                IconButton({ if (!isDefault) vm.setDefaultModel(e.name) }) {
+                    Icon(if (isDefault) Icons.Outlined.Star else Icons.Outlined.StarBorder, "Make default",
+                        tint = if (isDefault) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            e.civitaiUrl?.let { url -> IconButton({ runCatching { uri.openUri(url) } }) { Icon(Icons.Outlined.OpenInBrowser, "Open on Civitai") } }
+            IconButton(onDelete, enabled = !isDefault) { Icon(Icons.Outlined.Delete, "Remove") }
+        }
+        if (e.triggerWords.isNotEmpty()) {
+            Text("Trigger words: " + e.triggerWords.joinToString(", "), style = MaterialTheme.typography.bodySmall)
+        }
+        if (e.kind == "loras") {
+            var w by remember(e.defaultWeight) { mutableFloatStateOf(e.defaultWeight.toFloat()) }
+            Text("Default weight: ${"%.2f".format(w)}", style = MaterialTheme.typography.bodySmall)
+            Slider(w, { w = (it * 20).toInt() / 20f }, valueRange = -1f..2f,
+                onValueChangeFinished = { vm.setLoraWeight(e.name, w.toDouble()) })
+        }
+    }
+}
+
+@Composable
+private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
+    var url by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var weight by remember { mutableFloatStateOf(1f) }
+    val p = vm.civitaiPreview
+    LaunchedEffect(p) { if (p != null) { name = p.name; weight = p.defaultWeight.toFloat() } }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Add from Civitai") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(url, { url = it; vm.civitaiPreview = null }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Civitai link") }, placeholder = { Text("https://civitai.com/models/…") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                if (p == null) {
+                    Text("Paste the page link of a checkpoint or a LoRA (SDXL, Pony, Illustrious or SD 1.5). " +
+                        "Add ?modelVersionId=… for a specific version.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text(if (p.kind == "models") "Checkpoint (model)" else "LoRA", style = MaterialTheme.typography.titleMedium)
+                    p.title?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Text("${p.baseModel ?: ""} → ${if (p.arch == "sd15") "SD 1.5" else "SDXL"}" +
+                        (p.sizeMb?.takeIf { it > 0 }?.let { " · ${it} MB" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall)
+                    if (p.triggerWords.isNotEmpty()) Text("Trigger words: " + p.triggerWords.joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall)
+                    if (vm.tokens["civitai_token"] != true) Text("No Civitai token is set: the download may be refused.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
+                    if (p.kind == "loras") {
+                        Text("Default weight: ${"%.2f".format(weight)}")
+                        Slider(weight, { weight = (it * 20).toInt() / 20f }, valueRange = -1f..2f)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (p == null) Button({ vm.lookupCivitai(url) }, enabled = url.isNotBlank() && !vm.actionBusy) {
+                if (vm.actionBusy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp) else Text("Look up")
+            } else Button({ vm.addFromCivitai(url, name, weight.toDouble(), onClose) },
+                enabled = name.isNotBlank() && !vm.actionBusy) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ByLinkDialog(vm: AppViewModel, onClose: () -> Unit) {
+    var lora by remember { mutableStateOf(true) }
+    var name by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf("") }
+    var arch by remember { mutableStateOf("sdxl") }
+    var weight by remember { mutableFloatStateOf(1f) }
+    var triggers by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Add by link") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(lora, { lora = true }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("LoRA") }
+                    SegmentedButton(!lora, { lora = false }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Model") }
+                }
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+                OutlinedTextField(source, { source = it }, singleLine = true,
+                    label = { Text(if (lora) "Download link (.safetensors)" else "HF repo (owner/name) or link") })
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    SegmentedButton(arch == "sdxl", { arch = "sdxl" }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("SDXL") }
+                    SegmentedButton(arch == "sd15", { arch = "sd15" }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("SD 1.5") }
+                }
+                if (lora) {
+                    OutlinedTextField(triggers, { triggers = it }, label = { Text("Trigger words (comma separated)") })
+                    Text("Default weight: ${"%.2f".format(weight)}")
+                    Slider(weight, { weight = (it * 20).toInt() / 20f }, valueRange = -1f..2f)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { vm.addByLink(if (lora) "loras" else "models", name, source, arch, weight.toDouble(), triggers, onClose) },
+                enabled = name.isNotBlank() && source.isNotBlank() && !vm.actionBusy,
+            ) { Text("Add") }
+        },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun TokenDialog(vm: AppViewModel, which: String, onClose: () -> Unit) {
+    var value by remember { mutableStateOf("") }
+    val label = if (which == "civitai") "Civitai API key" else "Hugging Face token"
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text(label) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (which == "civitai") "civitai.com → your avatar → Settings → API Keys → Add API key."
+                    else "huggingface.co → Settings → Access Tokens (read access).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(label) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                Text("It is stored only on your server and never shown again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = {
+            Button({ vm.setToken(which, value); onClose() }, enabled = value.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (vm.tokens["${which}_token"] == true) TextButton({ vm.setToken(which, ""); onClose() }) { Text("Remove") }
+                TextButton(onClose) { Text("Cancel") }
+            }
+        },
+    )
+}

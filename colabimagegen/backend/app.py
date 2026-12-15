@@ -30,11 +30,14 @@ for d in (IMAGES, THUMBS):
     d.mkdir(parents=True, exist_ok=True)
 os.environ["IMGGEN_OUT"] = str(IMAGES)
 import imggen  # noqa: E402  (the laptop script doubles as the Colab driver library)
+import civitai  # noqa: E402
+from catalog import Catalog, Secrets  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
     raise SystemExit("Set IMGGEN_API_KEY (at least 16 characters) in /etc/colabimggen.env")
 GPUS = ["L4", "T4", "A100", "H100"]
+SCHEDULERS = ["dpmpp_2m_karras", "dpmpp_2m_sde_karras", "euler_a", "euler", "unipc"]
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.png$")
 SETTINGS_FILE = DATA / "settings.json"
 MONITOR_EVERY = float(os.environ.get("IMGGEN_MONITOR_SECONDS", "15"))
@@ -51,6 +54,11 @@ def _locked_colab(*a, **k):
 
 
 imggen.colab = _locked_colab
+
+
+CATALOG = Catalog(DATA, Path(__file__).resolve().parent.parent / "config.json")
+SECRETS = Secrets(DATA)
+imggen.CONFIG_PROVIDER = CATALOG.vm_config
 
 
 def load_settings():
@@ -269,8 +277,8 @@ class Backend:
             "stops_in_minutes": round(max(0, minutes * 60 - idle) / 60, 1) if minutes > 0 and self.state == "ready"
             else None,
             "model": r.get("model"), "status": r.get("status"), "gpu_info": r.get("gpu"),
-            "models": r.get("models", {}), "loras": r.get("loras", {}), "defaults": r.get("defaults", {}),
-            "schedulers": r.get("schedulers", []), "ui_url": r.get("ui_url"), "ui_user": r.get("ui_user"),
+            **CATALOG.state_view(), "defaults": r.get("defaults") or CATALOG.vm_config()["defaults"],
+            "schedulers": r.get("schedulers") or SCHEDULERS, "ui_url": r.get("ui_url"), "ui_user": r.get("ui_user"),
             "ui_password": r.get("ui_password"),
             "jobs_running": sum(j["status"] in ("queued", "running") for j in self.jobs.values()),
         }
@@ -348,16 +356,135 @@ def load_model(body: dict = Body(...)):
     return {"ok": True}
 
 
+# ------------------------------------------------------------ catalog (models + LoRAs)
+def push_to_vm(path, body):
+    """Apply a catalog change to the running GPU too (best effort)."""
+    if B.state == "ready":
+        try:
+            imggen.api("POST", path, body)
+        except Exception as e:
+            print("push to VM failed:", e, flush=True)
+
+
+def _catalog_add(kind, body, replace=False):
+    try:
+        entry = CATALOG.add(kind, body.get("name"), body.get("source", ""), body.get("arch", "sdxl"),
+                            body.get("weight", body.get("default_weight", 1.0)), replace=replace,
+                            **{k: body.get(k) for k in ("trigger_words", "base_model", "title", "civitai_url",
+                                                        "size_mb", "vae")})
+    except KeyError as e:
+        raise HTTPException(409, e.args[0])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    push_to_vm("/add", {"kind": kind, "name": entry["name"], "source": entry["source"], "arch": entry["arch"],
+                        "weight": entry.get("default_weight", 1.0)})
+    return entry
+
+
+@app.get("/api/catalog", dependencies=[Depends(auth)])
+def catalog():
+    """Every model and LoRA, with source, type, trigger words and Civitai link."""
+    return CATALOG.listing()
+
+
+@app.post("/api/catalog/models", dependencies=[Depends(auth)])
+def catalog_add_model(body: dict = Body(...)):
+    """{name, source, arch: sdxl|sd15, vae?} source: HF repo owner/name, or a .safetensors link."""
+    return _catalog_add("models", body, bool(body.get("replace")))
+
+
+@app.post("/api/catalog/loras", dependencies=[Depends(auth)])
+def catalog_add_lora(body: dict = Body(...)):
+    """{name, source, arch, weight, trigger_words?: [..]}"""
+    return _catalog_add("loras", body, bool(body.get("replace")))
+
+
+@app.post("/api/catalog/civitai", dependencies=[Depends(auth)])
+def catalog_add_civitai(body: dict = Body(...)):
+    """{url, name?, weight?, dry_run?} Looks the link up on Civitai (checkpoint or LoRA, SDXL or SD 1.5)
+    and adds it. With dry_run it only returns what it would add."""
+    try:
+        kind, suggested, entry = civitai.resolve(body.get("url", ""), SECRETS.get("civitai_token"))
+    except civitai.CivitaiError as e:
+        raise HTTPException(400, str(e))
+    name = (body.get("name") or suggested).strip()
+    result = {"kind": kind, "name": name, **entry, "token_set": SECRETS.status()["civitai_token"]}
+    if kind == "loras":
+        result["default_weight"] = float(body.get("weight", 1.0))
+    if body.get("dry_run"):
+        return result
+    added = _catalog_add(kind, {**entry, "name": name, "weight": body.get("weight", 1.0)},
+                         bool(body.get("replace")))
+    return {"kind": kind, **added, "token_set": result["token_set"]}
+
+
+@app.patch("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])
+@app.post("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])  # for clients without PATCH
+def catalog_update(kind: str, name: str, body: dict = Body(...)):
+    """{default_weight?, trigger_words?, arch?}"""
+    try:
+        e = CATALOG.update(kind, name, **body)
+    except LookupError as e:
+        raise HTTPException(404, e.args[0])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    push_to_vm("/add", {"kind": kind, "name": name, "source": e["source"], "arch": e["arch"],
+                        "weight": e.get("default_weight", 1.0)})
+    return e
+
+
+@app.delete("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])
+def catalog_remove(kind: str, name: str):
+    try:
+        CATALOG.remove(kind, name)
+    except LookupError as e:
+        raise HTTPException(404, e.args[0])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    push_to_vm("/remove", {"kind": kind, "name": name})
+    return Response(status_code=204)
+
+
+@app.put("/api/catalog/default", dependencies=[Depends(auth)])
+def catalog_default(body: dict = Body(...)):
+    """{model} The model loaded when a GPU session starts."""
+    try:
+        CATALOG.set_default(body.get("model", ""))
+    except LookupError as e:
+        raise HTTPException(404, e.args[0])
+    return CATALOG.listing()
+
+
 @app.post("/api/models", dependencies=[Depends(auth)])
-def add_model(body: dict = Body(...)):
-    """kind: models | loras, name, source, arch (sdxl|sd15), weight (LoRAs)."""
-    if B.state != "ready":
-        raise HTTPException(409, "Start the GPU session first.")
-    if body.get("kind") not in ("models", "loras") or not body.get("name") or not body.get("source"):
-        raise HTTPException(400, "kind, name and source are required.")
-    imggen.api("POST", "/add", body)
-    B.remote = imggen.server_status()
+def add_model_compat(body: dict = Body(...)):
+    """Older app versions: {kind, name, source, arch, weight}."""
+    if body.get("kind") not in ("models", "loras"):
+        raise HTTPException(400, "kind must be 'models' or 'loras'.")
+    _catalog_add(body["kind"], body)
     return B.snapshot()
+
+
+# ------------------------------------------------------------ tokens
+@app.get("/api/secrets", dependencies=[Depends(auth)])
+def secrets_status():
+    """Only says which tokens are set; never returns them."""
+    return SECRETS.status()
+
+
+@app.put("/api/secrets", dependencies=[Depends(auth)])
+def secrets_set(body: dict = Body(...)):
+    """{civitai_token?, hf_token?} An empty string removes a token."""
+    changed = {}
+    for k in ("civitai_token", "hf_token"):
+        if k in body:
+            try:
+                SECRETS.set(k, body[k])
+            except ValueError as e:
+                raise HTTPException(400, str(e))
+            changed[k] = SECRETS.get(k) or ""
+    if changed:
+        push_to_vm("/secrets", changed)
+    return SECRETS.status()
 
 
 @app.put("/api/settings", dependencies=[Depends(auth)])

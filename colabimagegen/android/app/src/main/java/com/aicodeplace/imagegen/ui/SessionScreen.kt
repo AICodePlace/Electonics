@@ -61,7 +61,6 @@ import kotlinx.coroutines.launch
 fun SessionScreen(vm: AppViewModel) {
     val s = vm.state
     var confirmStop by remember { mutableStateOf(false) }
-    var showAdd by remember { mutableStateOf(false) }
     var log by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -88,14 +87,18 @@ fun SessionScreen(vm: AppViewModel) {
             else -> StartCard(vm, s)
         }
 
-        if (s?.isReady == true) {
-            SectionCard("Model") {
-                Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
-                    text = { "$it  (${s.models[it] ?: ""})" }) { if (it != s.model) vm.loadModel(it) }
-                Text("${s.loras.size} LoRAs: " + s.loras.joinToString { it.name }.ifEmpty { "none" },
+        if (s != null) {
+            SectionCard("Models & LoRAs") {
+                if (s.isReady) {
+                    Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
+                        text = { "$it  (${s.models[it] ?: ""})" }) { if (it != s.model) vm.loadModel(it) }
+                } else {
+                    Text("Starts with: ${s.defaultModel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text("${s.models.size} models · ${s.loras.size} LoRAs, kept on your server",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Add a model or LoRA")
+                OutlinedButton(onClick = { vm.openCatalog() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Manage models & LoRAs")
                 }
             }
         }
@@ -140,7 +143,6 @@ fun SessionScreen(vm: AppViewModel) {
             dismissButton = { TextButton({ confirmStop = false }) { Text("Keep running") } },
         )
     }
-    if (showAdd) AddModelDialog(vm) { showAdd = false }
     log?.let { text ->
         AlertDialog(
             onDismissRequest = { log = null },
@@ -250,50 +252,4 @@ private fun ReadyActions(vm: AppViewModel, s: ServerState, onStop: () -> Unit) {
         onClick = onStop, enabled = !vm.actionBusy, modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
     ) { Text("Stop & delete session") }
-}
-
-@Composable
-private fun AddModelDialog(vm: AppViewModel, onClose: () -> Unit) {
-    var lora by remember { mutableStateOf(true) }
-    var name by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf("") }
-    var arch by remember { mutableStateOf("sdxl") }
-    var weight by remember { mutableStateOf(1f) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Add a model or LoRA") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(lora, { lora = true }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("LoRA") }
-                    SegmentedButton(!lora, { lora = false }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Model") }
-                }
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(
-                    source, { source = it }, singleLine = true,
-                    label = { Text(if (lora) "Download link (.safetensors)" else "HF repo or .safetensors link") },
-                )
-                Text(
-                    "Civitai links work when CIVITAI_TOKEN is set on the server. A model can also be a Hugging " +
-                        "Face repo like owner/name.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(arch == "sdxl", { arch = "sdxl" }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("SDXL") }
-                    SegmentedButton(arch == "sd15", { arch = "sd15" }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("SD 1.5") }
-                }
-                if (lora) {
-                    Text("Default weight: ${"%.2f".format(weight)}")
-                    Slider(weight, { weight = it }, valueRange = -1f..2f)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { vm.addModel(if (lora) "loras" else "models", name, source, arch, weight.toDouble(), onClose) },
-                enabled = name.isNotBlank() && source.isNotBlank() && !vm.actionBusy,
-            ) { Text("Add") }
-        },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
-    )
 }
