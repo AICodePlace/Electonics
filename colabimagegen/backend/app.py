@@ -310,12 +310,25 @@ class Backend:
             if r.get("offline"):
                 raise RuntimeError("The image server is not responding.")
             job["status"] = "running"
+            failing = None  # Colab calls can hang for a minute while the GPU is busy: keep checking
             while True:
-                j = retry(lambda: imggen.api("GET", f"/job/{r['job']}"), "Checking the job", tries=6)
+                try:
+                    # Without the shared colab lock, and the VM holds the answer until the job ends (up to 15 s),
+                    # so a queue of jobs does not flood the link with checks.
+                    j = _vm_api("GET", f"/job/{r['job']}?wait=15", timeout=90)
+                    if j.get("offline"):
+                        raise RuntimeError(j.get("reason") or "The image server is not responding.")
+                    failing = None
+                except Exception as e:
+                    failing = failing or time.time()
+                    if time.time() - failing > 300:
+                        raise RuntimeError(f"Lost contact with the GPU for 5 minutes: {e}")
+                    time.sleep(3)
+                    continue
                 job["progress"] = j.get("progress", "")
                 if j["status"] in ("done", "error", "unknown"):
                     break
-                time.sleep(1.5)
+                time.sleep(2)
             if j["status"] != "done":
                 raise RuntimeError(j.get("error") or "The job was lost (did the GPU restart?).")
             job["progress"] = "downloading"

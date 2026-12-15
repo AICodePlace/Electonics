@@ -627,8 +627,14 @@ def api_generate(params: dict = Body(...)):
 
 
 @api.get("/job/{job}")
-def api_job(job: str):
-    return {**ENGINE.jobs.get(job, {"status": "unknown"}), "progress": ENGINE.status}
+def api_job(job: str, wait: float = 0):
+    """With wait, holds the answer until the job ends (at most 20 s)."""
+    end = time.time() + min(max(wait, 0), 20)
+    while True:
+        j = ENGINE.jobs.get(job, {"status": "unknown"})
+        if time.time() >= end or j.get("status") in ("done", "error", "unknown"):
+            return {**j, "progress": ENGINE.status}
+        time.sleep(0.25)
 
 
 @api.post("/llm/start")
