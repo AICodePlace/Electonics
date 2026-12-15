@@ -700,9 +700,19 @@ def _run_chat(jid, name, messages, options, fmt, after=None):
         if r.get("offline") or not r.get("job"):
             raise RuntimeError("The GPU server is not responding.")
         job["status"] = "running"
+        failing = None  # when the VM stopped answering (it can stall for a minute installing Ollama)
         while True:
             time.sleep(1.2)
-            j = retry(lambda: imggen.api("GET", f"/llm/job/{r['job']}"), "Reading the reply", tries=6)
+            try:
+                j = imggen.api("GET", f"/llm/job/{r['job']}")
+                failing = None
+            except Exception as e:
+                failing = failing or time.time()
+                if time.time() - failing > 180:
+                    raise RuntimeError(f"The GPU stopped answering for 3 minutes: {e}")
+                job["progress"] = "waiting for the GPU (busy)"
+                time.sleep(3)
+                continue
             job["text"] = j.get("text") or ""
             job["progress"] = j.get("status", "")
             B.last_activity = time.time()
