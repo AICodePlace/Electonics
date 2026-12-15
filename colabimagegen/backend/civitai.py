@@ -110,6 +110,17 @@ def slug(name):
     return (s[:48].rstrip("-") or "civitai-model")
 
 
+def _triggers(words):
+    """Trigger words without empties, duplicates and A1111 "<lora:name:1>" tags (meaningless here)."""
+    out = []
+    for w in words or []:
+        for part in re.sub(r"<lora:[^>]*>", ",", w or "").split(","):
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+    return out
+
+
 def token_for(host, tokens):
     """The token for a host: its own, else the other site's (one Civitai account works on both)."""
     tokens = tokens or {}
@@ -164,7 +175,7 @@ def _resolve_on(host, model_id, version_id, token):
         "source": f["downloadUrl"],
         "arch": arch_of(base),
         "base_model": base,
-        "trigger_words": [w.strip() for w in (v.get("trainedWords") or []) if w and w.strip()],
+        "trigger_words": _triggers(v.get("trainedWords")),
         "title": f"{mname} ({v.get('name', '')})".strip(),
         "civitai_url": f"https://{host}/models/{model_id}?modelVersionId={v.get('id')}",
         "size_mb": round((f.get("sizeKB") or 0) / 1024),
