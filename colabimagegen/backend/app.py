@@ -351,7 +351,8 @@ class Backend:
         try:
             if imggen.session_alive():
                 st = imggen.server_status()
-                if not st.get("offline") and st.get("status") == "ready":
+                # Any answer counts (also "generating" or "loading"): the VM is up and ours.
+                if not st.get("offline") and st.get("status") not in (None, "error"):
                     self.remote, self.started_at = st, time.time()
                     self.last_activity = time.time()
                     self.set("ready", f"Ready · {st.get('model')} (resumed)")
