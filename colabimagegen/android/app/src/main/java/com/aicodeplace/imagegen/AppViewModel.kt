@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.aicodeplace.imagegen.core.ApiClient
+import com.aicodeplace.imagegen.core.MODES
 import com.aicodeplace.imagegen.core.AppEvent
 import com.aicodeplace.imagegen.core.ColabSessions
 import com.aicodeplace.imagegen.core.ApiException
@@ -131,6 +132,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var actionBusy by mutableStateOf(false)
         private set
     var gpu by mutableStateOf(prefs.getString("gpu", "L4") ?: "L4")
+
+    /** Sex, BDSM or Horror: which LoRAs the tabs show, what Prompt AI may write, and the app's colours. */
+    var mode by mutableStateOf((prefs.getString("mode", "sex") ?: "sex").takeIf { it in MODES } ?: "sex")
+        private set
+    fun selectMode(m: String) {
+        if (m !in MODES || m == mode) return
+        mode = m
+        prefs.edit().putString("mode", m).apply()
+    }
 
     var draft by mutableStateOf(Draft.fromJson(prefs.getString("draft", null)))
         private set
@@ -383,8 +393,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         civitaiPreview = call { it.civitai(url.trim(), dryRun = true) }
     }
 
-    fun addFromCivitai(url: String, name: String, weight: Double, onOk: () -> Unit) = action {
-        val e = call { it.civitai(url.trim(), name, weight) }
+    fun addFromCivitai(url: String, name: String, weight: Double, category: String, onOk: () -> Unit) = action {
+        val e = call { it.civitai(url.trim(), name, weight, category = category) }
         civitaiPreview = null
         afterCatalogChange()
         say("Added ${e.name}")
@@ -410,6 +420,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setDefaultModel(name: String) = action {
         catalog = call { it.setDefaultModel(name) }
         refreshState()
+    }
+
+    fun setLoraCategory(name: String, category: String) = action {
+        call { it.updateLora(name, category = category) }
+        afterCatalogChange()
     }
 
     fun setLoraWeight(name: String, weight: Double) = action {
@@ -608,7 +623,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         aiBusy = true; aiStatus = if (m.isReady) "writing the prompt" else "loading ${m.name} (first time: a few minutes)"
         viewModelScope.launch {
             try {
-                val id = call { it.promptAi(aiIdea, aiTarget, m.name) }
+                val id = call { it.promptAi(aiIdea, aiTarget, m.name, mode) }
                 while (true) {
                     delay(1_200)
                     val j = patient({ aiStatus = it }) { it.chatJob(id) }
@@ -672,7 +687,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val model = d.model?.takeIf { it in imageModels } ?: s.model?.takeIf { it in imageModels } ?: s.defaultModel
         val arch = s.archOf(model)
         val (w, h) = d.size.size(arch)
-        val loras = d.loras.filterKeys { n -> s.lorasFor(model).any { it.name == n } }
+        val loras = d.loras.filterKeys { n -> s.lorasFor(model, mode).any { it.name == n } }
         val params = GenParams(
             prompt = d.prompt.trim(), negativePrompt = d.negative, model = model,
             loras = loras.map { it.key to it.value }, width = w, height = h,
@@ -761,7 +776,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val model = d.model?.takeIf { it in s.videoModels } ?: s.videoModels.firstOrNull()
             ?: return say("There is no video model on the server.")
         val arch = s.archOf(model)
-        val loras = d.loras.filterKeys { n -> s.lorasFor(model).any { it.name == n } }
+        val loras = d.loras.filterKeys { n -> s.lorasFor(model, mode).any { it.name == n } }
         val params = GenParams(
             prompt = d.prompt.trim(), negativePrompt = d.negative, model = model,
             loras = loras.map { it.key to it.value }, width = d.shape.width, height = d.shape.height,

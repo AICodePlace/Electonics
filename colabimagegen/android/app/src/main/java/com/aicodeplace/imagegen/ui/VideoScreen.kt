@@ -145,7 +145,7 @@ fun VideoScreen(vm: AppViewModel) {
         Text("Longer and HD videos take much longer to make.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        val loras = s?.lorasFor(model).orEmpty()
+        val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {
             SectionCard("Video LoRAs") {
                 loras.forEach { l ->

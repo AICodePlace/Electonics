@@ -16,6 +16,49 @@ MINOR_RE = re.compile(
 
 SHAPES = ("portrait", "landscape", "square")
 
+# Modes keep sex and violence apart: sex and BDSM modes refuse gore, killing, torture and non-consent;
+# horror mode refuses nudity and sexual content.
+MODES = ("sex", "bdsm", "horror")
+VIOLENCE_RE = re.compile(
+    r"\b(gore|gory|blood|bloody|bleeding|kill|kills|killed|killing|murder\w*|torture\w*|mutilat\w*|dismember\w*|"
+    r"decapitat\w*|corpse|dead body|stab|stabs|stabbed|stabbing|wound|wounds|wounded|injur\w*|zombie\w*|snuff|guro|execution)\b", re.I)
+NONCONSENT_RE = re.compile(
+    r"\b(rape\w*|non-?consensual|non-?con|forced|against her will|against his will|unconscious|asleep|drugged|"
+    r"sleeping|passed out|coerc\w*|blackmail\w*|slave auction|kidnap\w*)\b", re.I)
+SEX_RE = re.compile(
+    r"\b(sex|sexy|sexual|nude|nudes|naked|nudity|topless|porn\w*|explicit|nsfw|erotic\w*|breasts?|nipples?|pussy|"
+    r"penis|cock|dick|vagina|orgasm\w*|fuck\w*|blowjob|cum|lingerie|bdsm|fetish\w*|bondage|aroused)\b", re.I)
+
+MODE_TEXT = {
+    "sex": ("You are Prompt AI inside an uncensored adult image and video generator. Explicit sexual content "
+            "between consenting adults is allowed and expected when the idea asks for it. No violence, blood, "
+            "injury or death."),
+    "bdsm": ("You are Prompt AI inside an uncensored adult image and video generator in BDSM mode: consensual "
+             "adult bondage, shibari, restraints, latex, leather, collars and power play are allowed and "
+             "expected when the idea asks for it. Everyone is a willing, consenting adult. No blood, injury, "
+             "torture, death or non-consent."),
+    "horror": ("You are Prompt AI inside an image and video generator in horror mode: monsters, zombies, dark "
+               "atmosphere, blood and gore are allowed when the idea asks for it. No nudity and no sexual "
+               "content: always describe people as clothed, and put nudity and nsfw in the negative prompt."),
+}
+
+
+def refuse_for_mode(mode, *texts):
+    for t in texts:
+        if not t:
+            continue
+        if mode == "horror" and SEX_RE.search(t):
+            raise PromptAIError("Horror mode does not make sexual or nude content: switch to Sex or BDSM mode.")
+        if mode in ("sex", "bdsm") and VIOLENCE_RE.search(t):
+            raise PromptAIError("Sex and BDSM modes do not mix in blood, injury, torture or killing: "
+                                "switch to Horror mode for that (without sexual content).")
+        if mode in ("sex", "bdsm") and NONCONSENT_RE.search(t):
+            raise PromptAIError("Only consensual scenes between adults: rewrite the idea without that.")
+
+
+def lora_in_mode(lora, mode):
+    return lora.get("category", "sex") in (mode, "any")
+
 
 class PromptAIError(ValueError):
     pass
@@ -36,14 +79,16 @@ def _lines(entries):
     return "\n".join(out)
 
 
-def build(idea, target, catalog, default_model=None):
-    """(messages, json_schema, candidates) for an idea. target: "image" or "video"."""
+def build(idea, target, catalog, default_model=None, mode="sex"):
+    """(messages, json_schema, candidates) for an idea. target: "image" or "video"; mode: sex, bdsm, horror."""
+    mode = mode if mode in MODES else "sex"
     refuse_minors(idea)
+    refuse_for_mode(mode, idea)
     video = target == "video"
     models = [m for m in catalog["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"]
     if not models:
         raise PromptAIError("There is no video model on the server." if video else "There is no image model.")
-    loras = [l for l in catalog["loras"] if any(lora_fits(l, m) for m in models)]
+    loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]
     model_lines = "\n".join(f"- {m['name']} [{family_of(m)}] {(m.get('title') or '').split(' (')[0][:70]}"
                             for m in models)
     if video:
@@ -59,8 +104,7 @@ def build(idea, target, catalog, default_model=None):
             "- illustrious: short comma-separated tags (e.g. \"photorealistic, 1woman, doggystyle, bedroom\").\n"
             "Also write a short negative_prompt (what to avoid) and choose a shape.")
     system = (
-        "You are Prompt AI inside an uncensored adult image and video generator. Explicit sexual content is "
-        "allowed and expected when the idea asks for it. Every person is an adult (21 or older): never describe "
+        f"{MODE_TEXT[mode]} Every person is an adult (21 or older): never describe "
         "anyone as young, a teen, a child or school-related.\n\n"
         f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
         "LoRAs add a concept, a pose or a style. When a LoRA matches the idea's pose, act or look, use it (up to 3); "
@@ -92,7 +136,7 @@ def build(idea, target, catalog, default_model=None):
     hint = f" (the user's usual model is {default_model})" if default_model in names_m else ""
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": f"Make a {target}{hint}: {idea.strip()}"}]
-    return messages, schema, {"models": models, "loras": loras}
+    return messages, schema, {"models": models, "loras": loras, "mode": mode}
 
 
 def check(text, target, candidates):
@@ -109,6 +153,8 @@ def check(text, target, candidates):
     if not prompt:
         raise PromptAIError("The AI returned an empty prompt: try again.")
     refuse_minors(prompt)
+    mode = candidates.get("mode", "sex")
+    refuse_for_mode(mode, prompt)
     loras, seen = [], set()
     by_name = {l["name"]: l for l in candidates["loras"]}
     for x in r.get("loras") or []:
@@ -129,8 +175,11 @@ def check(text, target, candidates):
     if family_of(m) == "pony" and "score_9" not in prompt:
         prompt = "score_9, score_8_up, score_7_up, " + prompt
     shape = r.get("shape") if r.get("shape") in SHAPES else "portrait"
+    neg = str(r.get("negative_prompt") or "").strip()
+    if mode == "horror" and target == "image" and "nsfw" not in neg.lower():
+        neg = (neg + ", " if neg else "") + "nsfw, nude, nudity, sexual"
     out = {"target": target, "model": model, "loras": loras, "prompt": prompt,
-           "negative_prompt": str(r.get("negative_prompt") or "").strip() or None,
+           "negative_prompt": neg or None,
            "shape": shape, "notes": str(r.get("notes") or "").strip()}
     if target == "video":
         try:

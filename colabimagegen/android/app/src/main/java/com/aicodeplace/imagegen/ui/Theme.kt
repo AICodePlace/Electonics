@@ -1,19 +1,17 @@
 package com.aicodeplace.imagegen.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-// Near-black canvas so the pictures stand out, violet accents.
+// Dark canvases so the pictures stand out; modeScheme() tints them per mode.
 private val Dark = darkColorScheme(
     primary = Color(0xFFA78BFA),
     onPrimary = Color(0xFF1E1B4B),
@@ -35,26 +33,35 @@ private val Dark = darkColorScheme(
     error = Color(0xFFF97066),
 )
 
-private val Light = lightColorScheme(
-    primary = Color(0xFF6D28D9),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFEDE9FE),
-    onPrimaryContainer = Color(0xFF2E1065),
-    secondary = Color(0xFF475569),
-    tertiary = Color(0xFFB45309),
-    background = Color(0xFFF8F7FB),
-    onBackground = Color(0xFF14121C),
-    surface = Color(0xFFF8F7FB),
-    onSurface = Color(0xFF14121C),
-    surfaceVariant = Color(0xFFE9E7F0),
-    onSurfaceVariant = Color(0xFF5A5770),
-    surfaceContainer = Color(0xFFF0EEF6),
-    surfaceContainerHigh = Color(0xFFEAE8F1),
-    surfaceContainerHighest = Color(0xFFE3E1EC),
-    outline = Color(0xFFB8B5C8),
-    outlineVariant = Color(0xFFD9D6E3),
-    error = Color(0xFFB42318),
-)
+/** Each mode has its own canvas: Sex dark purple, BDSM black, Horror very dark red. */
+private fun modeScheme(mode: String) = when (mode) {
+    "bdsm" -> Dark.copy(
+        primary = Color(0xFFF43F5E), onPrimary = Color(0xFF1A0006),
+        primaryContainer = Color(0xFF4C0519), onPrimaryContainer = Color(0xFFFFE4E6),
+        background = Color(0xFF000000), surface = Color(0xFF000000),
+        surfaceVariant = Color(0xFF1A1A1A), surfaceContainer = Color(0xFF0E0E0E),
+        surfaceContainerHigh = Color(0xFF141414), surfaceContainerHighest = Color(0xFF1C1C1C),
+        outline = Color(0xFF3A3A3A), outlineVariant = Color(0xFF242424),
+    )
+    "horror" -> Dark.copy(
+        primary = Color(0xFFFB923C), onPrimary = Color(0xFF2A0A00),
+        primaryContainer = Color(0xFF5C1A0A), onPrimaryContainer = Color(0xFFFFEDD5),
+        background = Color(0xFF140303), surface = Color(0xFF140303),
+        surfaceVariant = Color(0xFF2E0B0B), onSurfaceVariant = Color(0xFFC4A5A5),
+        surfaceContainer = Color(0xFF1E0606), surfaceContainerHigh = Color(0xFF260909),
+        surfaceContainerHighest = Color(0xFF300C0C),
+        outline = Color(0xFF5A2020), outlineVariant = Color(0xFF3A1212),
+    )
+    else -> Dark.copy(
+        primary = Color(0xFFE879F9), onPrimary = Color(0xFF2E0638),
+        primaryContainer = Color(0xFF5B1A72), onPrimaryContainer = Color(0xFFFAE8FF),
+        background = Color(0xFF1A0B26), surface = Color(0xFF1A0B26),
+        surfaceVariant = Color(0xFF34184A), onSurfaceVariant = Color(0xFFC3A9D6),
+        surfaceContainer = Color(0xFF231035), surfaceContainerHigh = Color(0xFF2A143E),
+        surfaceContainerHighest = Color(0xFF331A4A),
+        outline = Color(0xFF5E3A7A), outlineVariant = Color(0xFF3D2452),
+    )
+}
 
 private val AppTypography = Typography().run {
     copy(
@@ -70,8 +77,8 @@ val Busy = Color(0xFFF59E0B)
 val Off = Color(0xFF71717A)
 
 @Composable
-fun ImageGenTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, typography = AppTypography) {
+fun ImageGenTheme(mode: String = "sex", content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = modeScheme(mode), typography = AppTypography) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }

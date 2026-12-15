@@ -101,9 +101,9 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | DELETE | `/api/images/{name}` | delete an image or video |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | GET | `/api/catalog` | all models and LoRAs: source, type, trigger words, Civitai link, size |
-| POST | `/api/catalog/civitai` `{url, name?, weight?, dry_run?}` | add a checkpoint or LoRA from a Civitai link (type and base model are detected) |
+| POST | `/api/catalog/civitai` `{url, name?, weight?, category?, dry_run?}` | add a checkpoint or LoRA from a Civitai link (type and base model are detected) |
 | POST | `/api/catalog/models` `{name, source, arch, vae?}` · `/api/catalog/loras` `{name, source, arch, weight, trigger_words?}` | add by link or Hugging Face repo. `arch`: `sdxl`, `sd15`, or `wan5b` (video: a Wan 2.2 TI2V-5B diffusers repo, and its LoRAs) |
-| PATCH or POST | `/api/catalog/loras/{name}` `{default_weight?, trigger_words?}` | edit a LoRA |
+| PATCH or POST | `/api/catalog/loras/{name}` `{default_weight?, trigger_words?, family?, category?}` | edit a LoRA. `category` is the app mode it shows in: `sex`, `bdsm`, `horror` or `any` (every mode) |
 | DELETE | `/api/catalog/{models\|loras}/{name}` | remove an entry |
 | PUT | `/api/catalog/default` `{model}` | the model a new session loads |
 | GET / PUT | `/api/secrets` `{civitai_token?, hf_token?}` | which tokens are set / set them (empty string removes); values are never returned |
@@ -118,7 +118,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | POST | `/api/llm/start` · `/api/llm/stop` `{model}` | download (first time in a session) and load a chat model / unload it. Starting an exclusive model unloads the image model and the other chat models; images and videos are refused until it stops |
 | POST | `/api/chat` `{model, messages:[{role,content}], temperature?, max_tokens?}` | start a reply, returns `{job}` |
 | GET | `/api/chat/{job}` | `status`, the `text` so far, `error`, and for Prompt AI the `result` |
-| POST | `/api/promptai` `{idea, target: image\|video, model?}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused |
+| POST | `/api/promptai` `{idea, target: image\|video, model?, mode?: sex\|bdsm\|horror}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused; it uses only LoRAs of the mode (and `any`), sex and BDSM modes refuse blood, torture, killing and non-consent, and horror mode refuses sexual content |
 
 ### Stuck Colab calls
 The Colab CLI sometimes sends code to the VM and never gets an answer; the next call usually works.

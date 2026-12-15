@@ -55,8 +55,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import com.aicodeplace.imagegen.core.CatalogEntry
 import com.aicodeplace.imagegen.core.familyLabel
+import com.aicodeplace.imagegen.core.MODES
+import com.aicodeplace.imagegen.core.modeLabel
 import com.aicodeplace.imagegen.core.isVideoArch
 
 /** The server's models and LoRAs: add from Civitai or by link, remove, set default, tokens. */
@@ -167,6 +172,7 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
                 Text(e.name, style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Tag(familyLabel(e.family ?: e.arch))
+                    if (e.kind == "loras") Tag(categoryLabel(e.category))
                     if (isDefault) Tag("default")
                     e.sizeMb?.takeIf { it > 0 }?.let { Tag(if (it >= 1024) "%.1f GB".format(it / 1024.0) else "$it MB") }
                 }
@@ -189,6 +195,22 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
             Text("Default weight: ${"%.2f".format(w)}", style = MaterialTheme.typography.bodySmall)
             Slider(w, { w = (it * 20).toInt() / 20f }, valueRange = -1f..2f,
                 onValueChangeFinished = { vm.setLoraWeight(e.name, w.toDouble()) })
+            CategoryChips(e.category) { if (it != e.category) vm.setLoraCategory(e.name, it) }
+        }
+    }
+}
+
+private fun categoryLabel(c: String) = if (c == "any") "every mode" else modeLabel(c)
+
+/** Which mode a LoRA shows in: Sex, BDSM, Horror, or every mode (helpers such as hands or detail). */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
+    Text("Shows in", style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        (MODES + "any").forEach { c ->
+            FilterChip(selected = c == selected, onClick = { onSelect(c) },
+                label = { Text(if (c == "any") "Every mode" else modeLabel(c)) })
         }
     }
 }
@@ -198,6 +220,7 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var weight by remember { mutableFloatStateOf(1f) }
+    var category by remember { mutableStateOf(vm.mode) }
     val p = vm.civitaiPreview
     LaunchedEffect(p) { if (p != null) { name = p.name; weight = p.defaultWeight.toFloat() } }
     AlertDialog(
@@ -227,6 +250,7 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
                     if (p.kind == "loras") {
                         Text("Default weight: ${"%.2f".format(weight)}")
                         Slider(weight, { weight = (it * 20).toInt() / 20f }, valueRange = -1f..2f)
+                        CategoryChips(category) { category = it }
                     }
                 }
             }
@@ -234,7 +258,7 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
         confirmButton = {
             if (p == null) Button({ vm.lookupCivitai(url) }, enabled = url.isNotBlank() && !vm.actionBusy) {
                 if (vm.actionBusy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp) else Text("Look up")
-            } else Button({ vm.addFromCivitai(url, name, weight.toDouble(), onClose) },
+            } else Button({ vm.addFromCivitai(url, name, weight.toDouble(), category, onClose) },
                 enabled = name.isNotBlank() && !vm.actionBusy) { Text("Add") }
         },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },

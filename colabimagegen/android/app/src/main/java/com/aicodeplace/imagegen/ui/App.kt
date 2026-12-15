@@ -2,6 +2,9 @@ package com.aicodeplace.imagegen.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.Tab
 import com.aicodeplace.imagegen.core.ServerState
+import com.aicodeplace.imagegen.core.MODES
+import com.aicodeplace.imagegen.core.modeLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +70,7 @@ fun App(vm: AppViewModel) {
 
     Scaffold(
         topBar = {
+          Column {
             TopAppBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -85,6 +91,8 @@ fun App(vm: AppViewModel) {
                     }
                 },
             )
+            ModeSwitch(vm.mode, vm::selectMode)
+          }
         },
         bottomBar = {
             NavigationBar {
@@ -119,6 +127,29 @@ fun App(vm: AppViewModel) {
         }
     }
     vm.viewer?.let { (names, index) -> Viewer(vm, names, index) }
+}
+
+/** Sex · BDSM · Horror: picks the LoRAs every tab shows, what Prompt AI writes, and the colours. */
+@Composable
+fun ModeSwitch(mode: String, onSelect: (String) -> Unit) {
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(50)).background(c.surfaceVariant).padding(3.dp),
+    ) {
+        MODES.forEach { m ->
+            val on = m == mode
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(50))
+                    .background(if (on) c.primary else Color.Transparent)
+                    .clickable { onSelect(m) }.padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(modeLabel(m), style = MaterialTheme.typography.labelLarge,
+                    color = if (on) c.onPrimary else c.onSurfaceVariant)
+            }
+        }
+    }
 }
 
 fun stateColor(s: ServerState?): Color = when (s?.state) {

@@ -5,10 +5,10 @@
 
     imggenctl.py state                         GPU state, model, auto-stop
     imggenctl.py catalog                       all models and LoRAs
-    imggenctl.py civitai <link> [--name N] [--weight W] [--dry-run]
+    imggenctl.py civitai <link> [--name N] [--weight W] [--category C] [--dry-run]
     imggenctl.py add-model <name> <source> [--arch sdxl|sd15|wan5b]   (wan5b: Wan 2.2 TI2V-5B video repo)
     imggenctl.py add-lora <name> <source> [--arch sdxl|sd15|wan5b] [--weight W] [--trigger "a, b"]
-    imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--family F]
+    imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--family F] [--category sex|bdsm|horror|any]
     imggenctl.py set-model <name> --family F   F: sdxl|pony|illustrious|sd15|wan5b|any|auto
                                                (which LoRAs the app lists for a model; auto = from Civitai)
     imggenctl.py rm <model|lora> <name>
@@ -77,6 +77,7 @@ def main():
     c.add_argument("--weight", type=float, default=1.0)
     c.add_argument("--dry-run", action="store_true")
     c.add_argument("--replace", action="store_true")
+    c.add_argument("--category", choices=["sex", "bdsm", "horror", "any"])
     m = sub.add_parser("add-model")
     m.add_argument("name"); m.add_argument("source"); m.add_argument("--arch", default="sdxl")
     m.add_argument("--replace", action="store_true")
@@ -87,6 +88,7 @@ def main():
     sl = sub.add_parser("set-lora")
     sl.add_argument("name"); sl.add_argument("--weight", type=float); sl.add_argument("--trigger")
     sl.add_argument("--family")
+    sl.add_argument("--category", choices=["sex", "bdsm", "horror", "any"])
     sm = sub.add_parser("set-model")
     sm.add_argument("name"); sm.add_argument("--family", required=True)
     r = sub.add_parser("rm")
@@ -119,7 +121,8 @@ def main():
         show(call("GET", "/api/catalog"))
     elif x.cmd == "civitai":
         show(call("POST", "/api/catalog/civitai", {"url": x.url, "name": x.name, "weight": x.weight,
-                                                   "dry_run": x.dry_run, "replace": x.replace}))
+                                                   "dry_run": x.dry_run, "replace": x.replace,
+                                                   "category": x.category}))
     elif x.cmd == "add-model":
         show(call("POST", "/api/catalog/models", {"name": x.name, "source": x.source, "arch": x.arch,
                                                   "replace": x.replace}))
@@ -133,6 +136,8 @@ def main():
         body = {}
         if x.family is not None:
             body["family"] = x.family
+        if x.category is not None:
+            body["category"] = x.category
         if x.weight is not None:
             body["default_weight"] = x.weight
         if x.trigger is not None:

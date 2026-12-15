@@ -15,7 +15,8 @@ HF_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 KINDS = ("models", "loras")
 ARCHS = ("sdxl", "sd15", "wan5b")  # wan5b: Wan 2.2 TI2V-5B video (diffusers repo)
 VIDEO_ARCHS = ("wan5b",)
-EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family")
+EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family", "category")
+CATEGORIES = ("sex", "bdsm", "horror", "any")  # app modes; "any" shows in every mode
 FAMILIES = ("sdxl", "pony", "illustrious", "sd15", "wan5b", "any")  # "any": a LoRA for every model of its arch
 
 
@@ -82,7 +83,8 @@ class Catalog:
                 "models": {n: e.get("arch", "sdxl") for n, e in sorted(self.data["models"].items())},
                 "model_families": {n: family_of(e) for n, e in sorted(self.data["models"].items())},
                 "loras": {n: {"arch": e.get("arch", "sdxl"), "default_weight": e.get("default_weight", 1.0),
-                              "trigger_words": e.get("trigger_words", []), "family": family_of(e)}
+                              "trigger_words": e.get("trigger_words", []), "family": family_of(e),
+                              "category": e.get("category", "sex")}
                           for n, e in sorted(self.data["loras"].items())},
                 "default_model": self.data["default_model"],
             }
@@ -110,6 +112,8 @@ class Catalog:
         entry = {"source": check_source(source), "arch": arch}
         if kind == "loras":
             entry["default_weight"] = max(-2.0, min(2.0, float(weight)))
+        if extra.get("category") not in (None, "") and extra["category"] not in CATEGORIES:
+            raise ValueError("category must be one of " + ", ".join(CATEGORIES) + ".")
         for k in EXTRA_FIELDS:
             if extra.get(k) not in (None, "", []):
                 entry[k] = extra[k]
@@ -136,6 +140,10 @@ class Catalog:
                     raise ValueError("family must be one of " + ", ".join(FAMILIES) + " (or 'auto').")
                 else:
                     e["family"] = changes["family"]
+            if "category" in changes:
+                if changes["category"] not in CATEGORIES:
+                    raise ValueError("category must be one of " + ", ".join(CATEGORIES) + ".")
+                e["category"] = changes["category"]
             if "arch" in changes:
                 if changes["arch"] not in ARCHS:
                     raise ValueError("arch must be 'sdxl', 'sd15' or 'wan5b' (video).")

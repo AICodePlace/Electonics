@@ -13,7 +13,13 @@ data class LoraInfo(
     val name: String, val arch: String, val defaultWeight: Double, val triggerWords: List<String> = emptyList(),
     /** sdxl, pony, illustrious, sd15, wan5b or any; null from servers that don't say (then arch decides). */
     val family: String? = null,
+    /** sex, bdsm, horror or any: the app mode it shows in ("any" shows in every mode). */
+    val category: String = "sex",
 )
+
+/** The app's modes: each shows its own LoRAs (plus the "any" ones) and has its own colours. */
+val MODES = listOf("sex", "bdsm", "horror")
+fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "horror" -> "Horror"; else -> "Sex" }
 
 /** A chat model on the server: "chat" (roleplay) or "prompt" (Prompt AI), and its state on the GPU. */
 data class LlmModel(
@@ -91,6 +97,7 @@ data class CatalogEntry(
     val civitaiUrl: String? = null,
     val sizeMb: Int? = null,
     val family: String? = null,
+    val category: String = "sex",
 ) {
     companion object {
         fun parse(kind: String, o: JSONObject) = CatalogEntry(
@@ -105,6 +112,7 @@ data class CatalogEntry(
             civitaiUrl = o.str("civitai_url"),
             sizeMb = if (o.has("size_mb")) o.optInt("size_mb") else null,
             family = o.str("family"),
+            category = o.optString("category", "sex").ifBlank { "sex" },
         )
     }
 }
@@ -219,12 +227,14 @@ data class ServerState(
     fun archOf(model: String?) = models[model ?: this.model] ?: "sdxl"
     fun familyOf(model: String?) = modelFamilies[model ?: this.model]
 
-    /** The LoRAs made for this model: same arch, and same family (Pony LoRAs for Pony models...). */
-    fun lorasFor(model: String?): List<LoraInfo> {
+    /** The LoRAs made for this model: same arch, and same family (Pony LoRAs for Pony models...);
+     *  with a mode, only that mode's LoRAs and the "any" ones. */
+    fun lorasFor(model: String?, mode: String? = null): List<LoraInfo> {
         val arch = archOf(model)
         val family = familyOf(model)
         return loras.filter { l ->
-            l.arch == arch && (family == null || l.family == null || l.family == "any" || l.family == family)
+            l.arch == arch && (family == null || l.family == null || l.family == "any" || l.family == family) &&
+                (mode == null || l.category == mode || l.category == "any")
         }
     }
     val imageModels get() = models.filterValues { !isVideoArch(it) }.keys.toList()
@@ -236,7 +246,8 @@ data class ServerState(
                 l.keys().asSequence().sorted().map { k ->
                     val v = l.getJSONObject(k)
                     LoraInfo(k, v.optString("arch", "sdxl"), v.optDouble("default_weight", 1.0),
-                        v.optJSONArray("trigger_words").strings(), v.str("family"))
+                        v.optJSONArray("trigger_words").strings(), v.str("family"),
+                        v.optString("category", "sex").ifBlank { "sex" })
                 }.toList()
             } ?: emptyList()
             val models = o.optJSONObject("models")?.let { m ->
@@ -456,8 +467,8 @@ class ApiClient(baseUrl: String, private val key: String) {
             .put("max_tokens", maxTokens).put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } }))
             .getString("job")
     fun chatJob(id: String) = ChatJob.parse(request("GET", "/api/chat/${enc(id)}"))
-    fun promptAi(idea: String, target: String, model: String?): String =
-        request("POST", "/api/promptai", JSONObject().put("idea", idea).put("target", target)
+    fun promptAi(idea: String, target: String, model: String?, mode: String = "sex"): String =
+        request("POST", "/api/promptai", JSONObject().put("idea", idea).put("target", target).put("mode", mode)
             .apply { if (model != null) put("model", model) }).getString("job")
     fun log(): String = request("GET", "/api/log").optString("log")
 
@@ -491,9 +502,13 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun catalog() = Catalog.parse(request("GET", "/api/catalog"))
 
     /** Looks a Civitai link up. With [dryRun] nothing is added: shows what would be. */
-    fun civitai(url: String, name: String? = null, weight: Double = 1.0, dryRun: Boolean = false): CatalogEntry {
+    fun civitai(url: String, name: String? = null, weight: Double = 1.0, dryRun: Boolean = false,
+                category: String? = null): CatalogEntry {
         val o = request("POST", "/api/catalog/civitai", JSONObject().put("url", url).put("weight", weight)
-            .put("dry_run", dryRun).apply { if (!name.isNullOrBlank()) put("name", name.trim()) })
+            .put("dry_run", dryRun).apply {
+                if (!name.isNullOrBlank()) put("name", name.trim())
+                if (category != null) put("category", category)
+            })
         return CatalogEntry.parse(o.optString("kind"), o)
     }
 
@@ -502,9 +517,10 @@ class ApiClient(baseUrl: String, private val key: String) {
         "POST", "/api/catalog/$kind", JSONObject().put("name", name.trim()).put("source", source.trim())
             .put("arch", arch).put("weight", weight).put("trigger_words", JSONArray(triggerWords))))
 
-    fun updateLora(name: String, weight: Double? = null, triggerWords: List<String>? = null) =
+    fun updateLora(name: String, weight: Double? = null, triggerWords: List<String>? = null, category: String? = null) =
         CatalogEntry.parse("loras", request("POST", "/api/catalog/loras/${enc(name)}", JSONObject().apply {
             weight?.let { put("default_weight", it) }
+            category?.let { put("category", it) }
             triggerWords?.let { put("trigger_words", JSONArray(it)) }
         }))
 

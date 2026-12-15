@@ -1007,7 +1007,7 @@ def chat_job(jid: str):
 
 @app.post("/api/promptai", dependencies=[Depends(auth)])
 def prompt_ai(body: dict = Body(...)):
-    """{idea, target: image|video, model?} -> {job}. The finished job's result: {target, model, loras:
+    """{idea, target: image|video, model?, mode?: sex|bdsm|horror} -> {job}. The finished job's result: {target, model, loras:
     [{name, weight}], prompt, negative_prompt, shape: portrait|landscape|square, seconds (video), notes}."""
     _need_gpu()
     target = "video" if body.get("target") == "video" else "image"
@@ -1017,7 +1017,7 @@ def prompt_ai(body: dict = Body(...)):
         raise HTTPException(400, "Unknown prompt model.")
     try:
         messages, schema, cands = promptai.build(str(body.get("idea") or ""), target, CATALOG.listing(),
-                                                 CATALOG.listing().get("default_model"))
+                                                 CATALOG.listing().get("default_model"), str(body.get("mode") or "sex"))
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
     if not str(body.get("idea") or "").strip():
@@ -1038,7 +1038,7 @@ def _catalog_add(kind, body, replace=False):
         entry = CATALOG.add(kind, body.get("name"), body.get("source", ""), body.get("arch", "sdxl"),
                             body.get("weight", body.get("default_weight", 1.0)), replace=replace,
                             **{k: body.get(k) for k in ("trigger_words", "base_model", "title", "civitai_url",
-                                                        "size_mb", "vae")})
+                                                        "size_mb", "vae", "family", "category")})
     except KeyError as e:
         raise HTTPException(409, e.args[0])
     except ValueError as e:
@@ -1068,7 +1068,7 @@ def catalog_add_lora(body: dict = Body(...)):
 
 @app.post("/api/catalog/civitai", dependencies=[Depends(auth)])
 def catalog_add_civitai(body: dict = Body(...)):
-    """{url, name?, weight?, dry_run?} Looks the link up on Civitai, civitai.com or civitai.red (checkpoint or LoRA, SDXL or SD 1.5)
+    """{url, name?, weight?, category?, dry_run?} Looks the link up on Civitai, civitai.com or civitai.red (checkpoint or LoRA, SDXL or SD 1.5)
     and adds it. With dry_run it only returns what it would add."""
     try:
         kind, suggested, entry = civitai.resolve(body.get("url", ""), {k: SECRETS.get(k) for k in ("civitai_token", "civitai_red_token")})
@@ -1080,7 +1080,8 @@ def catalog_add_civitai(body: dict = Body(...)):
         result["default_weight"] = float(body.get("weight", 1.0))
     if body.get("dry_run"):
         return result
-    added = _catalog_add(kind, {**entry, "name": name, "weight": body.get("weight", 1.0)},
+    added = _catalog_add(kind, {**entry, "name": name, "weight": body.get("weight", 1.0),
+                                **({"category": body["category"]} if body.get("category") else {})},
                          bool(body.get("replace")))
     return {"kind": kind, **added, "token_set": result["token_set"]}
 
@@ -1088,7 +1089,7 @@ def catalog_add_civitai(body: dict = Body(...)):
 @app.patch("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])
 @app.post("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])  # for clients without PATCH
 def catalog_update(kind: str, name: str, body: dict = Body(...)):
-    """{default_weight?, trigger_words?, arch?, family?} family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
+    """{default_weight?, trigger_words?, arch?, family?, category?} category: sex, bdsm, horror or any. family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
     try:
         e = CATALOG.update(kind, name, **body)
     except LookupError as e:

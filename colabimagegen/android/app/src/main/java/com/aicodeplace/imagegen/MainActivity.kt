@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { ImageGenTheme { App(vm) } }
+        setContent { ImageGenTheme(vm.mode) { App(vm) } }
         // Poll the server only while the app is on screen.
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { vm.pollLoop() } }
     }

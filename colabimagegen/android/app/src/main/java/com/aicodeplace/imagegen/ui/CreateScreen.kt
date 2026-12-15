@@ -50,6 +50,7 @@ import coil.compose.AsyncImage
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.Tab
 import com.aicodeplace.imagegen.core.familyLabel
+import com.aicodeplace.imagegen.core.modeLabel
 import com.aicodeplace.imagegen.core.SizePreset
 import kotlin.math.roundToInt
 
@@ -111,9 +112,9 @@ fun CreateScreen(vm: AppViewModel) {
             }
         }
 
-        val loras = s?.lorasFor(model).orEmpty()
+        val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {
-            SectionCard("LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)} models") {
+            SectionCard("${modeLabel(vm.mode)} LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)} models") {
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight
