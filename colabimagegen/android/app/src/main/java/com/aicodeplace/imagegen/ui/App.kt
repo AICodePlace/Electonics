@@ -1,0 +1,129 @@
+package com.aicodeplace.imagegen.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.aicodeplace.imagegen.AppViewModel
+import com.aicodeplace.imagegen.Tab
+import com.aicodeplace.imagegen.core.ServerState
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun App(vm: AppViewModel) {
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
+
+    if (vm.showSettings || vm.client == null) {
+        BackHandler(enabled = vm.client != null) { vm.showSettings = false }
+        SetupScreen(vm, snack)
+        return
+    }
+    LaunchedEffect(vm.tab) { if (vm.tab == Tab.GALLERY && vm.gallery.isEmpty()) vm.refreshGallery() }
+    BackHandler(enabled = vm.tab != Tab.SESSION) { vm.tab = Tab.SESSION }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("ImageGen")
+                        Spacer(Modifier.width(12.dp))
+                        StatusPill(vm.state, vm.connError != null)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { vm.showSettings = true }) {
+                        Icon(Icons.Outlined.Settings, "Server settings")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                listOf(
+                    Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
+                    Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
+                    Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
+                ).forEach { (t, label, icon) ->
+                    NavigationBarItem(
+                        selected = vm.tab == t, onClick = { vm.tab = t },
+                        icon = { Icon(icon, null) }, label = { Text(label) },
+                    )
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snack) },
+    ) { pad ->
+        Box(Modifier.padding(pad)) {
+            when (vm.tab) {
+                Tab.SESSION -> SessionScreen(vm)
+                Tab.CREATE -> CreateScreen(vm)
+                Tab.GALLERY -> GalleryScreen(vm)
+            }
+        }
+    }
+    vm.viewer?.let { (names, index) -> Viewer(vm, names, index) }
+}
+
+fun stateColor(s: ServerState?): Color = when (s?.state) {
+    "ready" -> Ready
+    "starting", "stopping" -> Busy
+    "error" -> Color(0xFFEF4444)
+    else -> Off
+}
+
+fun stateLabel(s: ServerState?): String = when (s?.state) {
+    "ready" -> "Ready"
+    "starting" -> "Starting"
+    "stopping" -> "Stopping"
+    "error" -> "Error"
+    "off" -> "Off"
+    else -> "…"
+}
+
+@Composable
+fun StatusPill(s: ServerState?, offline: Boolean) {
+    val color = if (offline) Color(0xFFEF4444) else stateColor(s)
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (offline) "No server" else stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" }?.let { " · $it" } ?: ""),
+            style = MaterialTheme.typography.labelMedium, color = color,
+        )
+    }
+}

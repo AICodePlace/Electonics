@@ -7,6 +7,9 @@ The session stays up, with the model kept loaded, until you stop it.
 There is no content filter. SDXL has no safety checker, and the one in SD 1.5 is turned off.
 You are responsible for what you generate and for following the law and Colab's terms.
 
+**From your phone:** install the backend on your Ubuntu server and use the ImageGen Android app.
+See [`backend/README.md`](backend/README.md).
+
 ## What you need
 - Linux or macOS. The Colab CLI does not run on Windows; use WSL there.
 - The Colab CLI, logged in: `uv tool install google-colab-cli` or `pip install google-colab-cli`.

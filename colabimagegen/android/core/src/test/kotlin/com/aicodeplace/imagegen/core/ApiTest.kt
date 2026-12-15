@@ -1,0 +1,146 @@
+package com.aicodeplace.imagegen.core
+
+import com.sun.net.httpserver.HttpServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.net.InetSocketAddress
+
+/** Runs ApiClient against a tiny fake backend that answers like backend/app.py. */
+class ApiTest {
+    private lateinit var server: HttpServer
+    private lateinit var api: ApiClient
+    private val requests = mutableListOf<Triple<String, String, String>>() // method, path, body
+
+    private val stateJson = """
+        {"state":"ready","message":"Ready · juggernaut-xl","gpu":"L4","gpus":["L4","T4"],"started_at":1,
+         "auto_stop_minutes":30.0,"idle_minutes":2.5,"stops_in_minutes":27.5,"model":"juggernaut-xl",
+         "status":"ready","gpu_info":"NVIDIA L4, 9.1/22.5 GB used",
+         "models":{"juggernaut-xl":"sdxl","realistic-vision-v6":"sd15"},
+         "loras":{"detail-tweaker-xl":{"arch":"sdxl","default_weight":1.0}},
+         "defaults":{"negative_prompt":"lowres","steps":30,"cfg":5.5,"width":832,"height":1216,"scheduler":"dpmpp_2m_karras"},
+         "schedulers":["dpmpp_2m_karras","euler_a"],"ui_url":"https://x.trycloudflare.com","ui_user":"admin",
+         "ui_password":"pw","jobs_running":0}
+    """.trimIndent()
+
+    @Before
+    fun setUp() {
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            val path = ex.requestURI.toString()
+            val body = ex.requestBody.readBytes().decodeToString()
+            requests += Triple(ex.requestMethod, path, body)
+            val authed = ex.requestHeaders.getFirst("Authorization") == "Bearer good-key-123456"
+            val (code, out) = when {
+                path == "/api/health" -> 200 to """{"ok":true}"""
+                !authed -> 401 to """{"detail":"Wrong API key."}"""
+                path == "/api/state" -> 200 to stateJson
+                path == "/api/generate" && ex.requestMethod == "POST" ->
+                    if (JSONObject(body).getString("prompt").isBlank()) 400 to """{"detail":"Prompt is empty."}"""
+                    else 200 to """{"job":"abc123"}"""
+                path == "/api/jobs/abc123" ->
+                    200 to """{"status":"done","progress":"downloading","images":["a_1.png","a_2.png"],"error":null,"seed":42,"model":"juggernaut-xl"}"""
+                path.startsWith("/api/images?") -> 200 to """
+                    {"total":2,"images":[
+                     {"name":"a_1.png","time":100,"meta":{"prompt":"a cat","model":"juggernaut-xl","loras":[["detail-tweaker-xl",0.8]],
+                      "seed":42,"steps":30,"cfg":5.5,"width":832,"height":1216,"scheduler":"euler_a","negative_prompt":"lowres"}},
+                     {"name":"web ui.png","time":90,"meta":{}}]}""".trimIndent()
+                path == "/api/images/web%20ui.png" && ex.requestMethod == "DELETE" -> 204 to ""
+                path == "/api/session" && ex.requestMethod == "POST" -> 409 to """{"detail":"Session is already ready."}"""
+                else -> 404 to """{"detail":"No such thing."}"""
+            }
+            val bytes = out.toByteArray()
+            ex.sendResponseHeaders(code, if (code == 204) -1 else bytes.size.toLong())
+            if (code != 204) ex.responseBody.use { it.write(bytes) } else ex.close()
+        }
+        server.start()
+        api = ApiClient("http://127.0.0.1:${server.address.port}/", "good-key-123456")
+    }
+
+    @After
+    fun tearDown() = server.stop(0)
+
+    @Test
+    fun normalizesUrls() {
+        assertEquals("https://img.example.com", ApiClient.normalizeUrl(" img.example.com/ "))
+        assertEquals("https://img.example.com", ApiClient.normalizeUrl("https://img.example.com/api/"))
+        assertEquals("http://10.0.0.5:8090", ApiClient.normalizeUrl("http://10.0.0.5:8090"))
+    }
+
+    @Test
+    fun parsesState() {
+        val s = api.state()
+        assertTrue(s.isReady)
+        assertEquals("L4", s.gpu)
+        assertEquals(27.5, s.stopsInMinutes!!, 0.001)
+        assertEquals("sd15", s.archOf("realistic-vision-v6"))
+        assertEquals("sdxl", s.archOf(null))
+        assertEquals(listOf("detail-tweaker-xl"), s.loras.map { it.name })
+        assertEquals(1216, s.defaults.height)
+        assertEquals("pw", s.uiPassword)
+    }
+
+    @Test
+    fun wrongKeyGives401WithMessage() {
+        val bad = ApiClient("http://127.0.0.1:${server.address.port}", "nope")
+        assertTrue(bad.health())
+        val e = runCatching { bad.state() }.exceptionOrNull() as ApiException
+        assertEquals(401, e.code)
+        assertEquals("Wrong API key.", e.message)
+    }
+
+    @Test
+    fun generateSendsParamsAndPollsJob() {
+        val id = api.generate(GenParams("a cat", model = "juggernaut-xl", loras = listOf("detail-tweaker-xl" to 0.8),
+            width = 832, height = 1216, seed = 42, count = 2))
+        assertEquals("abc123", id)
+        val sent = JSONObject(requests.last { it.second == "/api/generate" }.third)
+        assertEquals("a cat", sent.getString("prompt"))
+        assertEquals(0.8, sent.getJSONArray("loras").getJSONObject(0).getDouble("weight"), 0.0)
+        assertEquals(2, sent.getInt("count"))
+        assertFalse(sent.has("steps"))
+        val job = api.job(id)
+        assertTrue(job.finished)
+        assertEquals(listOf("a_1.png", "a_2.png"), job.images)
+        assertEquals(42L, job.seed)
+    }
+
+    @Test
+    fun serverErrorDetailBecomesMessage() {
+        val e = runCatching { api.generate(GenParams(" ")) }.exceptionOrNull() as ApiException
+        assertEquals(400, e.code)
+        assertEquals("Prompt is empty.", e.message)
+        val e2 = runCatching { api.startSession("L4") }.exceptionOrNull() as ApiException
+        assertEquals("Session is already ready.", e2.message)
+    }
+
+    @Test
+    fun parsesImagesAndReuse() {
+        val page = api.images()
+        assertEquals(2, page.total)
+        val a = page.images[0]
+        assertEquals(listOf("detail-tweaker-xl" to 0.8), a.loras)
+        val p = a.toParams()
+        assertEquals(42L, p.seed)
+        assertEquals("euler_a", p.scheduler)
+        val empty = page.images[1]
+        assertEquals("", empty.prompt)
+        assertNull(empty.seed)
+        api.deleteImage("web ui.png")
+        assertEquals("DELETE", requests.last().first)
+        assertTrue(api.thumbUrl("web ui.png").endsWith("/api/images/web%20ui.png/thumb"))
+    }
+
+    @Test
+    fun sizePresets() {
+        assertEquals(832 to 1216, SizePreset.PORTRAIT.size("sdxl"))
+        assertEquals(512 to 768, SizePreset.PORTRAIT.size("sd15"))
+        assertEquals(SizePreset.LANDSCAPE, SizePreset.closest(1200, 800))
+        assertEquals(SizePreset.SQUARE, SizePreset.closest(512, 512))
+    }
+}

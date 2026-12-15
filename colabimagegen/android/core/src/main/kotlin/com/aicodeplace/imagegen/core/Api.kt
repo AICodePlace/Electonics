@@ -1,0 +1,297 @@
+package com.aicodeplace.imagegen.core
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URLEncoder
+
+class ApiException(val code: Int, message: String) : IOException(message)
+
+data class LoraInfo(val name: String, val arch: String, val defaultWeight: Double)
+
+data class Defaults(
+    val negativePrompt: String = "",
+    val steps: Int = 30,
+    val cfg: Double = 5.5,
+    val width: Int = 832,
+    val height: Int = 1216,
+    val scheduler: String = "dpmpp_2m_karras",
+)
+
+data class ServerState(
+    val state: String,                // off | starting | ready | stopping | error
+    val message: String,
+    val gpu: String?,
+    val gpus: List<String>,
+    val autoStopMinutes: Double,
+    val idleMinutes: Double,
+    val stopsInMinutes: Double?,
+    val model: String?,
+    val status: String?,
+    val gpuInfo: String?,
+    val models: Map<String, String>,  // name -> arch
+    val loras: List<LoraInfo>,
+    val defaults: Defaults,
+    val schedulers: List<String>,
+    val uiUrl: String?,
+    val uiUser: String?,
+    val uiPassword: String?,
+    val jobsRunning: Int,
+) {
+    val isReady get() = state == "ready"
+    val isBusy get() = state == "starting" || state == "stopping"
+    fun archOf(model: String?) = models[model ?: this.model] ?: "sdxl"
+
+    companion object {
+        fun parse(o: JSONObject): ServerState {
+            val loras = o.optJSONObject("loras")?.let { l ->
+                l.keys().asSequence().sorted().map { k ->
+                    val v = l.getJSONObject(k)
+                    LoraInfo(k, v.optString("arch", "sdxl"), v.optDouble("default_weight", 1.0))
+                }.toList()
+            } ?: emptyList()
+            val models = o.optJSONObject("models")?.let { m ->
+                m.keys().asSequence().sorted().associateWith { m.optString(it, "sdxl") }
+            } ?: emptyMap()
+            val d = o.optJSONObject("defaults")
+            val defaults = if (d == null || d.length() == 0) Defaults() else Defaults(
+                negativePrompt = d.str("negative_prompt") ?: "",
+                steps = d.optInt("steps", 30),
+                cfg = d.optDouble("cfg", 5.5),
+                width = d.optInt("width", 832),
+                height = d.optInt("height", 1216),
+                scheduler = d.str("scheduler") ?: "dpmpp_2m_karras",
+            )
+            return ServerState(
+                state = o.optString("state", "off"),
+                message = o.str("message") ?: "",
+                gpu = o.str("gpu"),
+                gpus = o.optJSONArray("gpus").strings().ifEmpty { listOf("L4", "T4", "A100", "H100") },
+                autoStopMinutes = o.optDouble("auto_stop_minutes", 30.0),
+                idleMinutes = o.optDouble("idle_minutes", 0.0),
+                stopsInMinutes = if (o.isNull("stops_in_minutes")) null else o.optDouble("stops_in_minutes"),
+                model = o.str("model"),
+                status = o.str("status"),
+                gpuInfo = o.str("gpu_info"),
+                models = models,
+                loras = loras,
+                defaults = defaults,
+                schedulers = o.optJSONArray("schedulers").strings(),
+                uiUrl = o.str("ui_url"),
+                uiUser = o.str("ui_user"),
+                uiPassword = o.str("ui_password"),
+                jobsRunning = o.optInt("jobs_running", 0),
+            )
+        }
+    }
+}
+
+data class GenParams(
+    val prompt: String,
+    val negativePrompt: String? = null,
+    val model: String? = null,
+    val loras: List<Pair<String, Double>> = emptyList(),
+    val width: Int? = null,
+    val height: Int? = null,
+    val steps: Int? = null,
+    val cfg: Double? = null,
+    val scheduler: String? = null,
+    val seed: Long = -1,
+    val count: Int = 1,
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("prompt", prompt)
+        negativePrompt?.let { put("negative_prompt", it) }
+        model?.let { put("model", it) }
+        put("loras", JSONArray().apply {
+            loras.forEach { (n, w) -> put(JSONObject().put("name", n).put("weight", w)) }
+        })
+        width?.let { put("width", it) }
+        height?.let { put("height", it) }
+        steps?.let { put("steps", it) }
+        cfg?.let { put("cfg", it) }
+        scheduler?.let { put("scheduler", it) }
+        put("seed", seed)
+        put("count", count)
+    }
+}
+
+data class Job(
+    val status: String,               // queued | running | done | error
+    val progress: String,
+    val images: List<String>,
+    val error: String?,
+    val seed: Long?,
+    val model: String?,
+) {
+    val finished get() = status == "done" || status == "error"
+
+    companion object {
+        fun parse(o: JSONObject) = Job(
+            status = o.optString("status"),
+            progress = o.str("progress") ?: "",
+            images = o.optJSONArray("images").strings(),
+            error = o.str("error"),
+            seed = if (o.has("seed") && !o.isNull("seed")) o.optLong("seed") else null,
+            model = o.str("model"),
+        )
+    }
+}
+
+data class ImageInfo(
+    val name: String,
+    val time: Long,
+    val prompt: String,
+    val negativePrompt: String?,
+    val model: String?,
+    val loras: List<Pair<String, Double>>,
+    val seed: Long?,
+    val steps: Int?,
+    val cfg: Double?,
+    val width: Int?,
+    val height: Int?,
+    val scheduler: String?,
+) {
+    /** Settings to make this image again (same seed). */
+    fun toParams() = GenParams(
+        prompt = prompt, negativePrompt = negativePrompt, model = model, loras = loras,
+        width = width, height = height, steps = steps, cfg = cfg, scheduler = scheduler, seed = seed ?: -1,
+    )
+
+    companion object {
+        fun parse(o: JSONObject): ImageInfo {
+            val m = o.optJSONObject("meta") ?: JSONObject()
+            val loras = m.optJSONArray("loras")?.let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    when (val x = a.get(i)) {
+                        is JSONArray -> x.optString(0) to x.optDouble(1, 1.0)
+                        is JSONObject -> x.optString("name") to x.optDouble("weight", 1.0)
+                        else -> null
+                    }
+                }
+            } ?: emptyList()
+            return ImageInfo(
+                name = o.getString("name"),
+                time = o.optLong("time"),
+                prompt = m.str("prompt") ?: "",
+                negativePrompt = m.str("negative_prompt"),
+                model = m.str("model"),
+                loras = loras,
+                seed = if (m.has("seed")) m.optLong("seed") else null,
+                steps = if (m.has("steps")) m.optInt("steps") else null,
+                cfg = if (m.has("cfg")) m.optDouble("cfg") else null,
+                width = if (m.has("width")) m.optInt("width") else null,
+                height = if (m.has("height")) m.optInt("height") else null,
+                scheduler = m.str("scheduler"),
+            )
+        }
+    }
+}
+
+data class ImagePage(val total: Int, val images: List<ImageInfo>)
+
+/** Talks to the Colab ImageGen backend on your server. Blocking: call it off the main thread. */
+class ApiClient(baseUrl: String, private val key: String) {
+    val base: String = normalizeUrl(baseUrl)
+    val authHeader get() = "Bearer $key"
+
+    fun health(): Boolean = request("GET", "/api/health", auth = false).optBoolean("ok")
+    fun state(): ServerState = ServerState.parse(request("GET", "/api/state"))
+    fun startSession(gpu: String) = ServerState.parse(request("POST", "/api/session", JSONObject().put("gpu", gpu)))
+    fun stopSession() = ServerState.parse(request("DELETE", "/api/session"))
+    fun generate(p: GenParams): String = request("POST", "/api/generate", p.toJson()).getString("job")
+    fun job(id: String) = Job.parse(request("GET", "/api/jobs/${enc(id)}"))
+    fun loadModel(name: String) { request("POST", "/api/load", JSONObject().put("model", name)) }
+    fun log(): String = request("GET", "/api/log").optString("log")
+
+    fun addModel(kind: String, name: String, source: String, arch: String, weight: Double = 1.0) =
+        ServerState.parse(request("POST", "/api/models", JSONObject()
+            .put("kind", kind).put("name", name).put("source", source).put("arch", arch).put("weight", weight)))
+
+    fun setAutoStop(minutes: Double) =
+        ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))
+
+    fun images(offset: Int = 0, limit: Int = 100): ImagePage {
+        val o = request("GET", "/api/images?offset=$offset&limit=$limit")
+        val a = o.getJSONArray("images")
+        return ImagePage(o.optInt("total"), (0 until a.length()).map { ImageInfo.parse(a.getJSONObject(it)) })
+    }
+
+    fun imageUrl(name: String) = "$base/api/images/${enc(name)}"
+    fun thumbUrl(name: String) = "$base/api/images/${enc(name)}/thumb"
+    fun deleteImage(name: String) { request("DELETE", "/api/images/${enc(name)}") }
+    fun downloadImage(name: String): ByteArray = open("GET", "/api/images/${enc(name)}", null, true) { it.readBytes() }
+
+    private fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true): JSONObject =
+        open(method, path, body, auth) { s ->
+            val text = s.readBytes().decodeToString()
+            if (text.isBlank()) JSONObject() else JSONObject(text)
+        }
+
+    private fun <T> open(method: String, path: String, body: JSONObject?, auth: Boolean,
+                         read: (java.io.InputStream) -> T): T {
+        val c = URI(base + path).toURL().openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = method
+            c.connectTimeout = 15_000
+            c.readTimeout = 60_000
+            c.setRequestProperty("Accept", "application/json")
+            if (auth) c.setRequestProperty("Authorization", authHeader)
+            if (body != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(body.toString().toByteArray()) }
+            }
+            val code = c.responseCode
+            if (code !in 200..299) {
+                val err = c.errorStream?.use { it.readBytes().decodeToString() } ?: ""
+                val detail = runCatching { JSONObject(err).optString("detail") }.getOrNull()
+                throw ApiException(code, when {
+                    !detail.isNullOrBlank() -> detail
+                    code == 401 -> "Wrong API key."
+                    code == 502 || code == 503 -> "The server is up but the backend is not running."
+                    else -> "Server error $code"
+                })
+            }
+            return c.inputStream.use(read)
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    companion object {
+        /** "img.example.com" -> "https://img.example.com"; drops a trailing "/" or "/api". */
+        fun normalizeUrl(url: String): String {
+            var u = url.trim().trimEnd('/')
+            if (!u.startsWith("http://") && !u.startsWith("https://")) u = "https://$u"
+            if (u.endsWith("/api")) u = u.removeSuffix("/api")
+            return u
+        }
+
+        private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    }
+}
+
+internal fun JSONObject.str(key: String): String? = if (!has(key) || isNull(key)) null else optString(key)
+internal fun JSONArray?.strings(): List<String> = this?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList()
+
+/** Image shapes, with sizes that suit each model type (SDXL ~1 MP, SD 1.5 ~0.4 MP). */
+enum class SizePreset(val label: String, private val xl: Pair<Int, Int>, private val sd15: Pair<Int, Int>) {
+    PORTRAIT("Portrait", 832 to 1216, 512 to 768),
+    LANDSCAPE("Landscape", 1216 to 832, 768 to 512),
+    SQUARE("Square", 1024 to 1024, 512 to 512),
+    TALL("Tall 9:16", 768 to 1344, 448 to 768),
+    WIDE("Wide 16:9", 1344 to 768, 768 to 448);
+
+    fun size(arch: String) = if (arch == "sd15") sd15 else xl
+
+    companion object {
+        /** The preset closest in shape to width x height (for "reuse settings"). */
+        fun closest(width: Int, height: Int): SizePreset {
+            val r = width.toDouble() / height
+            return entries.minBy { val (w, h) = it.xl; kotlin.math.abs(w.toDouble() / h - r) }
+        }
+    }
+}

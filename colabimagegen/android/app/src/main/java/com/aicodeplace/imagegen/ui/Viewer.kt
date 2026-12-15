@@ -1,0 +1,195 @@
+package com.aicodeplace.imagegen.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.platform.LocalContext
+import com.aicodeplace.imagegen.AppViewModel
+
+/** Full-screen image viewer: swipe between images, pinch or double-tap to zoom. */
+@Composable
+fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
+    val c = vm.client ?: return
+    val pager = rememberPagerState(initialPage = start.coerceIn(0, (names.size - 1).coerceAtLeast(0))) { names.size }
+    var zoomed by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val current = names.getOrNull(pager.currentPage)
+
+    Dialog(
+        onDismissRequest = { vm.viewer = null },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { names[it] }) { page ->
+                var scale by remember { mutableFloatStateOf(1f) }
+                var offset by remember { mutableStateOf(Offset.Zero) }
+                if (page == pager.currentPage) zoomed = scale > 1f
+                Box(
+                    Modifier.fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val e = awaitPointerEvent()
+                                    if (e.changes.size > 1 || scale > 1f) {
+                                        scale = (scale * e.calculateZoom()).coerceIn(1f, 6f)
+                                        offset = if (scale == 1f) Offset.Zero else offset + e.calculatePan()
+                                        e.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    }
+                                } while (e.changes.any { it.pressed })
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap = {
+                                if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f
+                            })
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = ImageRequest.Builder(ctx).data(c.imageUrl(names[page]))
+                            .placeholderMemoryCacheKey(c.thumbUrl(names[page])).build(),
+                        imageLoader = vm.imageLoader, contentDescription = null, contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+                        },
+                    )
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton({ vm.viewer = null }) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
+                Text("${pager.currentPage + 1} / ${names.size}", color = Color.White, modifier = Modifier.weight(1f))
+            }
+
+            if (current != null) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f))
+                        .navigationBarsPadding().padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    Action(Icons.Outlined.Download, "Save") { vm.saveToPhone(current) }
+                    Action(Icons.Outlined.Share, "Share") { vm.share(current) }
+                    vm.info(current)?.let { info ->
+                        Action(Icons.Outlined.Replay, "Reuse") { vm.reuse(info, sameSeed = false) }
+                        Action(Icons.Outlined.Info, "Info") { showInfo = true }
+                    }
+                    Action(Icons.Outlined.Delete, "Delete") { confirmDelete = true }
+                }
+            }
+        }
+
+        if (showInfo && current != null) {
+            val info = vm.info(current)
+            AlertDialog(
+                onDismissRequest = { showInfo = false },
+                title = { Text("Settings used") },
+                text = {
+                    SelectionContainer {
+                        Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                            if (info == null) Text("No details saved for this image.")
+                            else {
+                                Text(info.prompt, style = MaterialTheme.typography.bodyMedium)
+                                listOfNotNull(
+                                    info.negativePrompt?.let { "Negative: $it" },
+                                    info.model?.let { "Model: $it" },
+                                    info.loras.takeIf { it.isNotEmpty() }?.joinToString(prefix = "LoRAs: ") { "${it.first} ${it.second}" },
+                                    info.seed?.let { "Seed: $it" },
+                                    info.width?.let { "Size: ${it}×${info.height}" },
+                                    info.steps?.let { "Steps: $it · CFG ${info.cfg} · ${info.scheduler ?: ""}" },
+                                ).forEach {
+                                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (info != null) TextButton({ showInfo = false; vm.reuse(info, sameSeed = true) }) { Text("Reuse with same seed") }
+                },
+                dismissButton = { TextButton({ showInfo = false }) { Text("Close") } },
+            )
+        }
+        if (confirmDelete && current != null) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete this image?") },
+                text = { Text("It is removed from your server. Copies saved on the phone stay.") },
+                confirmButton = {
+                    Button(
+                        onClick = { confirmDelete = false; vm.deleteImage(current) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    ) { Text("Delete") }
+                },
+                dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    TextButton(onClick) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Color.White)
+            Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}

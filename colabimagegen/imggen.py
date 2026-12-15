@@ -35,13 +35,19 @@ _exec_extra = None
 
 
 # ------------------------------------------------------------------ colab CLI wrappers
-def colab(*args, capture=False, stdin=None, check=False):
-    cmd = ["colab", *args]
+COLAB_ARGS = shlex.split(os.environ.get("IMGGEN_COLAB_ARGS", ""))  # e.g. "--auth adc"
+
+
+def colab(*args, capture=False, stdin=None, check=False, timeout=None):
+    cmd = ["colab", *COLAB_ARGS, *args]
     try:
-        r = subprocess.run(cmd, input=stdin, text=True,
-                           capture_output=capture, check=False)
+        r = subprocess.run(cmd, input=stdin, text=True, capture_output=capture, check=False,
+                           timeout=timeout, stdin=None if stdin is not None or capture is False
+                           else subprocess.DEVNULL)
     except FileNotFoundError:
-        sys.exit("The `colab` command was not found. Install it with: uv tool install google-colab-cli")
+        raise SystemExit("The `colab` command was not found. Install it with: uv tool install google-colab-cli")
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"`colab {args[0]}` did not finish in {timeout}s")
     if check and r.returncode != 0:
         msg = (r.stderr or r.stdout or "").strip() if capture else ""
         raise RuntimeError(f"`{' '.join(cmd[:3])}` failed ({r.returncode}) {msg}")
@@ -59,7 +65,7 @@ def exec_extra():
 
 def remote(code, quiet=False):
     """Run Python on the VM; the code reports back by printing MARK + json."""
-    r = colab("exec", "-s", SESSION, *exec_extra(), capture=True, stdin=code)
+    r = colab("exec", "-s", SESSION, *exec_extra(), capture=True, stdin=code, timeout=700)
     for line in (r.stdout or "").splitlines():
         if MARK in line:
             return json.loads(line.split(MARK, 1)[1])
@@ -372,12 +378,16 @@ def menu_models():
         print("Added.")
 
 
-def menu_log():
+def remote_logs():
     code = (f"import json, pathlib\nh = pathlib.Path({REMOTE_HOME!r})\n"
             "t = ''.join((h / n).read_text()[-3000:] for n in ('bootstrap.log', 'install.log', 'server.log')"
             " if (h / n).exists())\n"
             f"print({MARK!r} + json.dumps({{'log': t[-4000:]}}))\n")
-    print(remote(code)["log"])
+    return remote(code)["log"]
+
+
+def menu_log():
+    print(remote_logs())
 
 
 def menu_download_all():

@@ -1,0 +1,95 @@
+# Colab ImageGen: server and phone app
+
+You control the Colab GPU from your phone through your own Ubuntu server:
+
+```
+ImageGen app (phone)  ──HTTPS + key──►  your server (https://img.example.com)
+                                           │  runs the Colab CLI, keeps every image
+                                           ▼
+                                        Colab GPU (L4) running the image model
+```
+
+- **Phone app:** start a GPU, generate images, browse the gallery, save and share, then stop and delete the session.
+- **Server:** the backend in this folder. It runs the `colab` commands and stores a copy of every image,
+  so the images stay after the Colab session is deleted.
+- **Auto-stop:** the server stops the GPU by itself after 30 minutes without an image being made.
+  You can change this in the app. A forgotten session can't use up your compute units.
+
+## 1. Install on the Ubuntu server
+You need:
+- a domain (or subdomain) whose DNS **A record points to the server**;
+- ports **80 and 443** open to the internet. Caddy uses them to get the free HTTPS certificate.
+
+Run this from your normal user account, not root:
+```bash
+git clone https://github.com/AICodePlace/electonics.git
+cd electonics/colabimagegen/backend
+sudo ./install.sh img.example.com
+```
+The installer does the following:
+- installs Python packages into `backend/.venv`;
+- installs the Colab CLI for your user (with `uv`);
+- creates `/etc/colabimggen.env` with a random **key**;
+- adds the `colabimggen` systemd service;
+- sets up **Caddy** with HTTPS for your domain.
+
+When it finishes, it prints the address and key to type into the app.
+
+If something else already serves ports 80 and 443 (nginx, or your own Caddy),
+run `sudo ./install.sh img.example.com --no-caddy` and proxy the domain to `http://127.0.0.1:8090` yourself.
+
+## 2. Log the Colab CLI in (once)
+Run this as the same user:
+```bash
+colab sessions
+```
+Open the link it prints, on any device, and sign in with the Google account that has your Colab plan.
+
+If the CLI can't log in on a server without a browser, use Google's application-default login instead:
+```bash
+gcloud auth application-default login --no-browser \
+  --scopes=openid,https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/userinfo.email,https://www.googleapis.com/auth/colaboratory
+```
+Then add `IMGGEN_COLAB_ARGS=--auth adc` to `/etc/colabimggen.env` and run `sudo systemctl restart colabimggen`.
+
+## 3. Install the app
+Download [ImageGen.apk](https://github.com/AICodePlace/electonics/releases/download/imagegen-latest/ImageGen.apk)
+on your phone and open it. GitHub Actions builds it from `colabimagegen/android/`.
+Then enter the server address and key.
+
+## Settings (`/etc/colabimggen.env`)
+After any change, run `sudo systemctl restart colabimggen`.
+
+| setting | meaning |
+|---|---|
+| `IMGGEN_API_KEY` | the key the app sends; change it to lock out old phones |
+| `IMGGEN_AUTO_STOP_MINUTES` | default idle time before the GPU stops (`0` = never); the app can change it |
+| `CIVITAI_TOKEN` / `HF_TOKEN` | for Civitai download links and gated Hugging Face models |
+| `IMGGEN_UI_PASSWORD` | fixed password for the Colab web UI (otherwise random each session) |
+| `IMGGEN_DATA` | where images are kept (default `~/.local/share/colabimggen/images`) |
+
+Models and LoRAs that are always available are set in `../config.json`, the same file the laptop script uses.
+
+## Useful commands
+```bash
+journalctl -u colabimggen -f              # live log
+sudo systemctl restart colabimggen
+curl https://img.example.com/api/health   # should print {"ok":true}
+cd electonics && git pull && sudo systemctl restart colabimggen   # update
+```
+
+## API
+Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
+
+| method | path | what it does |
+|---|---|---|
+| GET | `/api/state` | session state, model, LoRAs, auto-stop countdown, web UI login |
+| POST | `/api/session` `{"gpu":"L4"}` | start a session (L4, T4, A100, H100) |
+| DELETE | `/api/session` | copy images, then stop and delete the session |
+| POST | `/api/generate` `{prompt, model, loras:[{name,weight}], width, height, steps, cfg, scheduler, seed, count}` | start a job, returns `{job}` |
+| GET | `/api/jobs/{id}` | `status`, `progress`, `images` |
+| GET | `/api/images` / `/api/images/{name}` / `/api/images/{name}/thumb` | the gallery (newest first, with the settings used) |
+| DELETE | `/api/images/{name}` | delete an image |
+| POST | `/api/load` `{model}` · `/api/models` `{kind, name, source, arch, weight}` | switch the model, or add a model or LoRA |
+| PUT | `/api/settings` `{auto_stop_minutes}` | change auto-stop |
+| GET | `/api/log` | the GPU server's install and run log |

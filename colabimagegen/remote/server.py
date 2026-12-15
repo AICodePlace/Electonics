@@ -134,6 +134,7 @@ class Engine:
         self.status = "starting"
         self.error = None
         self.jobs = {}
+        self.last_activity = time.time()  # used by the backend's auto-stop
 
     # -- model
     def load(self, name):
@@ -206,6 +207,7 @@ class Engine:
 
     # -- generation
     def generate(self, params, on_image=None):
+        self.last_activity = time.time()
         with self.lock:
             try:
                 want = params.get("model") or self.model or CFG["default_model"]
@@ -253,6 +255,7 @@ class Engine:
                     if on_image:
                         on_image(fn)
                 self.status = "ready"
+                self.last_activity = time.time()
                 return {"files": files, "seed": seed, "model": self.model}
             except Exception:
                 self.status = "ready" if self.pipe is not None else "error"
@@ -303,6 +306,8 @@ def api_status():
             "loras": {k: {"arch": v.get("arch", "sdxl"), "default_weight": v.get("default_weight", 1.0)}
                       for k, v in CFG["loras"].items()},
             "default_model": CFG["default_model"], "defaults": CFG["defaults"],
+            "idle_seconds": 0 if ENGINE.status.startswith(("generating", "loading")) else
+            int(time.time() - ENGINE.last_activity),
             "schedulers": list(SCHEDULERS)}
 
 
@@ -313,7 +318,7 @@ def api_generate(params: dict = Body(...)):
 
 @api.get("/job/{job}")
 def api_job(job: str):
-    return ENGINE.jobs.get(job, {"status": "unknown"})
+    return {**ENGINE.jobs.get(job, {"status": "unknown"}), "progress": ENGINE.status}
 
 
 @api.post("/load")

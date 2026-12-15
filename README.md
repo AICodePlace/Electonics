@@ -132,6 +132,8 @@ See [`threatmap/README.md`](threatmap/README.md).
 Whole-Earth pictures from NASA EPIC, a world map with 10 m Sentinel-2 and daily NASA photos, live weather-satellite layers (Meteosat, GOES, Himawari, rain), and for any place (search, GPS or map tap) the forecast, a 2-hour satellite animation and recent Sentinel-2 photos. All sources are free and no key is needed; see [`earthview/KEYS.md`](earthview/KEYS.md) for the optional free accounts.
 Download [EarthView.apk](https://github.com/AICodePlace/electonics/releases/download/earthview-latest/EarthView.apk). See [`earthview/README.md`](earthview/README.md).
 
-# Colab ImageGen: photo AI images on a Colab GPU (`colabimagegen/`)
-From your laptop, starts a Colab L4 GPU with SDXL photo models and LoRAs, then lets you generate images from a terminal menu or a password-protected web UI until you stop it. Needs the Colab CLI.
-See [`colabimagegen/README.md`](colabimagegen/README.md).
+# ImageGen: photo AI images on a Colab GPU (`colabimagegen/`)
+Starts a Colab L4 GPU with SDXL photo models and LoRAs, then generates images until you stop it.
+You can drive it from your laptop (terminal menu or web UI), or from your phone through your own Ubuntu server, with auto-stop.
+Download [ImageGen.apk](https://github.com/AICodePlace/electonics/releases/download/imagegen-latest/ImageGen.apk).
+See [`colabimagegen/README.md`](colabimagegen/README.md) and [`colabimagegen/backend/README.md`](colabimagegen/backend/README.md).
