@@ -861,6 +861,7 @@ class VMLink:
         was_ready = False
         while True:
             if B.state != "ready":
+                self.active_since = time.time()  # "no answer for N s" counts from when the session is ready
                 if was_ready:
                     with self.cond:
                         self.snap, self.sig, self.ok_at = None, "", 0.0
