@@ -1,5 +1,7 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,7 +123,8 @@ fun App(vm: AppViewModel) {
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        Box(Modifier.padding(pad)) {
+        // imePadding: the screen moves up above the keyboard (the bottom bar's height is already taken off).
+        Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding()) {
             when (vm.tab) {
                 Tab.SESSION -> SessionScreen(vm)
                 Tab.CREATE -> CreateScreen(vm)

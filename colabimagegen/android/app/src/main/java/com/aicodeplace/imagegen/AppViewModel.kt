@@ -569,6 +569,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var characterId by mutableStateOf(prefs.getString("character", null) ?: characters.first().id)
         private set
     val character get() = characters.firstOrNull { it.id == characterId } ?: characters.firstOrNull()
+
+    /** "Chat with Mia 2026-12-15 2310.txt": the file name offered when saving the chat. */
+    fun chatFileName(): String {
+        val name = (character?.name ?: "chat").replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "chat" }
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HHmm", java.util.Locale.US).format(java.util.Date())
+        return "Chat with $name $stamp.txt"
+    }
+
+    /** The conversation as plain text: who said what, the character's greeting first. */
+    fun chatAsText(): String {
+        val c = character
+        val me = c?.userName?.ifBlank { "You" } ?: "You"
+        val them = c?.name?.ifBlank { "Character" } ?: "Character"
+        val sb = StringBuilder()
+        sb.append("Chat with ").append(them).append('\n')
+        sb.append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()))
+        chatModel?.let { sb.append(" · ").append(it) }
+        sb.append("\n\n")
+        if (!c?.scenario.isNullOrBlank()) sb.append("Scenario: ").append(c!!.scenario.trim()).append("\n\n")
+        if (!c?.greeting.isNullOrBlank()) sb.append(them).append(":\n").append(c!!.greeting.trim()).append("\n\n")
+        chatMessages.forEach { m ->
+            sb.append(if (m.role == "user") me else them).append(":\n").append(m.content.trim()).append("\n\n")
+        }
+        return sb.toString().trimEnd() + "\n"
+    }
+
+    /** Write the chat to the file the user picked (Downloads or anywhere on the phone). */
+    fun exportChat(context: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                val text = chatAsText()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                        ?: throw IOException("Can't write that file")
+                }
+                say("Chat saved")
+            } catch (e: Exception) {
+                say("Saving failed: ${e.message}")
+            }
+        }
+    }
     var chatMessages by mutableStateOf(messagesFromJson(prefs.getString("chat_$characterId", null)))
         private set
     var chatModel by mutableStateOf(prefs.getString("chat_model", null))

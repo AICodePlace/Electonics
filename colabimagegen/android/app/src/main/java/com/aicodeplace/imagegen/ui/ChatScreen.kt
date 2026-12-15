@@ -1,5 +1,12 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -65,7 +72,13 @@ fun ChatScreen(vm: AppViewModel) {
         addAll(vm.chatMessages)
         if (vm.replying) add(ChatMsg("assistant", vm.replyText.ifBlank { "…" }))
     }
-    LaunchedEffect(shown.size, vm.replyText.length) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    // Keep the newest message in view, also when the keyboard opens and the list gets shorter.
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    LaunchedEffect(shown.size, vm.replyText.length, keyboard) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    val context = LocalContext.current
+    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) vm.exportChat(context, uri)
+    }
     LaunchedEffect(m?.name, m?.isReady) { if (m?.isReady == true) showModel = false }
 
     Column(Modifier.fillMaxSize()) {
@@ -126,6 +139,9 @@ fun ChatScreen(vm: AppViewModel) {
             }
             IconButton({ confirmClear = true }, enabled = !vm.replying && vm.chatMessages.isNotEmpty()) {
                 Icon(Icons.Outlined.Delete, "Start the chat over")
+            }
+            IconButton({ exporter.launch(vm.chatFileName()) }, enabled = vm.chatMessages.isNotEmpty()) {
+                Icon(Icons.Outlined.FileDownload, "Save the chat as a text file")
             }
             Text(if (m?.isReady == true) "" else "Start the chat model to talk.", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
