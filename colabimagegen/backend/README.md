@@ -114,6 +114,11 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | DELETE | `/api/colab/sessions/{endpoint}` | stop and delete that session; works while a call is stuck |
 | POST | `/api/colab/sessions/{endpoint}/join` | use a running GPU session started by this server (by name) instead of a new one |
 | POST | `/api/colab/cancel` `{older_than?}` | stop Colab calls that get no answer |
+| GET | `/api/llm` | chat models (`llms` in `config.json`): `role` (`chat` = roleplay, `prompt` = Prompt AI), `exclusive` (needs the whole GPU), `state` (`off`, `starting`, `downloading`, `loading`, `ready`, `error`), `progress` |
+| POST | `/api/llm/start` · `/api/llm/stop` `{model}` | download (first time in a session) and load a chat model / unload it. Starting an exclusive model unloads the image model and the other chat models; images and videos are refused until it stops |
+| POST | `/api/chat` `{model, messages:[{role,content}], temperature?, max_tokens?}` | start a reply, returns `{job}` |
+| GET | `/api/chat/{job}` | `status`, the `text` so far, `error`, and for Prompt AI the `result` |
+| POST | `/api/promptai` `{idea, target: image\|video, model?}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused |
 
 ### Stuck Colab calls
 The Colab CLI sometimes sends code to the VM and never gets an answer; the next call usually works.

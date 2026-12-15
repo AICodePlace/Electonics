@@ -33,6 +33,7 @@ os.environ["IMGGEN_OUT"] = str(IMAGES)
 import imggen  # noqa: E402  (the laptop script doubles as the Colab driver library)
 import civitai  # noqa: E402
 from catalog import Catalog, Secrets  # noqa: E402
+import promptai  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -363,7 +364,8 @@ class Backend:
                 self.set(message=f"Monitor: {e}", level="warn")
 
     def idle_seconds(self):
-        if any(j["status"] in ("queued", "running") for j in self.jobs.values()):
+        if any(j["status"] in ("queued", "running") for j in self.jobs.values()) or \
+                any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()):
             return 0
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
@@ -386,6 +388,7 @@ class Backend:
             "colab_calls": (calls := imggen.running_calls()),
             "stuck": any(c["cmd"] == "exec" and c["seconds"] >= STUCK_AFTER for c in calls),
             "last_event_id": _ev_last,
+            "llms": llm_view(r.get("llm") or {}),
         }
 
 
@@ -623,6 +626,149 @@ def colab_cancel(body: dict = Body(default={})):
     event("warn" if n else "info", "colab", f"Cancelled {n} stuck Colab call(s) from the app." if n
           else "No stuck Colab call to cancel.")
     return {"cancelled": n, **B.snapshot()}
+
+
+# ------------------------------------------------------------ chat models (roleplay chat + Prompt AI)
+CHAT_JOBS = {}
+
+
+def llm_view(vm=None):
+    """The chat models from the config with their state on the GPU (off when no session runs)."""
+    vm = vm if vm is not None else (B.remote.get("llm") or {})
+    states = vm.get("models") or {}
+    llms = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text()).get("llms", {})
+    out = []
+    for name, m in llms.items():
+        st = (states.get(name) or {}) if B.state == "ready" else {}
+        out.append({"name": name, "role": m.get("role", "chat"), "title": m.get("title", ""),
+                    "exclusive": bool(m.get("exclusive")), "size_gb": m.get("size_gb"),
+                    "state": st.get("state", "off"), "progress": st.get("progress") or "",
+                    "error": st.get("error")})
+    return out
+
+
+def _need_gpu():
+    if B.state != "ready":
+        raise HTTPException(409, "Start the GPU session first (GPU tab).")
+
+
+def _llm_refresh():
+    """Fresh chat-model states from the GPU (download progress moves faster than the background check)."""
+    try:
+        v = imggen.api("GET", "/llm/status")
+        if not v.get("offline"):
+            B.remote["llm"] = v
+    except Exception as e:
+        print("llm status:", e, flush=True)
+    return llm_view()
+
+
+@app.get("/api/llm", dependencies=[Depends(auth)])
+def llm_list():
+    """Chat models: name, role (chat | prompt), title, exclusive (needs the whole GPU), size_gb, state
+    (off | starting | downloading | loading | ready | error), progress, error."""
+    return {"models": _llm_refresh() if B.state == "ready" else llm_view({})}
+
+
+@app.post("/api/llm/start", dependencies=[Depends(auth)])
+def llm_start(body: dict = Body(...)):
+    """{model} Download (first time in a session) and load a chat model. An exclusive one frees the GPU first."""
+    _need_gpu()
+    r = retry(lambda: imggen.api("POST", "/llm/start", {"name": body["model"]}), "Starting the chat model", tries=2)
+    if r.get("state") == "error":
+        raise HTTPException(409, r.get("error") or "Could not start it.")
+    event("info", "chat", f"Starting chat model {body['model']}")
+    B.last_activity = time.time()
+    return {"models": _llm_refresh()}
+
+
+@app.post("/api/llm/stop", dependencies=[Depends(auth)])
+def llm_stop(body: dict = Body(...)):
+    """{model} Unload a chat model from the GPU."""
+    _need_gpu()
+    retry(lambda: imggen.api("POST", "/llm/stop", {"name": body["model"]}), "Stopping the chat model", tries=2)
+    event("info", "chat", f"Stopped chat model {body['model']}")
+    return {"models": _llm_refresh()}
+
+
+def _run_chat(jid, name, messages, options, fmt, after=None):
+    job = CHAT_JOBS[jid]
+    try:
+        r = retry(lambda: imggen.api("POST", "/llm/chat", {"name": name, "messages": messages,
+                                                          "options": options, "format": fmt}),
+                  "Sending the message", tries=3)
+        if r.get("offline") or not r.get("job"):
+            raise RuntimeError("The GPU server is not responding.")
+        job["status"] = "running"
+        while True:
+            time.sleep(1.2)
+            j = retry(lambda: imggen.api("GET", f"/llm/job/{r['job']}"), "Reading the reply", tries=6)
+            job["text"] = j.get("text") or ""
+            job["progress"] = j.get("status", "")
+            B.last_activity = time.time()
+            if j.get("status") in ("done", "error", "unknown"):
+                break
+        if j["status"] != "done":
+            raise RuntimeError(j.get("error") or "The reply was lost (did the GPU restart?).")
+        if after:
+            job["result"] = after(job["text"])
+        job["status"] = "done"
+    except Exception as e:
+        traceback.print_exc()
+        job.update(status="error", error=str(e))
+
+
+def _start_chat(name, messages, options=None, fmt=None, after=None):
+    jid = uuid.uuid4().hex[:10]
+    CHAT_JOBS[jid] = {"status": "queued", "text": "", "progress": "", "error": None, "created": time.time()}
+    for old in sorted(CHAT_JOBS, key=lambda k: CHAT_JOBS[k]["created"])[:-50]:
+        CHAT_JOBS.pop(old, None)
+    B.last_activity = time.time()
+    threading.Thread(target=_run_chat, args=(jid, name, messages, options, fmt, after), daemon=True).start()
+    return {"job": jid}
+
+
+@app.post("/api/chat", dependencies=[Depends(auth)])
+def chat(body: dict = Body(...)):
+    """{model, messages: [{role: system|user|assistant, content}], temperature?, max_tokens?} -> {job}.
+    Poll GET /api/chat/{job} for the reply as it grows."""
+    _need_gpu()
+    msgs = [{"role": m.get("role"), "content": str(m.get("content", ""))} for m in body.get("messages") or []
+            if m.get("role") in ("system", "user", "assistant")]
+    if not msgs:
+        raise HTTPException(400, "No messages.")
+    opts = {"temperature": float(body.get("temperature", 0.9)), "num_predict": int(body.get("max_tokens", 400))}
+    return _start_chat(body["model"], msgs, opts)
+
+
+@app.get("/api/chat/{jid}", dependencies=[Depends(auth)])
+def chat_job(jid: str):
+    """{status: queued|running|done|error, text, progress, error, result?} (result: Prompt AI's job)."""
+    j = CHAT_JOBS.get(jid)
+    if not j:
+        raise HTTPException(404, "Unknown chat job.")
+    return {k: v for k, v in j.items() if k != "created"}
+
+
+@app.post("/api/promptai", dependencies=[Depends(auth)])
+def prompt_ai(body: dict = Body(...)):
+    """{idea, target: image|video, model?} -> {job}. The finished job's result: {target, model, loras:
+    [{name, weight}], prompt, negative_prompt, shape: portrait|landscape|square, seconds (video), notes}."""
+    _need_gpu()
+    target = "video" if body.get("target") == "video" else "image"
+    llms = {m["name"]: m for m in llm_view()}
+    name = body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    if name not in llms:
+        raise HTTPException(400, "Unknown prompt model.")
+    try:
+        messages, schema, cands = promptai.build(str(body.get("idea") or ""), target, CATALOG.listing(),
+                                                 CATALOG.listing().get("default_model"))
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    if not str(body.get("idea") or "").strip():
+        raise HTTPException(400, "Describe your idea first.")
+    return _start_chat(name, messages, {"temperature": 0.7, "num_predict": 700}, schema,
+                       after=lambda text: promptai.check(text, target, cands))
 
 
 # ------------------------------------------------------------ catalog (models + LoRAs)

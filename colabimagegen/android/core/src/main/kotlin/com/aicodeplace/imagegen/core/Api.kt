@@ -15,6 +15,62 @@ data class LoraInfo(
     val family: String? = null,
 )
 
+/** A chat model on the server: "chat" (roleplay) or "prompt" (Prompt AI), and its state on the GPU. */
+data class LlmModel(
+    val name: String, val role: String, val title: String, val exclusive: Boolean, val sizeGb: Double?,
+    val state: String, val progress: String, val error: String?,
+) {
+    val isReady get() = state == "ready"
+    val isBusy get() = state in setOf("starting", "downloading", "loading")
+
+    companion object {
+        fun list(a: JSONArray?) = a?.let { (0 until it.length()).map { i -> parse(it.getJSONObject(i)) } } ?: emptyList()
+        fun parse(o: JSONObject) = LlmModel(
+            o.optString("name"), o.optString("role", "chat"), o.optString("title"), o.optBoolean("exclusive"),
+            if (o.has("size_gb") && !o.isNull("size_gb")) o.optDouble("size_gb") else null,
+            o.optString("state", "off"), o.optString("progress"), o.str("error"),
+        )
+    }
+}
+
+data class ChatMsg(val role: String, val content: String) {
+    fun toJson(): JSONObject = JSONObject().put("role", role).put("content", content)
+
+    companion object {
+        fun parse(o: JSONObject) = ChatMsg(o.optString("role"), o.optString("content"))
+    }
+}
+
+/** What Prompt AI chose: everything the Create or Video tab needs. */
+data class PromptResult(
+    val target: String, val model: String, val loras: List<Pair<String, Double>>, val prompt: String,
+    val negativePrompt: String?, val shape: String, val seconds: Double?, val notes: String,
+) {
+    val isVideo get() = target == "video"
+
+    companion object {
+        fun parse(o: JSONObject): PromptResult {
+            val l = o.optJSONArray("loras") ?: JSONArray()
+            return PromptResult(
+                o.optString("target", "image"), o.optString("model"),
+                (0 until l.length()).map { l.getJSONObject(it).let { x -> x.optString("name") to x.optDouble("weight", 0.8) } },
+                o.optString("prompt"), o.str("negative_prompt"), o.optString("shape", "portrait"),
+                if (o.has("seconds") && !o.isNull("seconds")) o.optDouble("seconds") else null, o.optString("notes"),
+            )
+        }
+    }
+}
+
+/** A chat reply (or a Prompt AI answer) as it is being written. */
+data class ChatJob(val status: String, val text: String, val progress: String, val error: String?, val result: PromptResult?) {
+    val isDone get() = status == "done" || status == "error"
+
+    companion object {
+        fun parse(o: JSONObject) = ChatJob(o.optString("status"), o.optString("text"), o.optString("progress"),
+            o.str("error"), o.optJSONObject("result")?.let { PromptResult.parse(it) })
+    }
+}
+
 /** Short label for a model family: SDXL, Pony, Illustrious, SD 1.5, Video. */
 fun familyLabel(family: String?) = when (family) {
     "pony" -> "Pony"; "illustrious" -> "Illustrious"; "sd15" -> "SD 1.5"; "any" -> "any"
@@ -153,6 +209,7 @@ data class ServerState(
     val lastEventId: Long = 0,
     /** Model name -> family (sdxl, pony, illustrious...): which LoRAs suit it. */
     val modelFamilies: Map<String, String> = emptyMap(),
+    val llms: List<LlmModel> = emptyList(),
 ) {
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
@@ -211,6 +268,7 @@ data class ServerState(
                 uiPassword = o.str("ui_password"),
                 jobsRunning = o.optInt("jobs_running", 0),
                 defaultModel = o.str("default_model"),
+                llms = LlmModel.list(o.optJSONArray("llms")),
                 modelFamilies = o.optJSONObject("model_families")?.let { m ->
                     m.keys().asSequence().associateWith { m.optString(it) }
                 } ?: emptyMap(),
@@ -354,6 +412,21 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun generate(p: GenParams): String = request("POST", "/api/generate", p.toJson()).getString("job")
     fun job(id: String) = Job.parse(request("GET", "/api/jobs/${enc(id)}"))
     fun loadModel(name: String) { request("POST", "/api/load", JSONObject().put("model", name)) }
+
+    // -- chat models
+    fun llms(): List<LlmModel> = LlmModel.list(request("GET", "/api/llm").optJSONArray("models"))
+    fun startLlm(name: String): List<LlmModel> =
+        LlmModel.list(request("POST", "/api/llm/start", JSONObject().put("model", name)).optJSONArray("models"))
+    fun stopLlm(name: String): List<LlmModel> =
+        LlmModel.list(request("POST", "/api/llm/stop", JSONObject().put("model", name)).optJSONArray("models"))
+    fun chat(model: String, messages: List<ChatMsg>, temperature: Double, maxTokens: Int): String =
+        request("POST", "/api/chat", JSONObject().put("model", model).put("temperature", temperature)
+            .put("max_tokens", maxTokens).put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } }))
+            .getString("job")
+    fun chatJob(id: String) = ChatJob.parse(request("GET", "/api/chat/${enc(id)}"))
+    fun promptAi(idea: String, target: String, model: String?): String =
+        request("POST", "/api/promptai", JSONObject().put("idea", idea).put("target", target)
+            .apply { if (model != null) put("model", model) }).getString("job")
     fun log(): String = request("GET", "/api/log").optString("log")
 
     // -- events and Colab sessions

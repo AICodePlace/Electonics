@@ -77,6 +77,17 @@ Optional settings:
 - `IMGGEN_SESSION` sets the session name.
 - `IMGGEN_OUT` sets the local image folder.
 
+## Chat and Prompt AI (server + app)
+The GPU server can also run chat models with [Ollama](https://ollama.com), listed under `llms` in `config.json`:
+- **Chat tab** (role `chat`): uncensored roleplay with characters you write. Cydonia 24B (14 GB) is the default;
+  Rocinante-X 12B is lighter. These models are *exclusive*: starting one unloads the image model, and images and
+  videos are refused until you stop it.
+- **Prompt AI tab** (role `prompt`): a small model (Qwen3.5 9B or 4B, uncensored) turns an idea into a prompt and
+  picks the model and LoRAs from the catalog, putting the LoRAs' keywords in the prompt. The app fills the Create or
+  Video tab with it. It runs beside image and video work and loads by itself on first use.
+
+The first start in a GPU session installs Ollama (about 1.7 GB) and downloads the model from Hugging Face.
+
 ## How it works
 - `imggen.py` (laptop) uses only `colab exec` / `download` / `upload` / `new` / `stop`.
   It writes `remote/` to `/content/imggen` on the VM and starts `bootstrap.sh` in the background.

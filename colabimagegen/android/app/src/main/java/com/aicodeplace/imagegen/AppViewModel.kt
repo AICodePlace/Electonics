@@ -18,6 +18,9 @@ import com.aicodeplace.imagegen.core.ColabSessions
 import com.aicodeplace.imagegen.core.ApiException
 import com.aicodeplace.imagegen.core.Catalog
 import com.aicodeplace.imagegen.core.CatalogEntry
+import com.aicodeplace.imagegen.core.ChatMsg
+import com.aicodeplace.imagegen.core.LlmModel
+import com.aicodeplace.imagegen.core.PromptResult
 import com.aicodeplace.imagegen.core.GenParams
 import com.aicodeplace.imagegen.core.ImageInfo
 import com.aicodeplace.imagegen.core.Job
@@ -37,7 +40,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, VIDEO, GALLERY, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, CHAT, GALLERY, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -407,6 +410,225 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         actionBusy = true
         viewModelScope.launch {
             try { block() } catch (e: Exception) { say(errorText(e)) } finally { actionBusy = false }
+        }
+    }
+
+
+    // ------------------------------------------------------------ chat models (Chat + Prompt AI)
+    val llms: List<LlmModel> get() = state?.llms.orEmpty()
+    fun llmsFor(role: String) = llms.filter { it.role == role }
+    private var llmPoll: kotlinx.coroutines.Job? = null
+
+    fun startLlm(name: String) = viewModelScope.launch {
+        try {
+            val l = call { it.startLlm(name) }
+            state = state?.copy(llms = l)
+            pollLlms()
+        } catch (e: Exception) { say(errorText(e)) }
+    }
+
+    fun stopLlm(name: String) = viewModelScope.launch {
+        try {
+            state = state?.copy(llms = call { it.stopLlm(name) })
+        } catch (e: Exception) { say(errorText(e)) }
+    }
+
+    /** Follow a model while it downloads and loads (the regular state check is slower). */
+    private fun pollLlms() {
+        if (llmPoll?.isActive == true) return
+        llmPoll = viewModelScope.launch {
+            while (true) {
+                delay(2_500)
+                val l = runCatching { call { it.llms() } }.getOrNull() ?: continue
+                state = state?.copy(llms = l)
+                if (l.none { it.isBusy }) {
+                    l.firstOrNull { it.state == "error" }?.error?.let { say(it) }
+                    break
+                }
+            }
+        }
+    }
+
+    // -- roleplay chat
+    var characters by mutableStateOf(Character.listFromJson(prefs.getString("characters", null))
+        .ifEmpty { listOf(Character.starter) })
+        private set
+    var characterId by mutableStateOf(prefs.getString("character", null) ?: characters.first().id)
+        private set
+    val character get() = characters.firstOrNull { it.id == characterId } ?: characters.firstOrNull()
+    var chatMessages by mutableStateOf(messagesFromJson(prefs.getString("chat_$characterId", null)))
+        private set
+    var chatModel by mutableStateOf(prefs.getString("chat_model", null))
+        private set
+    var replying by mutableStateOf(false)
+        private set
+    var replyText by mutableStateOf("")
+        private set
+    var replyStatus by mutableStateOf("")
+        private set
+
+    val currentChatModel get() = llmsFor("chat").let { l -> l.firstOrNull { it.name == chatModel } ?: l.firstOrNull() }
+
+    fun selectChatModel(name: String) { chatModel = name; prefs.edit().putString("chat_model", name).apply() }
+
+    private fun setChat(list: List<ChatMsg>) {
+        chatMessages = list
+        prefs.edit().putString("chat_$characterId", messagesToJson(list)).apply()
+    }
+
+    fun selectCharacter(id: String) {
+        if (replying) return
+        characterId = id
+        prefs.edit().putString("character", id).apply()
+        chatMessages = messagesFromJson(prefs.getString("chat_$id", null))
+    }
+
+    fun saveCharacter(c: Character) {
+        characters = if (characters.any { it.id == c.id }) characters.map { if (it.id == c.id) c else it } else characters + c
+        prefs.edit().putString("characters", Character.listToJson(characters)).apply()
+        selectCharacter(c.id)
+    }
+
+    fun deleteCharacter(id: String) {
+        characters = characters.filter { it.id != id }.ifEmpty { listOf(Character.starter) }
+        prefs.edit().putString("characters", Character.listToJson(characters)).remove("chat_$id").apply()
+        selectCharacter(characters.first().id)
+    }
+
+    fun clearChat() { if (!replying) setChat(emptyList()) }
+
+    /** Send a message (blank: let the character go on) and get the character's reply. */
+    fun sendChat(text: String) {
+        val history = if (text.isBlank()) chatMessages else chatMessages + ChatMsg("user", text.trim())
+        if (history.isEmpty() && character?.greeting.isNullOrBlank()) return
+        setChat(history)
+        reply(history)
+    }
+
+    /** Write the last reply again. */
+    fun regenerate() {
+        if (replying) return
+        val history = chatMessages.dropLastWhile { it.role == "assistant" }
+        setChat(history)
+        reply(history)
+    }
+
+    /** Take back the last exchange (your message and the reply). */
+    fun undoChat() {
+        if (replying || chatMessages.isEmpty()) return
+        val i = chatMessages.indexOfLast { it.role == "user" }
+        setChat(if (i >= 0) chatMessages.take(i) else chatMessages.dropLast(1))
+    }
+
+    private fun reply(history: List<ChatMsg>) {
+        val c = character ?: return
+        val m = currentChatModel ?: return say("There is no chat model on the server.")
+        if (!m.isReady) return say("Start ${m.name} first.")
+        if (replying) return
+        replying = true; replyText = ""; replyStatus = "writing"
+        viewModelScope.launch {
+            try {
+                val send = buildList {
+                    add(ChatMsg("system", c.systemPrompt()))
+                    if (c.greeting.isNotBlank()) add(ChatMsg("assistant", c.greeting))
+                    addAll(history.takeLast(60))
+                }
+                val id = call { it.chat(m.name, send, 0.9, 450) }
+                while (true) {
+                    delay(1_200)
+                    val j = call { it.chatJob(id) }
+                    replyText = j.text
+                    if (j.isDone) {
+                        if (j.status == "error") say(j.error ?: "The reply failed.")
+                        else if (j.text.isNotBlank()) setChat(history + ChatMsg("assistant", j.text.trim()))
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                say(errorText(e))
+            } finally {
+                replying = false; replyText = ""; replyStatus = ""
+            }
+        }
+    }
+
+    // -- Prompt AI
+    var aiIdea by mutableStateOf(prefs.getString("ai_idea", "") ?: "")
+        private set
+    var aiTarget by mutableStateOf(prefs.getString("ai_target", "image") ?: "image")
+        private set
+    var aiModel by mutableStateOf(prefs.getString("ai_model", null))
+        private set
+    var aiAutoSend by mutableStateOf(prefs.getBoolean("ai_auto", true))
+        private set
+    var aiBusy by mutableStateOf(false)
+        private set
+    var aiStatus by mutableStateOf("")
+        private set
+    var aiResult by mutableStateOf<PromptResult?>(null)
+        private set
+
+    val currentPromptModel get() = llmsFor("prompt").let { l -> l.firstOrNull { it.name == aiModel } ?: l.firstOrNull() }
+
+    fun updateAi(idea: String = aiIdea, target: String = aiTarget, model: String? = aiModel, auto: Boolean = aiAutoSend) {
+        aiIdea = idea; aiTarget = target; aiModel = model; aiAutoSend = auto
+        prefs.edit().putString("ai_idea", idea).putString("ai_target", target).putString("ai_model", model)
+            .putBoolean("ai_auto", auto).apply()
+    }
+
+    fun writePrompt() {
+        val s = state ?: return
+        if (aiIdea.isBlank()) return say("Describe your idea first.")
+        if (!s.isReady) return say("Start the GPU session first.")
+        if (aiBusy) return
+        val m = currentPromptModel ?: return say("There is no prompt model on the server.")
+        aiBusy = true; aiStatus = if (m.isReady) "writing the prompt" else "loading ${m.name} (first time: a few minutes)"
+        viewModelScope.launch {
+            try {
+                val id = call { it.promptAi(aiIdea, aiTarget, m.name) }
+                while (true) {
+                    delay(1_200)
+                    val j = call { it.chatJob(id) }
+                    aiStatus = when {
+                        j.progress == "loading model" -> "loading ${m.name} (first time: a few minutes)"
+                        j.text.isNotEmpty() -> "writing the prompt (${j.text.length} characters)"
+                        else -> aiStatus
+                    }
+                    if (j.isDone) {
+                        val r = j.result
+                        if (j.status == "error" || r == null) {
+                            say(j.error ?: "Prompt AI failed: try again.")
+                        } else {
+                            aiResult = r
+                            if (aiAutoSend) {
+                                applyPrompt(r, open = false)
+                                say("Prompt, model and LoRAs are set in the ${if (r.isVideo) "Video" else "Create"} tab.")
+                            }
+                        }
+                        break
+                    }
+                }
+                state = state?.copy(llms = runCatching { call { it.llms() } }.getOrDefault(llms))
+            } catch (e: Exception) {
+                say(errorText(e))
+            } finally {
+                aiBusy = false; aiStatus = ""
+            }
+        }
+    }
+
+    /** Put Prompt AI's answer into the Create or Video tab: prompt, model, LoRAs, shape (and length). */
+    fun applyPrompt(r: PromptResult, open: Boolean) {
+        if (r.isVideo) {
+            val shape = when (r.shape) { "landscape" -> VideoShape.LANDSCAPE; "square" -> VideoShape.SQUARE; else -> VideoShape.PORTRAIT }
+            updateVideoDraft(videoDraft.copy(prompt = r.prompt, negative = r.negativePrompt ?: videoDraft.negative,
+                model = r.model, loras = r.loras.toMap(), shape = shape, seconds = r.seconds ?: videoDraft.seconds))
+            if (open) tab = Tab.VIDEO
+        } else {
+            val size = when (r.shape) { "landscape" -> SizePreset.LANDSCAPE; "square" -> SizePreset.SQUARE; else -> SizePreset.PORTRAIT }
+            updateDraft(draft.copy(prompt = r.prompt, negative = r.negativePrompt, model = r.model,
+                loras = r.loras.toMap(), size = size))
+            if (open) tab = Tab.CREATE
         }
     }
 

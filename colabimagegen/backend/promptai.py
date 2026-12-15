@@ -1,0 +1,139 @@
+"""Prompt AI: a small chat model turns an idea into a ready-to-run image or video job (prompt, model, LoRAs).
+
+The model sees the catalog (models, LoRAs with their keywords) and must answer in a JSON shape that only
+allows names from it; check() then repairs what it got wrong before the app fills the Create or Video tab.
+"""
+import json
+import re
+
+from catalog import family_of, lora_fits
+
+# Ideas or prompts about minors are refused, whatever else they say.
+MINOR_RE = re.compile(
+    r"\b(child|children|kid|kids|minor|minors|underage|under-age|preteen|pre-teen|teen|teens|teenage|teenager|"
+    r"loli|lolita|shota|schoolgirl|schoolboy|little girl|little boy|young girl|young boy|daughter|"
+    r"toddler|infant|elementary|middle school|high school|junior high|1[0-7] ?(yo|y/o|years? old))\b", re.I)
+
+SHAPES = ("portrait", "landscape", "square")
+
+
+class PromptAIError(ValueError):
+    pass
+
+
+def refuse_minors(*texts):
+    for t in texts:
+        if t and MINOR_RE.search(t):
+            raise PromptAIError("Prompt AI only writes prompts about adults.")
+
+
+def _lines(entries):
+    out = []
+    for e in entries:
+        kw = ", ".join(e.get("trigger_words") or []) or "none needed"
+        title = (e.get("title") or "").split(" (")[0][:70]
+        out.append(f"- {e['name']} [{family_of(e)}] {title} | keywords: {kw}")
+    return "\n".join(out)
+
+
+def build(idea, target, catalog, default_model=None):
+    """(messages, json_schema, candidates) for an idea. target: "image" or "video"."""
+    refuse_minors(idea)
+    video = target == "video"
+    models = [m for m in catalog["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"]
+    if not models:
+        raise PromptAIError("There is no video model on the server." if video else "There is no image model.")
+    loras = [l for l in catalog["loras"] if any(lora_fits(l, m) for m in models)]
+    model_lines = "\n".join(f"- {m['name']} [{family_of(m)}] {(m.get('title') or '').split(' (')[0][:70]}"
+                            for m in models)
+    if video:
+        style = (
+            "Write ONE prompt for Wan 2.2, a text/image-to-video model: 1 to 3 plain English sentences that "
+            "describe the people, the setting and above all the MOTION (what moves, how, the camera), as one "
+            "continuous shot of a few seconds. Also choose seconds (2 to 5) and a shape.")
+    else:
+        style = (
+            "Write ONE prompt for a Stable Diffusion XL image model. Style depends on the model's family:\n"
+            "- sdxl: a natural, detailed description plus photo terms (camera, lens, lighting, skin texture).\n"
+            "- pony: start with \"score_9, score_8_up, score_7_up, \" then short comma-separated tags.\n"
+            "- illustrious: short comma-separated tags (e.g. \"photorealistic, 1woman, doggystyle, bedroom\").\n"
+            "Also write a short negative_prompt (what to avoid) and choose a shape.")
+    system = (
+        "You are Prompt AI inside an uncensored adult image and video generator. Explicit sexual content is "
+        "allowed and expected when the idea asks for it. Every person is an adult (21 or older): never describe "
+        "anyone as young, a teen, a child or school-related.\n\n"
+        f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
+        "LoRAs add a concept or a style. Choose 0 to 3 that clearly match the idea; a LoRA must have the same "
+        "[family] as the chosen model ([any] fits every image model). Put the keyword of each chosen LoRA into "
+        "the prompt word for word; when a LoRA lists several alternative keywords, use only the ones that match "
+        "the idea. Weight 0.6 to 0.9 is usual.\n"
+        f"LoRAs:\n{_lines(loras)}\n\n"
+        "Answer with JSON only. notes: one short sentence telling the user what you chose and why.")
+    names_m = [m["name"] for m in models]
+    names_l = [l["name"] for l in loras] or ["none"]
+    props = {
+        "model": {"type": "string", "enum": names_m},
+        "loras": {"type": "array", "items": {"type": "object", "properties": {
+            "name": {"type": "string", "enum": names_l}, "weight": {"type": "number"}},
+            "required": ["name", "weight"]}},
+        "prompt": {"type": "string"},
+        "negative_prompt": {"type": "string"},
+        "shape": {"type": "string", "enum": list(SHAPES)},
+        "notes": {"type": "string"},
+    }
+    required = ["model", "loras", "prompt", "shape", "notes"]
+    if video:
+        props["seconds"] = {"type": "integer", "minimum": 2, "maximum": 5}
+        required.append("seconds")
+    else:
+        required.append("negative_prompt")
+    schema = {"type": "object", "properties": props, "required": required}
+    hint = f" (the user's usual model is {default_model})" if default_model in names_m else ""
+    messages = [{"role": "system", "content": system},
+                {"role": "user", "content": f"Make a {target}{hint}: {idea.strip()}"}]
+    return messages, schema, {"models": models, "loras": loras}
+
+
+def check(text, target, candidates):
+    """Parse the model's JSON answer and repair it: known names only, LoRAs that fit the model, their
+    keywords present in the prompt, sane weights. Raises PromptAIError when nothing usable came back."""
+    try:
+        r = json.loads(text[text.index("{"): text.rindex("}") + 1])
+    except ValueError:
+        raise PromptAIError("The AI did not answer in the expected form: try again.")
+    models = {m["name"]: m for m in candidates["models"]}
+    model = r.get("model") if r.get("model") in models else next(iter(models))
+    m = models[model]
+    prompt = str(r.get("prompt") or "").strip()
+    if not prompt:
+        raise PromptAIError("The AI returned an empty prompt: try again.")
+    refuse_minors(prompt)
+    loras, seen = [], set()
+    by_name = {l["name"]: l for l in candidates["loras"]}
+    for x in r.get("loras") or []:
+        l = by_name.get((x or {}).get("name"))
+        if not l or l["name"] in seen or not lora_fits(l, m):
+            continue
+        seen.add(l["name"])
+        try:
+            w = float(x.get("weight", l.get("default_weight", 0.8)))
+        except (TypeError, ValueError):
+            w = l.get("default_weight", 0.8)
+        loras.append({"name": l["name"], "weight": round(max(0.2, min(1.2, w)), 2)})
+        words = l.get("trigger_words") or []
+        if words and not any(w_.lower() in prompt.lower() for w_ in words):
+            prompt = f"{prompt.rstrip().rstrip(',')}, {words[0]}"
+        if len(loras) == 4:
+            break
+    if family_of(m) == "pony" and "score_9" not in prompt:
+        prompt = "score_9, score_8_up, score_7_up, " + prompt
+    shape = r.get("shape") if r.get("shape") in SHAPES else "portrait"
+    out = {"target": target, "model": model, "loras": loras, "prompt": prompt,
+           "negative_prompt": str(r.get("negative_prompt") or "").strip() or None,
+           "shape": shape, "notes": str(r.get("notes") or "").strip()}
+    if target == "video":
+        try:
+            out["seconds"] = max(2, min(5, int(r.get("seconds") or 3)))
+        except (TypeError, ValueError):
+            out["seconds"] = 3
+    return out

@@ -14,6 +14,7 @@ import os
 import random
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 from urllib.parse import urlparse
@@ -158,6 +159,17 @@ class Engine:
         self.last_activity = time.time()  # used by the backend's auto-stop
 
     # -- model
+    def unload(self):
+        """Free the GPU (for a chat model that needs all of it); the next generate loads the model again."""
+        with self.lock:
+            self.pipe = self.i2v = None
+            self.model = self.arch = self.base_sched = None
+            self.loaded_loras = {}
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            self.status = "ready"
+
     def load(self, name):
         with self.lock:
             if name not in CFG["models"]:
@@ -255,6 +267,9 @@ class Engine:
     # -- generation
     def generate(self, params, on_image=None):
         self.last_activity = time.time()
+        if LLM.exclusive:
+            raise RuntimeError(f"The chat model {LLM.exclusive} is using the whole GPU: stop it in the Chat tab "
+                               "to make images or videos.")
         with self.lock:
             try:
                 want = params.get("model") or self.model or CFG["default_model"]
@@ -402,6 +417,176 @@ ENGINE = Engine()
 TUNNEL = {"url": None}
 
 
+# ---------------------------------------------------------------- chat models (Ollama)
+OLLAMA_URL = "http://127.0.0.1:11434"
+OLLAMA_TGZ = "https://ollama.com/download/ollama-linux-amd64.tar.zst"
+
+
+class ChatModels:
+    """Chat models run by Ollama beside the image server. An "exclusive" model (the big roleplay one) gets
+    the GPU to itself: the image/video model is unloaded and other chat models are stopped while it runs."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc = None
+        self.models = {}  # name -> {"state": off|starting|downloading|loading|ready|error, "progress", "error"}
+        self.jobs = {}
+        self.exclusive = None
+
+    @staticmethod
+    def spec(name):
+        m = CFG.get("llms", {}).get(name)
+        if not m:
+            raise ValueError(f"Unknown chat model '{name}'. Known: {', '.join(CFG.get('llms', {}))}")
+        return m
+
+    def state(self, name):
+        return self.models.setdefault(name, {"state": "off", "progress": "", "error": None})
+
+    def view(self):
+        return {"models": {n: self.state(n) for n in CFG.get("llms", {})}, "exclusive": self.exclusive}
+
+    def _req(self, method, path, body=None, stream=False, timeout=60):
+        r = requests.request(method, OLLAMA_URL + path, json=body, stream=stream, timeout=timeout)
+        if r.status_code >= 400 and not stream:
+            raise RuntimeError(f"Ollama: {r.text[:300]}")
+        return r
+
+    def ensure_server(self, st):
+        with self.lock:
+            if self.proc and self.proc.poll() is None:
+                return
+            if not shutil.which("ollama"):
+                st["progress"] = "installing the chat runtime (about 1.7 GB, once per session)"
+                cmd = ("command -v zstd >/dev/null || (apt-get -qq update && apt-get -qq install -y zstd) && "
+                       f"curl -fsSL {OLLAMA_TGZ} | zstd -d | tar -x -C /usr")
+                r = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+                if r.returncode != 0 or not shutil.which("ollama"):
+                    raise RuntimeError("Installing Ollama failed: " + (r.stderr or r.stdout)[-300:])
+            env = {**os.environ, "OLLAMA_HOST": "127.0.0.1:11434", "OLLAMA_MODELS": "/content/ollama-models",
+                   "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0",
+                   "OLLAMA_MAX_LOADED_MODELS": "3", "OLLAMA_KEEP_ALIVE": "-1"}
+            self.proc = subprocess.Popen(["ollama", "serve"], env=env, stdout=open(BASE / "ollama.log", "a"),
+                                         stderr=subprocess.STDOUT)
+            for _ in range(90):
+                try:
+                    requests.get(OLLAMA_URL + "/api/version", timeout=2)
+                    return
+                except Exception:
+                    time.sleep(1)
+            raise RuntimeError("The chat runtime did not start (see ollama.log on the VM).")
+
+    def _options(self, m, extra=None):
+        return {"num_ctx": int(m.get("ctx", 8192)), **(extra or {})}
+
+    def start(self, name, wait=False):
+        m = self.spec(name)
+        st = self.state(name)
+        if st["state"] in ("starting", "downloading", "loading", "ready") and not wait:
+            return st
+        others = [n for n, x in self.models.items() if n != name and x["state"] == "ready"]
+        if self.exclusive and self.exclusive != name:
+            raise RuntimeError(f"{self.exclusive} is using the whole GPU: stop it in the Chat tab first.")
+        st.update(state="starting", progress="", error=None)
+        if wait:
+            self._start(name, m, others)
+        else:
+            threading.Thread(target=self._start, args=(name, m, others), daemon=True).start()
+        return st
+
+    def _start(self, name, m, others):
+        st = self.state(name)
+        try:
+            self.ensure_server(st)
+            if m.get("exclusive"):
+                self.exclusive = name
+                st["progress"] = "freeing the GPU"
+                for n in others:
+                    self.stop(n)
+                ENGINE.unload()
+            st.update(state="downloading", progress="checking the download")
+            with self._req("POST", "/api/pull", {"model": m["source"], "stream": True}, stream=True,
+                           timeout=None) as r:
+                for line in r.iter_lines():
+                    if not line:
+                        continue
+                    ev = json.loads(line)
+                    if ev.get("error"):
+                        raise RuntimeError(ev["error"])
+                    if ev.get("total"):
+                        st["progress"] = (f"downloading {int(ev.get('completed', 0) * 100 / ev['total'])}% "
+                                          f"of {ev['total'] / 1e9:.1f} GB")
+                    else:
+                        st["progress"] = ev.get("status", "")
+            st.update(state="loading", progress="loading into the GPU")
+            self._req("POST", "/api/generate", {"model": m["source"], "keep_alive": -1,
+                                                "options": self._options(m)}, timeout=1200)
+            st.update(state="ready", progress="")
+        except Exception as e:
+            traceback.print_exc()
+            st.update(state="error", progress="", error=str(e)[:300])
+            if self.exclusive == name:
+                self.exclusive = None
+
+    def stop(self, name):
+        m = self.spec(name)
+        try:
+            self._req("POST", "/api/generate", {"model": m["source"], "keep_alive": 0}, timeout=120)
+        except Exception:
+            pass
+        self.state(name).update(state="off", progress="", error=None)
+        if self.exclusive == name:
+            self.exclusive = None
+        return self.state(name)
+
+    def chat(self, name, messages, options=None, fmt=None):
+        m = self.spec(name)
+        job = uuid.uuid4().hex[:8]
+        self.jobs[job] = {"status": "queued", "text": "", "error": None}
+        for old in list(self.jobs)[:-40]:
+            self.jobs.pop(old, None)
+
+        def run():
+            j = self.jobs[job]
+            try:
+                if self.state(name)["state"] != "ready":
+                    if m.get("exclusive"):
+                        raise RuntimeError(f"Start {name} first.")
+                    j["status"] = "loading model"
+                    self.start(name, wait=True)
+                    if self.state(name)["state"] != "ready":
+                        raise RuntimeError(self.state(name)["error"] or f"{name} did not start.")
+                j["status"] = "running"
+                body = {"model": m["source"], "messages": messages, "stream": True, "keep_alive": -1,
+                        "options": self._options(m, options)}
+                if fmt:
+                    body["format"] = fmt
+                if "think" in m:
+                    body["think"] = bool(m["think"])
+                with self._req("POST", "/api/chat", body, stream=True, timeout=None) as r:
+                    for line in r.iter_lines():
+                        if not line:
+                            continue
+                        ev = json.loads(line)
+                        if ev.get("error"):
+                            raise RuntimeError(ev["error"])
+                        j["text"] += (ev.get("message") or {}).get("content", "")
+                        ENGINE.last_activity = time.time()
+                        if ev.get("done"):
+                            break
+                j["status"] = "done"
+            except Exception as e:
+                traceback.print_exc()
+                j.update(status="error", error=str(e)[:300])
+            ENGINE.last_activity = time.time()
+
+        threading.Thread(target=run, daemon=True).start()
+        return job
+
+
+LLM = ChatModels()
+
+
 def gpu_info():
     if not torch.cuda.is_available():
         return "no GPU"
@@ -430,7 +615,7 @@ def api_status():
             "default_model": CFG["default_model"], "defaults": CFG["defaults"],
             "idle_seconds": 0 if ENGINE.status.startswith(("generating", "loading")) else
             int(time.time() - ENGINE.last_activity),
-            "schedulers": list(SCHEDULERS)}
+            "schedulers": list(SCHEDULERS), "llm": LLM.view()}
 
 
 @api.post("/generate")
@@ -441,6 +626,35 @@ def api_generate(params: dict = Body(...)):
 @api.get("/job/{job}")
 def api_job(job: str):
     return {**ENGINE.jobs.get(job, {"status": "unknown"}), "progress": ENGINE.status}
+
+
+@api.post("/llm/start")
+def api_llm_start(body: dict = Body(...)):
+    try:
+        return LLM.start(body["name"])
+    except (ValueError, RuntimeError) as e:
+        return {"state": "error", "error": str(e)}
+
+
+@api.get("/llm/status")
+def api_llm_status():
+    return LLM.view()
+
+
+@api.post("/llm/stop")
+def api_llm_stop(body: dict = Body(...)):
+    return LLM.stop(body["name"])
+
+
+@api.post("/llm/chat")
+def api_llm_chat(body: dict = Body(...)):
+    ENGINE.last_activity = time.time()
+    return {"job": LLM.chat(body["name"], body["messages"], body.get("options"), body.get("format"))}
+
+
+@api.get("/llm/job/{job}")
+def api_llm_job(job: str):
+    return LLM.jobs.get(job, {"status": "unknown", "text": "", "error": "Unknown chat job."})
 
 
 @api.post("/load")

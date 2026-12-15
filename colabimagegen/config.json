@@ -2,16 +2,29 @@
   "default_model": "juggernaut-xl",
   "tunnel": "cloudflared",
   "sdxl_fp16_vae_fix": true,
-
   "models": {
-    "juggernaut-xl": {"source": "RunDiffusion/Juggernaut-XL-v9", "arch": "sdxl"},
-    "realvis-xl-v5": {"source": "SG161222/RealVisXL_V5.0", "arch": "sdxl"},
-    "sdxl-base": {"source": "stabilityai/stable-diffusion-xl-base-1.0", "arch": "sdxl"},
-    "realistic-vision-v6": {"source": "SG161222/Realistic_Vision_V6.0_B1_noVAE", "arch": "sd15",
-                            "vae": "stabilityai/sd-vae-ft-mse"},
-    "wan22-5b": {"source": "Wan-AI/Wan2.2-TI2V-5B-Diffusers", "arch": "wan5b"}
+    "juggernaut-xl": {
+      "source": "RunDiffusion/Juggernaut-XL-v9",
+      "arch": "sdxl"
+    },
+    "realvis-xl-v5": {
+      "source": "SG161222/RealVisXL_V5.0",
+      "arch": "sdxl"
+    },
+    "sdxl-base": {
+      "source": "stabilityai/stable-diffusion-xl-base-1.0",
+      "arch": "sdxl"
+    },
+    "realistic-vision-v6": {
+      "source": "SG161222/Realistic_Vision_V6.0_B1_noVAE",
+      "arch": "sd15",
+      "vae": "stabilityai/sd-vae-ft-mse"
+    },
+    "wan22-5b": {
+      "source": "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+      "arch": "wan5b"
+    }
   },
-
   "loras": {
     "detail-tweaker-xl": {
       "source": "https://huggingface.co/imagepipeline/Detail-Tweaker-XL/resolve/main/239209ad-d39d-471f-805e-3af555ca5681.safetensors",
@@ -19,7 +32,6 @@
       "default_weight": 1.0
     }
   },
-
   "defaults": {
     "negative_prompt": "lowres, blurry, bad anatomy, bad hands, extra fingers, deformed, watermark, text, logo, cartoon, 3d render, painting",
     "steps": 30,
@@ -28,10 +40,54 @@
     "height": 1216,
     "scheduler": "dpmpp_2m_karras"
   },
-
   "arch_defaults": {
-    "sd15": {"width": 512, "height": 768, "cfg": 6.0},
-    "wan5b": {"width": 480, "height": 832, "frames": 73, "fps": 24, "steps": 30, "cfg": 5.0,
-              "negative_prompt": "blurry, low quality, worst quality, static, still image, jpeg artifacts, deformed, disfigured, extra limbs, bad hands, watermark, text, subtitles"}
+    "sd15": {
+      "width": 512,
+      "height": 768,
+      "cfg": 6.0
+    },
+    "wan5b": {
+      "width": 480,
+      "height": 832,
+      "frames": 73,
+      "fps": 24,
+      "steps": 30,
+      "cfg": 5.0,
+      "negative_prompt": "blurry, low quality, worst quality, static, still image, jpeg artifacts, deformed, disfigured, extra limbs, bad hands, watermark, text, subtitles"
+    }
+  },
+  "llms": {
+    "cydonia-24b": {
+      "source": "hf.co/TheDrummer/Cydonia-24B-v4.3-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 14.3,
+      "title": "Cydonia 24B v4.3: the best uncensored roleplay model that fits the L4. Uses the whole GPU."
+    },
+    "rocinante-12b": {
+      "source": "hf.co/TheDrummer/Rocinante-X-12B-v1-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 7.5,
+      "title": "Rocinante-X 12B: lighter and faster roleplay model."
+    },
+    "qwen35-9b-prompt": {
+      "source": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF:Q4_K_M",
+      "role": "prompt",
+      "ctx": 8192,
+      "size_gb": 5.6,
+      "think": false,
+      "title": "Qwen3.5 9B uncensored: writes image and video prompts; runs beside images and videos."
+    },
+    "qwen35-4b-prompt": {
+      "source": "hf.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF:Q4_K_M",
+      "role": "prompt",
+      "ctx": 8192,
+      "size_gb": 2.7,
+      "think": false,
+      "title": "Qwen3.5 4B uncensored: smaller and faster prompt writer."
+    }
   }
 }

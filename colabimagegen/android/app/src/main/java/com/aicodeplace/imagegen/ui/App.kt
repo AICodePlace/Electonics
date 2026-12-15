@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -72,6 +74,12 @@ fun App(vm: AppViewModel) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { vm.tab = Tab.EVENTS; vm.eventsSeen() }) {
+                        val n = vm.unseenProblems
+                        if (n > 0) BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) {
+                            Icon(Icons.Outlined.Notifications, "Events")
+                        } else Icon(Icons.Outlined.Notifications, "Events")
+                    }
                     IconButton(onClick = { vm.showSettings = true }) {
                         Icon(Icons.Outlined.Settings, "Server settings")
                     }
@@ -84,17 +92,14 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
                     Triple(Tab.VIDEO, "Video", Icons.Outlined.Movie),
+                    Triple(Tab.PROMPT_AI, "Prompt AI", Icons.Outlined.Lightbulb),
+                    Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
-                    Triple(Tab.EVENTS, "Events", Icons.Outlined.Notifications),
                 ).forEach { (t, label, icon) ->
                     NavigationBarItem(
-                        selected = vm.tab == t, onClick = { vm.tab = t; if (t == Tab.EVENTS) vm.eventsSeen() },
-                        icon = {
-                            val n = if (t == Tab.EVENTS) vm.unseenProblems else 0
-                            if (n > 0) BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) { Icon(icon, null) }
-                            else Icon(icon, null)
-                        },
-                        label = { Text(label) },
+                        selected = vm.tab == t, onClick = { vm.tab = t },
+                        icon = { Icon(icon, null) },
+                        label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                     )
                 }
             }
@@ -106,6 +111,8 @@ fun App(vm: AppViewModel) {
                 Tab.SESSION -> SessionScreen(vm)
                 Tab.CREATE -> CreateScreen(vm)
                 Tab.VIDEO -> VideoScreen(vm)
+                Tab.PROMPT_AI -> PromptAiScreen(vm)
+                Tab.CHAT -> ChatScreen(vm)
                 Tab.GALLERY -> GalleryScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }
