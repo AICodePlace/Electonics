@@ -8,7 +8,9 @@
     imggenctl.py civitai <link> [--name N] [--weight W] [--dry-run]
     imggenctl.py add-model <name> <source> [--arch sdxl|sd15|wan5b]   (wan5b: Wan 2.2 TI2V-5B video repo)
     imggenctl.py add-lora <name> <source> [--arch sdxl|sd15|wan5b] [--weight W] [--trigger "a, b"]
-    imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"]
+    imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--family F]
+    imggenctl.py set-model <name> --family F   F: sdxl|pony|illustrious|sd15|wan5b|any|auto
+                                               (which LoRAs the app lists for a model; auto = from Civitai)
     imggenctl.py rm <model|lora> <name>
     imggenctl.py default <model>
     imggenctl.py token civitai|civitai_red|hf [<value>]    set a token (empty value or --clear removes it)
@@ -84,6 +86,9 @@ def main():
     l.add_argument("--replace", action="store_true")
     sl = sub.add_parser("set-lora")
     sl.add_argument("name"); sl.add_argument("--weight", type=float); sl.add_argument("--trigger")
+    sl.add_argument("--family")
+    sm = sub.add_parser("set-model")
+    sm.add_argument("name"); sm.add_argument("--family", required=True)
     r = sub.add_parser("rm")
     r.add_argument("kind", choices=["model", "lora"]); r.add_argument("name")
     d = sub.add_parser("default")
@@ -122,8 +127,12 @@ def main():
         show(call("POST", "/api/catalog/loras", {
             "name": x.name, "source": x.source, "arch": x.arch, "weight": x.weight, "replace": x.replace,
             "trigger_words": [w.strip() for w in x.trigger.split(",") if w.strip()]}))
+    elif x.cmd == "set-model":
+        show(call("PATCH", f"/api/catalog/models/{q(x.name)}", {"family": x.family}))
     elif x.cmd == "set-lora":
         body = {}
+        if x.family is not None:
+            body["family"] = x.family
         if x.weight is not None:
             body["default_weight"] = x.weight
         if x.trigger is not None:

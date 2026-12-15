@@ -56,6 +56,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.CatalogEntry
+import com.aicodeplace.imagegen.core.familyLabel
 import com.aicodeplace.imagegen.core.isVideoArch
 
 /** The server's models and LoRAs: add from Civitai or by link, remove, set default, tokens. */
@@ -165,8 +166,7 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(e.name, style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Tag(if (e.arch == "sd15") "SD 1.5" else "SDXL")
-                    e.baseModel?.takeIf { it.lowercase() !in setOf("sdxl 1.0", "sd 1.5") }?.let { Tag(it) }
+                    Tag(familyLabel(e.family ?: e.arch))
                     if (isDefault) Tag("default")
                     e.sizeMb?.takeIf { it > 0 }?.let { Tag(if (it >= 1024) "%.1f GB".format(it / 1024.0) else "$it MB") }
                 }

@@ -427,7 +427,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val model = d.model?.takeIf { it in imageModels } ?: s.model?.takeIf { it in imageModels } ?: s.defaultModel
         val arch = s.archOf(model)
         val (w, h) = d.size.size(arch)
-        val loras = d.loras.filterKeys { n -> s.loras.any { it.name == n && it.arch == arch } }
+        val loras = d.loras.filterKeys { n -> s.lorasFor(model).any { it.name == n } }
         val params = GenParams(
             prompt = d.prompt.trim(), negativePrompt = d.negative, model = model,
             loras = loras.map { it.key to it.value }, width = w, height = h,
@@ -480,7 +480,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val model = d.model?.takeIf { it in s.videoModels } ?: s.videoModels.firstOrNull()
             ?: return say("There is no video model on the server.")
         val arch = s.archOf(model)
-        val loras = d.loras.filterKeys { n -> s.loras.any { it.name == n && it.arch == arch } }
+        val loras = d.loras.filterKeys { n -> s.lorasFor(model).any { it.name == n } }
         val params = GenParams(
             prompt = d.prompt.trim(), negativePrompt = d.negative, model = model,
             loras = loras.map { it.key to it.value }, width = d.shape.width, height = d.shape.height,

@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.Tab
+import com.aicodeplace.imagegen.core.familyLabel
 import com.aicodeplace.imagegen.core.SizePreset
 import kotlin.math.roundToInt
 
@@ -86,7 +87,7 @@ fun CreateScreen(vm: AppViewModel) {
         )
 
         if (s != null && imageModels.isNotEmpty()) {
-            Picker("Model", model ?: "", imageModels, text = { "$it  (${s.models[it]})" }) {
+            Picker("Model", model ?: "", imageModels, text = { "$it  (${familyLabel(s.familyOf(it) ?: s.models[it])})" }) {
                 vm.updateDraft(d.copy(model = it))
             }
         }
@@ -110,9 +111,9 @@ fun CreateScreen(vm: AppViewModel) {
             }
         }
 
-        val loras = s?.loras?.filter { it.arch == arch }.orEmpty()
+        val loras = s?.lorasFor(model).orEmpty()
         if (loras.isNotEmpty()) {
-            SectionCard("LoRAs") {
+            SectionCard("LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)} models") {
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight
@@ -123,16 +124,9 @@ fun CreateScreen(vm: AppViewModel) {
                         Text(l.name, Modifier.weight(1f))
                         if (on) Text("%.2f".format(w), style = MaterialTheme.typography.labelLarge)
                     }
-                    if (on && l.triggerWords.isNotEmpty()) {
-                        val missing = l.triggerWords.filter { !d.prompt.contains(it, ignoreCase = true) }
-                        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Trigger: " + l.triggerWords.joinToString(", "), Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (missing.isNotEmpty()) TextButton({
-                                vm.updateDraft(d.copy(prompt = (d.prompt.trimEnd().removeSuffix(",") +
-                                    (if (d.prompt.isBlank()) "" else ", ") + missing.joinToString(", "))))
-                            }) { Text("+ add to prompt") }
-                        }
+                    if (l.triggerWords.isNotEmpty()) LoraKeywords(l.triggerWords, d.prompt) { kw ->
+                        vm.updateDraft(d.copy(prompt = appendKeyword(d.prompt, kw),
+                            loras = if (on) d.loras else d.loras + (l.name to l.defaultWeight)))
                     }
                     if (on) {
                         Slider(

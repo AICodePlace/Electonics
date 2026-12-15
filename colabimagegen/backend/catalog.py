@@ -15,7 +15,32 @@ HF_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 KINDS = ("models", "loras")
 ARCHS = ("sdxl", "sd15", "wan5b")  # wan5b: Wan 2.2 TI2V-5B video (diffusers repo)
 VIDEO_ARCHS = ("wan5b",)
-EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae")
+EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family")
+FAMILIES = ("sdxl", "pony", "illustrious", "sd15", "wan5b", "any")  # "any": a LoRA for every model of its arch
+
+
+def family_of(entry):
+    """Which models a LoRA is made for, or which LoRAs suit a model: Pony and Illustrious LoRAs only work
+    well on their own kind of SDXL model. Set explicitly with "family", else from Civitai's base model."""
+    if entry.get("family") in FAMILIES:
+        return entry["family"]
+    arch = entry.get("arch", "sdxl")
+    if arch != "sdxl":
+        return arch
+    b = (entry.get("base_model") or "").lower()
+    if "pony" in b:
+        return "pony"
+    if "illustrious" in b or "noobai" in b:
+        return "illustrious"
+    return "sdxl"
+
+
+def lora_fits(lora, model):
+    """True when a LoRA is made for this model (same arch, and same family unless the LoRA is "any")."""
+    if lora.get("arch", "sdxl") != model.get("arch", "sdxl"):
+        return False
+    f = family_of(lora)
+    return f == "any" or f == family_of(model)
 
 
 def check_source(source):
@@ -47,7 +72,7 @@ class Catalog:
         with self.lock:
             out = {"default_model": self.data["default_model"]}
             for kind in KINDS:
-                out[kind] = [{"name": n, **e} for n, e in sorted(self.data[kind].items())]
+                out[kind] = [{"name": n, **e, "family": family_of(e)} for n, e in sorted(self.data[kind].items())]
             return out
 
     def state_view(self):
@@ -55,8 +80,9 @@ class Catalog:
         with self.lock:
             return {
                 "models": {n: e.get("arch", "sdxl") for n, e in sorted(self.data["models"].items())},
+                "model_families": {n: family_of(e) for n, e in sorted(self.data["models"].items())},
                 "loras": {n: {"arch": e.get("arch", "sdxl"), "default_weight": e.get("default_weight", 1.0),
-                              "trigger_words": e.get("trigger_words", [])}
+                              "trigger_words": e.get("trigger_words", []), "family": family_of(e)}
                           for n, e in sorted(self.data["loras"].items())},
                 "default_model": self.data["default_model"],
             }
@@ -103,6 +129,13 @@ class Catalog:
                 e["default_weight"] = max(-2.0, min(2.0, float(changes["default_weight"])))
             if "trigger_words" in changes:
                 e["trigger_words"] = [w.strip() for w in changes["trigger_words"] if w.strip()]
+            if "family" in changes:
+                if changes["family"] in (None, "", "auto"):
+                    e.pop("family", None)
+                elif changes["family"] not in FAMILIES:
+                    raise ValueError("family must be one of " + ", ".join(FAMILIES) + " (or 'auto').")
+                else:
+                    e["family"] = changes["family"]
             if "arch" in changes:
                 if changes["arch"] not in ARCHS:
                     raise ValueError("arch must be 'sdxl', 'sd15' or 'wan5b' (video).")

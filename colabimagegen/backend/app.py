@@ -690,7 +690,7 @@ def catalog_add_civitai(body: dict = Body(...)):
 @app.patch("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])
 @app.post("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])  # for clients without PATCH
 def catalog_update(kind: str, name: str, body: dict = Body(...)):
-    """{default_weight?, trigger_words?, arch?}"""
+    """{default_weight?, trigger_words?, arch?, family?} family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
     try:
         e = CATALOG.update(kind, name, **body)
     except LookupError as e:

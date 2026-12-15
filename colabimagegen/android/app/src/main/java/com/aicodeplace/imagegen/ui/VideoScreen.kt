@@ -145,7 +145,7 @@ fun VideoScreen(vm: AppViewModel) {
         Text("Longer and HD videos take much longer to make.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        val loras = s?.loras?.filter { it.arch == arch }.orEmpty()
+        val loras = s?.lorasFor(model).orEmpty()
         if (loras.isNotEmpty()) {
             SectionCard("Video LoRAs") {
                 loras.forEach { l ->
@@ -159,17 +159,9 @@ fun VideoScreen(vm: AppViewModel) {
                         Text(l.name, Modifier.weight(1f))
                         if (on) Text("%.2f".format(w), style = MaterialTheme.typography.labelLarge)
                     }
-                    if (on && l.triggerWords.isNotEmpty()) {
-                        val missing = l.triggerWords.filter { !d.prompt.contains(it, ignoreCase = true) }
-                        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Trigger: " + l.triggerWords.joinToString(", "), Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (missing.isNotEmpty()) TextButton({
-                                vm.updateVideoDraft(d.copy(prompt = d.prompt.trimEnd().removeSuffix(",") +
-                                    (if (d.prompt.isBlank()) "" else ", ") + missing.joinToString(", ")))
-                            }) { Text("+ add to prompt") }
-                        }
+                    if (l.triggerWords.isNotEmpty()) LoraKeywords(l.triggerWords, d.prompt) { kw ->
+                        vm.updateVideoDraft(d.copy(prompt = appendKeyword(d.prompt, kw),
+                            loras = if (on) d.loras else d.loras + (l.name to l.defaultWeight)))
                     }
                     if (on) {
                         Slider(

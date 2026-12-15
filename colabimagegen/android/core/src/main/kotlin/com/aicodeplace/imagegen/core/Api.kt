@@ -9,7 +9,18 @@ import java.net.URLEncoder
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
-data class LoraInfo(val name: String, val arch: String, val defaultWeight: Double, val triggerWords: List<String> = emptyList())
+data class LoraInfo(
+    val name: String, val arch: String, val defaultWeight: Double, val triggerWords: List<String> = emptyList(),
+    /** sdxl, pony, illustrious, sd15, wan5b or any; null from servers that don't say (then arch decides). */
+    val family: String? = null,
+)
+
+/** Short label for a model family: SDXL, Pony, Illustrious, SD 1.5, Video. */
+fun familyLabel(family: String?) = when (family) {
+    "pony" -> "Pony"; "illustrious" -> "Illustrious"; "sd15" -> "SD 1.5"; "any" -> "any"
+    null, "" -> "SDXL"
+    else -> if (isVideoArch(family)) "Video" else "SDXL"
+}
 
 /** One model or LoRA in the server's catalog. */
 data class CatalogEntry(
@@ -23,6 +34,7 @@ data class CatalogEntry(
     val title: String? = null,
     val civitaiUrl: String? = null,
     val sizeMb: Int? = null,
+    val family: String? = null,
 ) {
     companion object {
         fun parse(kind: String, o: JSONObject) = CatalogEntry(
@@ -36,6 +48,7 @@ data class CatalogEntry(
             title = o.str("title"),
             civitaiUrl = o.str("civitai_url"),
             sizeMb = if (o.has("size_mb")) o.optInt("size_mb") else null,
+            family = o.str("family"),
         )
     }
 }
@@ -138,10 +151,22 @@ data class ServerState(
     val stuck: Boolean = false,
     val colabCalls: List<ColabCall> = emptyList(),
     val lastEventId: Long = 0,
+    /** Model name -> family (sdxl, pony, illustrious...): which LoRAs suit it. */
+    val modelFamilies: Map<String, String> = emptyMap(),
 ) {
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
     fun archOf(model: String?) = models[model ?: this.model] ?: "sdxl"
+    fun familyOf(model: String?) = modelFamilies[model ?: this.model]
+
+    /** The LoRAs made for this model: same arch, and same family (Pony LoRAs for Pony models...). */
+    fun lorasFor(model: String?): List<LoraInfo> {
+        val arch = archOf(model)
+        val family = familyOf(model)
+        return loras.filter { l ->
+            l.arch == arch && (family == null || l.family == null || l.family == "any" || l.family == family)
+        }
+    }
     val imageModels get() = models.filterValues { !isVideoArch(it) }.keys.toList()
     val videoModels get() = models.filterValues { isVideoArch(it) }.keys.toList()
 
@@ -151,7 +176,7 @@ data class ServerState(
                 l.keys().asSequence().sorted().map { k ->
                     val v = l.getJSONObject(k)
                     LoraInfo(k, v.optString("arch", "sdxl"), v.optDouble("default_weight", 1.0),
-                        v.optJSONArray("trigger_words").strings())
+                        v.optJSONArray("trigger_words").strings(), v.str("family"))
                 }.toList()
             } ?: emptyList()
             val models = o.optJSONObject("models")?.let { m ->
@@ -186,6 +211,9 @@ data class ServerState(
                 uiPassword = o.str("ui_password"),
                 jobsRunning = o.optInt("jobs_running", 0),
                 defaultModel = o.str("default_model"),
+                modelFamilies = o.optJSONObject("model_families")?.let { m ->
+                    m.keys().asSequence().associateWith { m.optString(it) }
+                } ?: emptyMap(),
                 stuck = o.optBoolean("stuck"),
                 colabCalls = ColabCall.list(o.optJSONArray("colab_calls")),
                 lastEventId = o.optLong("last_event_id"),

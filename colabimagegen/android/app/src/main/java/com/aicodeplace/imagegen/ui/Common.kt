@@ -1,6 +1,8 @@
 package com.aicodeplace.imagegen.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,6 +13,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
@@ -69,3 +72,23 @@ fun minutesText(m: Double): String = when {
     m < 60 -> "${m.toInt()} min"
     else -> "${(m / 60).toInt()} h" + ((m % 60).toInt().takeIf { it > 0 }?.let { " $it min" } ?: "")
 }
+
+
+/** A LoRA's keywords as chips: tap one to add it to the prompt. Chips of words already in the prompt are ticked. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LoraKeywords(words: List<String>, prompt: String, onAdd: (String) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Keywords (tap to add):", Modifier.padding(top = 14.dp, end = 2.dp),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // One chip per keyword, also when the server stored "a, b, c" as one entry.
+        words.flatMap { it.split(",") }.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { w ->
+            val inPrompt = prompt.contains(w, ignoreCase = true)
+            FilterChip(inPrompt, { if (!inPrompt) onAdd(w) }, label = { Text(w, style = MaterialTheme.typography.labelSmall) })
+        }
+    }
+}
+
+/** The prompt with one more comma-separated keyword at the end. */
+fun appendKeyword(prompt: String, word: String) =
+    prompt.trimEnd().removeSuffix(",").let { if (it.isBlank()) word else "$it, $word" }
