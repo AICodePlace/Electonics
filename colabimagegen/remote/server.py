@@ -23,6 +23,9 @@ import traceback
 import uuid
 from pathlib import Path
 
+# Less fragmentation of GPU memory: long videos decode big tensors (must be set before torch loads).
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 BASE = Path(os.environ.get("IMGGEN_HOME", "/content/imggen"))
 OUT = Path(os.environ.get("IMGGEN_OUTPUTS", "/content/outputs"))
 MODELS_DIR = BASE / "models"
@@ -214,6 +217,8 @@ class Engine:
         # TI2V-5B puts the start image into the first latent frame (expand_timesteps), not in extra channels.
         i2v = WanImageToVideoPipeline(**pipe.components,
                                       expand_timesteps=bool(pipe.config.get("expand_timesteps", False)))
+        # Decode the video in tiles: a whole 720p clip at once does not fit next to the model on an L4.
+        vae.enable_tiling()
         if DEVICE == "cuda":
             pipe.enable_model_cpu_offload()
             i2v.enable_model_cpu_offload()
@@ -338,7 +343,14 @@ class Engine:
 
         self.status = f"video step 0/{steps}"
         t0 = time.time()
-        out = pipe(**kw, callback_on_step_end=step).frames[0]
+        try:
+            out = pipe(**kw, callback_on_step_end=step).frames[0]
+        except torch.cuda.OutOfMemoryError:
+            gc.collect()
+            torch.cuda.empty_cache()
+            self.status = "ready"
+            raise RuntimeError(f"Out of GPU memory for a {width}x{height}, {frames}-frame video: "
+                               "choose a smaller shape or a shorter length.")
         self.status = "saving video"
         stem = f"vid_{time.strftime('%Y%m%d-%H%M%S')}_{seed}"
         fn = OUT / f"{stem}.mp4"
