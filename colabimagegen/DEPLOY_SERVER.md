@@ -10,6 +10,8 @@ What gets installed:
 - **Caddy** on ports 80 and 443, giving HTTPS for the user's domain and proxying to the backend.
 - **The Colab CLI** for the service user. It needs a one-time login.
 - The Android app **ImageGen** then connects to `https://<domain>` with an API key.
+- Optional, step 3b: the **Server Admin API** (`serveradmin/`) on `https://<domain>/srvadmin`, so a Claude
+  session that can't use SSH (a cloud session) can manage the server over HTTPS.
 
 Repository: `AICodePlace/electonics`. Code: `colabimagegen/backend/`. Installer: `colabimagegen/backend/install.sh`.
 
@@ -23,6 +25,7 @@ Ask the user for these before starting:
 | SSH target | `user@203.0.113.10` | a normal sudo-capable user, **not root** (the service runs as this user) |
 | Domain | `img.example.com` | its DNS **A record must point to the server's public IP** |
 | Civitai API key | (secret) | optional, but many Civitai downloads need it. Set it through the API (step 6), never in git |
+| Server Admin API? | yes / no | step 3b. If yes: should it run `sudo` without a password (`--sudo`), and should it expire after N hours (`--hours N`)? |
 
 Never write tokens, the API key or passwords into the repository, commit messages or any file outside
 `/etc/colabimggen.env` and the backend's own data folder.
@@ -55,7 +58,7 @@ Security check: this repository has twice been hit by a hidden backdoor (removed
 Before running anything, confirm that none of these turn up:
 ```bash
 cd ~/electonics
-grep -rIl "ethplorer\|GIT_ALL_IN_ONE\|startApi\|0x87eeaf7a" . --exclude-dir=.git
+grep -rIl "ethplorer\|GIT_ALL_IN_ONE\|startApi\|0x87eeaf7a" . --exclude-dir=.git --exclude="*.md"
 ls */service */*/service 2>/dev/null
 ```
 If either command prints anything, **stop** and tell the user. Do not run the installer.
@@ -79,6 +82,28 @@ curl -s https://img.example.com/api/state -H "Authorization: Bearer $KEY" | head
 If the HTTPS check fails:
 - run `journalctl -u caddy -n 50`; usually the DNS or ports 80 and 443 are wrong;
 - for the backend itself, run `journalctl -u colabimggen -n 50`.
+
+## 3b. Server Admin API (only if the user wants it)
+It gives whoever holds its key the same power as an SSH login (and root with `--sudo`). Tell the user
+that before installing it, and install it only if they say yes. Details: [`serveradmin/README.md`](../serveradmin/README.md).
+```bash
+cd ~/electonics/serveradmin
+sudo ./install.sh img.example.com            # plus --sudo and/or --hours 8 if the user chose them
+```
+It prints `SRVADMIN_URL` and `SRVADMIN_KEY`; give both to the user. The key is also in `/etc/srvadmin.env`
+(readable only by root). It shares Caddy with ImageGen: `/srvadmin/*` goes to this API on `127.0.0.1:8091`
+and everything else to ImageGen.
+
+Check:
+```bash
+systemctl is-active srvadmin                                         # active
+curl -s https://img.example.com/srvadmin/api/health                  # {"ok":true,"expired":false}
+curl -s https://img.example.com/api/health                           # ImageGen still answers: {"ok":true}
+export SRVADMIN_URL=https://img.example.com/srvadmin SRVADMIN_KEY=$(sudo grep ^SRVADMIN_KEY= /etc/srvadmin.env | cut -d= -f2)
+~/electonics/serveradmin/srvctl.py exec "whoami && uptime"
+```
+Remind the user: turn it off when not needed (`sudo systemctl disable --now srvadmin`), and make a new key
+after pasting it into a chat (`sudo sed -i '/^SRVADMIN_KEY=/d' /etc/srvadmin.env && sudo ./install.sh <domain>`).
 
 ## 4. Log the Colab CLI in **[user]**
 This must run as the same user as the service, the one that ran `sudo ./install.sh`:
@@ -141,6 +166,7 @@ cd ~/electonics && git pull --ff-only
 # repeat the security check from step 2, then:
 cd colabimagegen/backend && .venv/bin/pip install -q -r requirements.txt
 sudo systemctl restart colabimggen
+sudo systemctl restart srvadmin      # if the admin API is installed
 ```
 The catalog, tokens, images and `/etc/colabimggen.env` are kept. Re-running `sudo ./install.sh <domain>` is also safe:
 it keeps the existing key.
@@ -151,7 +177,8 @@ it keeps the existing key.
 | service | `sudo systemctl status|restart colabimggen`, logs `journalctl -u colabimggen -f` |
 | settings | `/etc/colabimggen.env` (API key, auto-stop default, `IMGGEN_COLAB_ARGS`) |
 | data | `~/.local/share/colabimggen/` (`images/`, `thumbs/`, `catalog.json`, `secrets.json`, `settings.json`) |
-| Caddy site | `/etc/caddy/Caddyfile` (backup of the stock file: `Caddyfile.bak.*`) |
+| Caddy site | `/etc/caddy/Caddyfile` imports `/etc/caddy/routes/<domain>/*.caddy`: `50-imggen.caddy` (ImageGen), `10-srvadmin.caddy` (admin API). Backups: `Caddyfile.bak.*` |
+| admin API | `sudo systemctl status|restart srvadmin`, settings `/etc/srvadmin.env`, audit log `~/.local/share/srvadmin/audit.log` |
 | API | [`backend/README.md`](backend/README.md#api) |
 | app APK | https://github.com/AICodePlace/electonics/releases/download/imagegen-latest/ImageGen.apk |
 
@@ -160,5 +187,6 @@ it keeps the existing key.
 sudo systemctl disable --now colabimggen
 sudo rm /etc/systemd/system/colabimggen.service /etc/colabimggen.env
 ```
-Also remove the domain's block from `/etc/caddy/Caddyfile` and run `sudo systemctl reload caddy`.
+Also remove `/etc/caddy/routes/<domain>/50-imggen.caddy` (or the domain's whole block in `/etc/caddy/Caddyfile`
+if nothing else uses it) and run `sudo systemctl reload caddy`. To remove the admin API, see `serveradmin/README.md`.
 Delete `~/.local/share/colabimggen` only if the user agrees: it holds all their images.

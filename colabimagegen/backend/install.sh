@@ -22,6 +22,57 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 ENV_FILE=/etc/colabimggen.env
 as_user() { sudo -u "$RUN_USER" -H bash -lc "$*"; }
 
+# ---- Caddy: one block per domain that imports /etc/caddy/routes/<domain>/*.caddy;
+# ---- each service owns one route file in there. (Same function in serveradmin/install.sh.)
+caddy_route() {  # <domain> <route-file-name> <route text>
+  local d="$1" name="$2" route="$3" cf="${CADDYFILE:-/etc/caddy/Caddyfile}"
+  local dir="${CADDY_ROUTES:-/etc/caddy/routes}/$1"
+  if [ -z "${CADDYFILE:-}" ] && ! command -v caddy > /dev/null; then
+    apt-get install -y -qq debian-keyring debian-archive-keyring apt-transport-https gnupg curl > /dev/null
+    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+      | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+      > /etc/apt/sources.list.d/caddy-stable.list
+    apt-get update -qq && apt-get install -y -qq caddy > /dev/null
+  fi
+  mkdir -p "$dir"
+  printf '%s\n' "$route" > "$dir/$name"
+  if [ -f "$cf" ] && grep -q "The Caddyfile is an easy way to configure" "$cf"; then
+    cp "$cf" "$cf.bak.$(date +%s)"   # the stock example file (serves :80): replace it
+    : > "$cf"
+  fi
+  touch "$cf"
+  if ! grep -qF "import $dir/*.caddy" "$cf"; then
+    cp "$cf" "$cf.bak.$(date +%s)"
+    python3 - "$cf" "$d" "$dir" <<'PY'
+import re, sys
+cf, domain, rdir = sys.argv[1:]
+text = open(cf).read()
+imp = f"\timport {rdir}/*.caddy\n"
+m = re.search(r"(?ms)^" + re.escape(domain) + r"\s*\{\n(.*?)^\}[ \t]*\n?", text)
+if m:
+    body = m.group(1)
+    # An older ImageGen install proxied the whole domain here: move that to a route file.
+    old = re.compile(r"(?m)^[ \t]*reverse_proxy 127\.0\.0\.1:8090[ \t]*\n")
+    if old.search(body):
+        body = old.sub("", body)
+        with open(f"{rdir}/50-imggen.caddy", "w") as f:
+            f.write("handle {\n\treverse_proxy 127.0.0.1:8090\n}\n")
+    text = text[:m.start()] + f"{domain} {{\n{body}{imp}}}\n" + text[m.end():]
+else:
+    text = text.rstrip("\n") + ("\n\n" if text.strip() else "") + f"{domain} {{\n\tencode gzip\n{imp}}}\n"
+open(cf, "w").write(text)
+PY
+  fi
+  caddy validate --config "$cf" --adapter caddyfile > /dev/null 2>&1 \
+    || { echo "!! Caddy rejected $cf:"; caddy validate --config "$cf" --adapter caddyfile; exit 1; }
+  [ -n "${CADDYFILE:-}" ] && return 0
+  systemctl reload caddy 2>/dev/null || systemctl restart caddy
+  if command -v ufw > /dev/null && ufw status | grep -q "Status: active"; then
+    ufw allow 80/tcp > /dev/null; ufw allow 443/tcp > /dev/null
+  fi
+}
+
 echo "==> Packages"
 apt-get update -qq
 apt-get install -y -qq python3 python3-venv python3-pip curl ca-certificates debian-keyring \
@@ -85,32 +136,9 @@ systemctl restart colabimggen
 
 if [ "$CADDY" = 1 ]; then
   echo "==> Caddy (HTTPS for $DOMAIN)"
-  if ! command -v caddy > /dev/null; then
-    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
-      | gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
-    curl -1sLf https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
-      > /etc/apt/sources.list.d/caddy-stable.list
-    apt-get update -qq && apt-get install -y -qq caddy > /dev/null
-  fi
-  CF=/etc/caddy/Caddyfile
-  if [ -f "$CF" ] && grep -q "The Caddyfile is an easy way to configure" "$CF"; then
-    cp "$CF" "$CF.bak.$(date +%s)"   # the stock example file (serves :80): replace it
-    : > "$CF"
-  fi
-  if ! grep -q "^$DOMAIN" "$CF" 2>/dev/null; then
-    cat >> "$CF" <<EOF
-
-$DOMAIN {
-	encode gzip
+  caddy_route "$DOMAIN" 50-imggen.caddy "handle {
 	reverse_proxy 127.0.0.1:8090
-}
-EOF
-  fi
-  caddy validate --config "$CF" --adapter caddyfile > /dev/null
-  systemctl reload caddy || systemctl restart caddy
-  if command -v ufw > /dev/null && ufw status | grep -q "Status: active"; then
-    ufw allow 80/tcp > /dev/null; ufw allow 443/tcp > /dev/null
-  fi
+}"
   URL="https://$DOMAIN"
 else
   URL="https://$DOMAIN  (point your proxy at http://127.0.0.1:8090)"

@@ -9,3 +9,9 @@ follow `docs/AI_INSTRUCTIONS.md`: edit `docs/data/boards.csv`, save the photo to
 To install, deploy or update the ImageGen backend on the user's Ubuntu server, follow
 `colabimagegen/DEPLOY_SERVER.md` step by step. Manage models, LoRAs and tokens through the API with
 `colabimagegen/backend/imggenctl.py`. Never commit the API key or tokens.
+
+## Server Admin API (`serveradmin/`)
+Install it with `serveradmin/install.sh` only when the user asks (step 3b of `colabimagegen/DEPLOY_SERVER.md`).
+Once it is installed and the user gives you `SRVADMIN_URL` and `SRVADMIN_KEY`, manage the server with
+`serveradmin/srvctl.py` (exec, run/follow/send for long or prompting jobs, get/put files). Pass the key
+through the environment only: never commit it or write it into a file in the repository.

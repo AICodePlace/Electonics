@@ -137,3 +137,8 @@ Starts a Colab L4 GPU with SDXL photo models and LoRAs, then generates images un
 You can drive it from your laptop (terminal menu or web UI), or from your phone through your own Ubuntu server, with auto-stop.
 Download [ImageGen.apk](https://github.com/AICodePlace/electonics/releases/download/imagegen-latest/ImageGen.apk).
 See [`colabimagegen/README.md`](colabimagegen/README.md) and [`colabimagegen/backend/README.md`](colabimagegen/backend/README.md).
+
+# Server Admin API (`serveradmin/`)
+A key-protected HTTPS API that runs commands, long jobs and file transfers on your Ubuntu server, like an SSH login.
+It can share the ImageGen domain (`https://<domain>/srvadmin`). Use it with `serveradmin/srvctl.py`.
+See [`serveradmin/README.md`](serveradmin/README.md), including its security notes.
