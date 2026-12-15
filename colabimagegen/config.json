@@ -1,0 +1,34 @@
+{
+  "default_model": "juggernaut-xl",
+  "tunnel": "cloudflared",
+  "sdxl_fp16_vae_fix": true,
+
+  "models": {
+    "juggernaut-xl": {"source": "RunDiffusion/Juggernaut-XL-v9", "arch": "sdxl"},
+    "realvis-xl-v5": {"source": "SG161222/RealVisXL_V5.0", "arch": "sdxl"},
+    "sdxl-base": {"source": "stabilityai/stable-diffusion-xl-base-1.0", "arch": "sdxl"},
+    "realistic-vision-v6": {"source": "SG161222/Realistic_Vision_V6.0_B1_noVAE", "arch": "sd15",
+                            "vae": "stabilityai/sd-vae-ft-mse"}
+  },
+
+  "loras": {
+    "detail-tweaker-xl": {
+      "source": "https://huggingface.co/imagepipeline/Detail-Tweaker-XL/resolve/main/239209ad-d39d-471f-805e-3af555ca5681.safetensors",
+      "arch": "sdxl",
+      "default_weight": 1.0
+    }
+  },
+
+  "defaults": {
+    "negative_prompt": "lowres, blurry, bad anatomy, bad hands, extra fingers, deformed, watermark, text, logo, cartoon, 3d render, painting",
+    "steps": 30,
+    "cfg": 5.5,
+    "width": 832,
+    "height": 1216,
+    "scheduler": "dpmpp_2m_karras"
+  },
+
+  "arch_defaults": {
+    "sd15": {"width": 512, "height": 768, "cfg": 6.0}
+  }
+}

@@ -1,0 +1,504 @@
+#!/usr/bin/env python3
+"""Image generation server. Runs on the Colab GPU VM, started by bootstrap.sh.
+
+Keeps one Stable Diffusion pipeline in GPU memory and serves it two ways:
+  * Gradio web UI on 127.0.0.1:7860, published through a Cloudflare quick tunnel
+    (or a Gradio share link), protected by a username and password.
+  * A small JSON API on 127.0.0.1:7861, reachable only from inside the VM.
+    The laptop script talks to it through `colab exec`.
+"""
+import gc
+import json
+import os
+import random
+import re
+import secrets
+import subprocess
+import threading
+import time
+import traceback
+import uuid
+from pathlib import Path
+
+BASE = Path(os.environ.get("IMGGEN_HOME", "/content/imggen"))
+OUT = Path(os.environ.get("IMGGEN_OUTPUTS", "/content/outputs"))
+MODELS_DIR = BASE / "models"
+LORAS_DIR = BASE / "loras"
+for d in (OUT, MODELS_DIR, LORAS_DIR):
+    d.mkdir(parents=True, exist_ok=True)
+os.environ.setdefault("HF_HOME", str(BASE / "hf"))
+
+import requests  # noqa: E402
+import torch  # noqa: E402
+import uvicorn  # noqa: E402
+import gradio as gr  # noqa: E402
+from fastapi import Body, FastAPI  # noqa: E402
+from PIL.PngImagePlugin import PngInfo  # noqa: E402
+from diffusers import (  # noqa: E402
+    AutoencoderKL,
+    DPMSolverMultistepScheduler,
+    EulerAncestralDiscreteScheduler,
+    EulerDiscreteScheduler,
+    StableDiffusionPipeline,
+    StableDiffusionXLPipeline,
+    UniPCMultistepScheduler,
+)
+
+DEVICE = os.environ.get("IMGGEN_DEVICE", "cuda")
+DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
+HF_TOKEN = os.environ.get("HF_TOKEN") or None
+CIVITAI_TOKEN = os.environ.get("CIVITAI_TOKEN") or None
+UI_USER = os.environ.get("IMGGEN_UI_USER") or "admin"
+UI_PASS = os.environ.get("IMGGEN_UI_PASSWORD") or secrets.token_urlsafe(9)
+
+
+# ---------------------------------------------------------------- config
+def load_config():
+    cfg = json.loads((BASE / "config.json").read_text())
+    extra = BASE / "user_additions.json"
+    if extra.exists():
+        add = json.loads(extra.read_text())
+        cfg["models"].update(add.get("models", {}))
+        cfg["loras"].update(add.get("loras", {}))
+    return cfg
+
+
+def save_addition(kind, name, entry):
+    path = BASE / "user_additions.json"
+    add = json.loads(path.read_text()) if path.exists() else {"models": {}, "loras": {}}
+    add.setdefault(kind, {})[name] = entry
+    path.write_text(json.dumps(add, indent=2))
+    CFG[kind][name] = entry
+
+
+CFG = load_config()
+
+SCHEDULERS = {
+    "dpmpp_2m_karras": (DPMSolverMultistepScheduler, {"use_karras_sigmas": True}),
+    "dpmpp_2m_sde_karras": (DPMSolverMultistepScheduler,
+                            {"use_karras_sigmas": True, "algorithm_type": "sde-dpmsolver++"}),
+    "euler_a": (EulerAncestralDiscreteScheduler, {}),
+    "euler": (EulerDiscreteScheduler, {}),
+    "unipc": (UniPCMultistepScheduler, {}),
+}
+
+
+# ---------------------------------------------------------------- downloads
+def _safe(name):
+    return re.sub(r"[^A-Za-z0-9_]", "_", name)
+
+
+def fetch(source, dest_dir, name):
+    """Return a local path for `source`: an existing file, an http(s) URL
+    (Civitai, Hugging Face resolve links, anything) or 'hf:owner/repo/file'."""
+    p = Path(source.removeprefix("file:"))
+    if p.is_absolute() and p.exists():
+        return p
+    dest = Path(dest_dir) / f"{_safe(name)}.safetensors"
+    if dest.exists() and dest.stat().st_size > 0:
+        return dest
+    if source.startswith("hf:"):
+        from huggingface_hub import hf_hub_download
+        owner_repo, filename = source[3:].rsplit("/", 1)
+        return Path(hf_hub_download(owner_repo, filename, token=HF_TOKEN))
+    headers = {"User-Agent": "imggen"}
+    if "civitai.com" in source and CIVITAI_TOKEN:
+        headers["Authorization"] = f"Bearer {CIVITAI_TOKEN}"
+    if "huggingface.co" in source and HF_TOKEN:
+        headers["Authorization"] = f"Bearer {HF_TOKEN}"
+    tmp = dest.with_suffix(".part")
+    with requests.get(source, headers=headers, stream=True, timeout=60, allow_redirects=True) as r:
+        if r.status_code in (401, 403):
+            raise RuntimeError(f"Download refused ({r.status_code}). Set CIVITAI_TOKEN / HF_TOKEN on the laptop.")
+        r.raise_for_status()
+        with open(tmp, "wb") as f:
+            for chunk in r.iter_content(8 << 20):
+                f.write(chunk)
+    tmp.rename(dest)
+    return dest
+
+
+def _is_file_source(src):
+    return src.startswith(("http://", "https://", "hf:", "file:", "/")) or src.endswith((".safetensors", ".ckpt"))
+
+
+# ---------------------------------------------------------------- engine
+class Engine:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.pipe = None
+        self.model = None
+        self.arch = None
+        self.base_sched = None
+        self.loaded_loras = {}  # config name -> adapter name
+        self.status = "starting"
+        self.error = None
+        self.jobs = {}
+
+    # -- model
+    def load(self, name):
+        with self.lock:
+            if name not in CFG["models"]:
+                raise ValueError(f"Unknown model '{name}'. Known: {', '.join(CFG['models'])}")
+            self.status = f"loading model {name}"
+            self.error = None
+            try:
+                self.pipe = None
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+                m = CFG["models"][name]
+                arch = m.get("arch", "sdxl")
+                cls = StableDiffusionXLPipeline if arch == "sdxl" else StableDiffusionPipeline
+                kw = {"torch_dtype": DTYPE}
+                if arch != "sdxl":
+                    kw.update(safety_checker=None, requires_safety_checker=False)
+                vae = m.get("vae")
+                if vae is None and arch == "sdxl" and CFG.get("sdxl_fp16_vae_fix", True):
+                    vae = "madebyollin/sdxl-vae-fp16-fix"
+                if vae:
+                    kw["vae"] = AutoencoderKL.from_pretrained(vae, torch_dtype=DTYPE, token=HF_TOKEN)
+                src = m["source"]
+                if _is_file_source(src):
+                    path = fetch(src, MODELS_DIR, name)
+                    pipe = cls.from_single_file(str(path), **kw)
+                else:
+                    try:
+                        if DTYPE != torch.float16:
+                            raise ValueError
+                        pipe = cls.from_pretrained(src, variant="fp16", token=HF_TOKEN, **kw)
+                    except Exception:
+                        pipe = cls.from_pretrained(src, token=HF_TOKEN, **kw)
+                pipe.to(DEVICE)
+                pipe.vae.enable_slicing()
+                self.pipe, self.model, self.arch = pipe, name, arch
+                self.base_sched = pipe.scheduler.config
+                self.loaded_loras = {}
+                self.status = "ready"
+            except Exception as e:
+                self.status = "error"
+                self.error = f"Loading {name} failed: {e}"
+                traceback.print_exc()
+                raise
+
+    # -- loras
+    def apply_loras(self, loras):
+        names, weights = [], []
+        for name, weight in loras:
+            if name not in CFG["loras"]:
+                raise ValueError(f"Unknown LoRA '{name}'. Known: {', '.join(CFG['loras']) or 'none'}")
+            entry = CFG["loras"][name]
+            if entry.get("arch", self.arch) != self.arch:
+                raise ValueError(f"LoRA '{name}' is for {entry.get('arch')}, the model is {self.arch}")
+            if name not in self.loaded_loras:
+                self.status = f"loading LoRA {name}"
+                path = fetch(entry["source"], LORAS_DIR, name)
+                adapter = _safe(name)
+                self.pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
+                self.loaded_loras[name] = adapter
+            names.append(self.loaded_loras[name])
+            weights.append(float(weight))
+        if names:
+            self.pipe.enable_lora()
+            self.pipe.set_adapters(names, adapter_weights=weights)
+        elif self.loaded_loras:
+            self.pipe.disable_lora()
+
+    # -- generation
+    def generate(self, params, on_image=None):
+        with self.lock:
+            try:
+                want = params.get("model") or self.model or CFG["default_model"]
+                if self.pipe is None or want != self.model:
+                    self.load(want)
+                arch_defaults = CFG.get("arch_defaults", {}).get(self.arch, {})
+                d = {**CFG["defaults"], **arch_defaults,
+                     **{k: v for k, v in params.items() if v not in (None, "")}}
+                loras = d.get("loras") or []
+                loras = [(x["name"], x.get("weight", CFG["loras"].get(x["name"], {}).get("default_weight", 1.0)))
+                         if isinstance(x, dict) else (x[0], x[1]) for x in loras]
+                self.apply_loras(loras)
+                sched_cls, sched_kw = SCHEDULERS.get(d.get("scheduler"), SCHEDULERS["dpmpp_2m_karras"])
+                self.pipe.scheduler = sched_cls.from_config(self.base_sched, **sched_kw)
+
+                seed = int(d.get("seed", -1))
+                if seed < 0:
+                    seed = random.randint(0, 2**32 - 1)
+                width = int(d["width"]) // 8 * 8
+                height = int(d["height"]) // 8 * 8
+                count = max(1, min(int(d.get("count", 1)), 8))
+                files = []
+                for i in range(count):
+                    self.status = f"generating {i + 1}/{count}"
+                    s = (seed + i) % 2**32
+                    gen = torch.Generator(DEVICE).manual_seed(s)
+                    img = self.pipe(
+                        prompt=d["prompt"],
+                        negative_prompt=d.get("negative_prompt") or None,
+                        num_inference_steps=int(d["steps"]),
+                        guidance_scale=float(d["cfg"]),
+                        width=width,
+                        height=height,
+                        generator=gen,
+                    ).images[0]
+                    meta = {"prompt": d["prompt"], "negative_prompt": d.get("negative_prompt"),
+                            "model": self.model, "loras": loras, "seed": s, "steps": int(d["steps"]),
+                            "cfg": float(d["cfg"]), "width": width, "height": height,
+                            "scheduler": d.get("scheduler")}
+                    info = PngInfo()
+                    info.add_text("parameters", json.dumps(meta))
+                    fn = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}_{s}.png"
+                    img.save(fn, pnginfo=info)
+                    files.append(str(fn))
+                    if on_image:
+                        on_image(fn)
+                self.status = "ready"
+                return {"files": files, "seed": seed, "model": self.model}
+            except Exception:
+                self.status = "ready" if self.pipe is not None else "error"
+                raise
+
+    def submit(self, params):
+        job = uuid.uuid4().hex[:8]
+        self.jobs[job] = {"status": "queued", "files": [], "error": None}
+
+        def run():
+            self.jobs[job]["status"] = "running"
+            try:
+                self.jobs[job].update(self.generate(params), status="done")
+            except Exception as e:
+                traceback.print_exc()
+                self.jobs[job].update(status="error", error=str(e))
+
+        threading.Thread(target=run, daemon=True).start()
+        return job
+
+
+ENGINE = Engine()
+TUNNEL = {"url": None}
+
+
+def gpu_info():
+    if not torch.cuda.is_available():
+        return "no GPU"
+    free, total = torch.cuda.mem_get_info()
+    return f"{torch.cuda.get_device_name(0)}, {(total - free) / 2**30:.1f}/{total / 2**30:.1f} GB used"
+
+
+def list_outputs(limit=60):
+    files = sorted(OUT.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return [str(p) for p in files[:limit]]
+
+
+# ---------------------------------------------------------------- JSON API (VM-local only)
+api = FastAPI()
+
+
+@api.get("/status")
+def api_status():
+    return {"status": ENGINE.status, "error": ENGINE.error, "model": ENGINE.model, "arch": ENGINE.arch,
+            "loaded_loras": list(ENGINE.loaded_loras), "gpu": gpu_info(),
+            "ui_url": TUNNEL["url"], "ui_user": UI_USER, "ui_password": UI_PASS,
+            "models": {k: v.get("arch", "sdxl") for k, v in CFG["models"].items()},
+            "loras": {k: {"arch": v.get("arch", "sdxl"), "default_weight": v.get("default_weight", 1.0)}
+                      for k, v in CFG["loras"].items()},
+            "default_model": CFG["default_model"], "defaults": CFG["defaults"],
+            "schedulers": list(SCHEDULERS)}
+
+
+@api.post("/generate")
+def api_generate(params: dict = Body(...)):
+    return {"job": ENGINE.submit(params)}
+
+
+@api.get("/job/{job}")
+def api_job(job: str):
+    return ENGINE.jobs.get(job, {"status": "unknown"})
+
+
+@api.post("/load")
+def api_load(body: dict = Body(...)):
+    def run():
+        try:
+            ENGINE.load(body["model"])
+        except Exception:
+            pass
+    threading.Thread(target=run, daemon=True).start()
+    return {"ok": True}
+
+
+@api.post("/add")
+def api_add(body: dict = Body(...)):
+    kind = body["kind"]  # "models" or "loras"
+    entry = {"source": body["source"], "arch": body.get("arch", "sdxl")}
+    if kind == "loras":
+        entry["default_weight"] = float(body.get("weight", 1.0))
+    save_addition(kind, body["name"], entry)
+    return {"ok": True}
+
+
+@api.get("/outputs")
+def api_outputs():
+    return {"files": list_outputs(500)}
+
+
+# ---------------------------------------------------------------- Gradio UI
+def parse_lora_text(selected, text):
+    weights = {}
+    for part in re.split(r"[,\n]", text or ""):
+        if ":" in part:
+            n, w = part.rsplit(":", 1)
+            try:
+                weights[n.strip()] = float(w)
+            except ValueError:
+                pass
+    names = list(dict.fromkeys(list(selected or []) + list(weights)))
+    return [(n, weights.get(n, CFG["loras"].get(n, {}).get("default_weight", 1.0))) for n in names]
+
+
+def build_ui():
+    dfl = CFG["defaults"]
+
+    def ui_generate(prompt, neg, model, lora_sel, lora_text, steps, cfg, w, h, sched, seed, count):
+        if not prompt.strip():
+            raise gr.Error("Write a prompt first.")
+        params = {"prompt": prompt, "negative_prompt": neg, "model": model,
+                  "loras": [list(x) for x in parse_lora_text(lora_sel, lora_text)],
+                  "steps": steps, "cfg": cfg, "width": w, "height": h, "scheduler": sched,
+                  "seed": int(seed), "count": int(count)}
+        try:
+            res = ENGINE.generate(params)
+        except Exception as e:
+            raise gr.Error(str(e))
+        return res["files"], f"Seed {res['seed']} · {res['model']} · saved to {OUT}", res["seed"]
+
+    def refresh():
+        return (gr.update(choices=list(CFG["models"]), value=ENGINE.model or CFG["default_model"]),
+                gr.update(choices=list(CFG["loras"])),
+                f"Status: {ENGINE.status} · model: {ENGINE.model} · {gpu_info()}"
+                + (f"\n\nError: {ENGINE.error}" if ENGINE.error else ""))
+
+    def add_model(name, source, arch):
+        if not name or not source:
+            raise gr.Error("Name and source are required.")
+        save_addition("models", name.strip(), {"source": source.strip(), "arch": arch})
+        return refresh()
+
+    def add_lora(name, source, arch, weight, upload):
+        if not name:
+            raise gr.Error("Name is required.")
+        if upload is not None:
+            dest = LORAS_DIR / f"{_safe(name)}.safetensors"
+            src_path = upload if isinstance(upload, str) else upload.name
+            Path(dest).write_bytes(Path(src_path).read_bytes())
+            source = str(dest)
+        if not source:
+            raise gr.Error("Give a URL or upload a .safetensors file.")
+        save_addition("loras", name.strip(),
+                      {"source": source.strip(), "arch": arch, "default_weight": float(weight)})
+        return refresh()
+
+    with gr.Blocks(title="Colab ImageGen") as demo:
+        gr.Markdown("## Colab ImageGen")
+        with gr.Tab("Generate"):
+            with gr.Row():
+                with gr.Column(scale=2):
+                    prompt = gr.Textbox(label="Prompt", lines=4)
+                    neg = gr.Textbox(label="Negative prompt", lines=2, value=dfl.get("negative_prompt", ""))
+                    with gr.Row():
+                        model = gr.Dropdown(list(CFG["models"]), value=CFG["default_model"], label="Model")
+                        sched = gr.Dropdown(list(SCHEDULERS), value=dfl["scheduler"], label="Sampler")
+                    lora_sel = gr.CheckboxGroup(list(CFG["loras"]), label="LoRAs (default weight)")
+                    lora_text = gr.Textbox(label="LoRA weights, optional (name:weight, ...)",
+                                           placeholder="detail-tweaker-xl:0.8")
+                    with gr.Row():
+                        steps = gr.Slider(1, 80, value=dfl["steps"], step=1, label="Steps")
+                        cfg = gr.Slider(1, 15, value=dfl["cfg"], step=0.5, label="CFG")
+                    with gr.Row():
+                        w = gr.Slider(512, 1536, value=dfl["width"], step=64, label="Width")
+                        h = gr.Slider(512, 1536, value=dfl["height"], step=64, label="Height")
+                    with gr.Row():
+                        seed = gr.Number(value=-1, precision=0, label="Seed (-1 = random)")
+                        count = gr.Slider(1, 8, value=1, step=1, label="Images")
+                    go = gr.Button("Generate", variant="primary")
+                with gr.Column(scale=3):
+                    gallery = gr.Gallery(label="Result", height=720, columns=2)
+                    info = gr.Markdown()
+                    last_seed = gr.Number(visible=False)
+            go.click(ui_generate, [prompt, neg, model, lora_sel, lora_text, steps, cfg, w, h, sched, seed, count],
+                     [gallery, info, last_seed])
+            prompt.submit(ui_generate, [prompt, neg, model, lora_sel, lora_text, steps, cfg, w, h, sched, seed,
+                                        count], [gallery, info, last_seed])
+        with gr.Tab("History"):
+            hist = gr.Gallery(columns=4, height=800)
+            gr.Button("Refresh").click(lambda: list_outputs(), None, hist)
+        with gr.Tab("Models & LoRAs"):
+            status_md = gr.Markdown()
+            gr.Button("Refresh status").click(refresh, None, [model, lora_sel, status_md])
+            gr.Markdown("### Add a model\nSource: a Hugging Face repo in diffusers format "
+                        "(`owner/repo`), or a direct link to a `.safetensors` checkpoint "
+                        "(Civitai download links work when CIVITAI_TOKEN is set).")
+            with gr.Row():
+                m_name = gr.Textbox(label="Name")
+                m_src = gr.Textbox(label="Source")
+                m_arch = gr.Radio(["sdxl", "sd15"], value="sdxl", label="Type")
+            gr.Button("Add model").click(add_model, [m_name, m_src, m_arch], [model, lora_sel, status_md])
+            gr.Markdown("### Add a LoRA\nA URL or an uploaded `.safetensors` file.")
+            with gr.Row():
+                l_name = gr.Textbox(label="Name")
+                l_src = gr.Textbox(label="URL")
+                l_arch = gr.Radio(["sdxl", "sd15"], value="sdxl", label="Type")
+                l_w = gr.Slider(-2, 2, value=1.0, step=0.05, label="Default weight")
+            l_up = gr.File(label="or upload .safetensors", file_types=[".safetensors"])
+            gr.Button("Add LoRA").click(add_lora, [l_name, l_src, l_arch, l_w, l_up], [model, lora_sel, status_md])
+        demo.load(refresh, None, [model, lora_sel, status_md])
+    return demo
+
+
+# ---------------------------------------------------------------- tunnel
+def start_cloudflared(port):
+    binary = BASE / "cloudflared"
+    if not binary.exists():
+        print("cloudflared missing; no public URL")
+        return
+    proc = subprocess.Popen([str(binary), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+    def reader():
+        for line in proc.stdout:
+            m = re.search(r"https://[-a-z0-9]+\.trycloudflare\.com", line)
+            if m and not TUNNEL["url"]:
+                TUNNEL["url"] = m.group(0)
+                print("UI URL:", TUNNEL["url"], flush=True)
+    threading.Thread(target=reader, daemon=True).start()
+
+
+def main():
+    (BASE / "server.pid").write_text(str(os.getpid()))
+    server = uvicorn.Server(uvicorn.Config(api, host="127.0.0.1", port=7861, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+
+    def preload():
+        try:
+            ENGINE.load(CFG["default_model"])
+        except Exception:
+            pass
+    threading.Thread(target=preload, daemon=True).start()
+
+    demo = build_ui()
+    demo.queue(default_concurrency_limit=1)
+    use_gradio_share = CFG.get("tunnel", "cloudflared") == "gradio"
+    demo.launch(server_name="127.0.0.1", server_port=7860, auth=(UI_USER, UI_PASS),
+                share=use_gradio_share, prevent_thread_lock=True, show_error=True,
+                allowed_paths=[str(OUT)])
+    if use_gradio_share:
+        TUNNEL["url"] = demo.share_url
+    else:
+        start_cloudflared(7860)
+    print("server ready", flush=True)
+    while True:
+        time.sleep(3600)
+
+
+if __name__ == "__main__":
+    main()

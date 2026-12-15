@@ -1,0 +1,87 @@
+# Colab ImageGen (`colabimagegen/`)
+
+This runs photorealistic Stable Diffusion models with LoRAs on a Google Colab GPU (L4 by default) and controls them from your laptop.
+You can type prompts in a terminal menu, or use a web UI that has a password.
+The session stays up, with the model kept loaded, until you stop it.
+
+There is no content filter. SDXL has no safety checker, and the one in SD 1.5 is turned off.
+You are responsible for what you generate and for following the law and Colab's terms.
+
+## What you need
+- Linux or macOS. The Colab CLI does not run on Windows; use WSL there.
+- The Colab CLI, logged in: `uv tool install google-colab-cli` or `pip install google-colab-cli`.
+- A Colab plan that gives you an L4. Pay-as-you-go or Pro is enough. On the free tier, use `T4`.
+
+## Quick start
+```bash
+cd colabimagegen
+python3 imggen.py          # interactive menu: pick 1 first
+```
+Option **1** does all of this:
+1. It creates a session called `imggen` (`colab new -s imggen --gpu L4`).
+2. It installs diffusers, gradio and the other packages. This takes about 3–5 minutes on the first run.
+3. It downloads and loads the default model.
+4. It prints the **web UI link, user name and password**. The link goes through a Cloudflare tunnel.
+
+After that:
+- Option **2** asks for a prompt, generates it, then downloads the image to `colabimagegen/outputs/` and opens it.
+  An empty prompt repeats the last one with a new seed.
+- Option **9** stops the session and releases the GPU. **Option 0 only quits the menu: the GPU keeps running and keeps using compute units.**
+
+### Without the menu
+```bash
+python3 imggen.py up --gpu L4 --open                 # start everything and open the web UI
+python3 imggen.py gen "photo of an old fisherman, 85mm, golden hour" -n 2
+python3 imggen.py gen "..." --model realvis-xl-v5 --lora detail-tweaker-xl:0.8 --size 1216x832 --seed 42
+python3 imggen.py ui                                 # show the link and password again
+python3 imggen.py stop
+```
+
+## Models and LoRAs
+These are set in `config.json`:
+
+| name | type | notes |
+|---|---|---|
+| `juggernaut-xl` (default) | SDXL | Juggernaut XL v9, photoreal |
+| `realvis-xl-v5` | SDXL | RealVisXL V5.0, photoreal |
+| `sdxl-base` | SDXL | the original base model |
+| `realistic-vision-v6` | SD 1.5 | Realistic Vision 6, smaller and faster |
+| LoRA `detail-tweaker-xl` | SDXL | adds detail; use weights from -1 to 2 |
+
+To add more, use one of these:
+- **`config.json`**. A `source` can be a Hugging Face repo in diffusers format (`owner/repo`), a direct `.safetensors` link,
+  or `hf:owner/repo/file.safetensors`. After editing, run menu option 8 (restart server).
+- **Menu option 4**. It adds a model or a LoRA from a URL, or uploads a LoRA file from your laptop.
+- **The web UI's "Models & LoRAs" tab**. It does the same, and it also takes a dropped `.safetensors` file.
+
+Additions made from the menu or the web UI are kept on the VM until the session is stopped.
+To keep them for good, add them to `config.json`.
+
+**Civitai** download links (`https://civitai.com/api/download/models/<id>`) need an API key, and so do gated Hugging Face models.
+Set them on the laptop before option 1. They are sent only to the VM:
+```bash
+export CIVITAI_TOKEN=...   # civitai.com → Account settings → API keys
+export HF_TOKEN=...        # only for gated Hugging Face models
+```
+
+Optional settings:
+- `IMGGEN_UI_PASSWORD` and `IMGGEN_UI_USER` set the web UI login. By default the user is `admin` and the password is random.
+- `IMGGEN_SESSION` sets the session name.
+- `IMGGEN_OUT` sets the local image folder.
+
+## How it works
+- `imggen.py` (laptop) uses only `colab exec` / `download` / `upload` / `new` / `stop`.
+  It writes `remote/` to `/content/imggen` on the VM and starts `bootstrap.sh` in the background.
+- `remote/server.py` (VM) keeps one pipeline in GPU memory and serves two things:
+  - the Gradio UI on port 7860, made public through a `trycloudflare.com` tunnel, with a login;
+  - a JSON API on `127.0.0.1:7861`, reachable only inside the VM. The laptop calls it through `colab exec`.
+- Images are saved as PNGs in `/content/outputs`. The prompt, seed, model and LoRAs are stored in the PNG metadata.
+  Menu option 5 downloads all of them.
+
+If Cloudflare is blocked, set `"tunnel": "gradio"` in `config.json` to use a `gradio.live` share link instead.
+
+## Troubleshooting
+- **No L4 available**: start with `python3 imggen.py up --gpu T4`. SDXL fits on a T4 but is about 2–3 times slower.
+- **Something failed**: menu option 7 shows the install and server logs.
+- **Black images with SDXL**: this is handled by the fp16 VAE fix (`sdxl_fp16_vae_fix`). Keep that setting `true`.
+- **Prompts longer than about 75 tokens** are cut off by the CLIP text encoder. Put the important words first.
