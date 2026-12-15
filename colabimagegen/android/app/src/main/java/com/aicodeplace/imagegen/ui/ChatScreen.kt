@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,6 +66,7 @@ fun ChatScreen(vm: AppViewModel) {
         if (vm.replying) add(ChatMsg("assistant", vm.replyText.ifBlank { "…" }))
     }
     LaunchedEffect(shown.size, vm.replyText.length) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
+    LaunchedEffect(m?.name, m?.isReady) { if (m?.isReady == true) showModel = false }
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -80,12 +82,11 @@ fun ChatScreen(vm: AppViewModel) {
                     Icon(if (showModel) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, "Chat model")
                 }
             }
-            if (showModel || m?.isBusy == true) {
+            if (showModel || m?.isBusy == true) Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                 LlmModelCard(
                     vm, "Chat model", vm.llmsFor("chat"), m,
-                    "It uses the whole GPU: while it runs, images and videos can't be made, and the image " +
-                        "model is unloaded. Stop it when you are done chatting. The first start in a GPU " +
-                        "session downloads it (a few minutes).",
+                    "Uses the whole GPU: images and videos wait until you stop it. The first start in a " +
+                        "GPU session downloads it (a few minutes).",
                 ) { vm.selectChatModel(it) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

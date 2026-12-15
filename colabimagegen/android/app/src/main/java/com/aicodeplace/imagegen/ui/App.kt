@@ -92,7 +92,7 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
                     Triple(Tab.VIDEO, "Video", Icons.Outlined.Movie),
-                    Triple(Tab.PROMPT_AI, "Prompt AI", Icons.Outlined.Lightbulb),
+                    Triple(Tab.PROMPT_AI, "Prompt", Icons.Outlined.Lightbulb),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
                 ).forEach { (t, label, icon) ->
