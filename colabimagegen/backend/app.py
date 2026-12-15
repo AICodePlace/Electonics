@@ -101,7 +101,7 @@ def retry(fn, what, tries=4):
             if i == tries - 1:
                 event("error", "colab", f"{what}: {e}. Gave up after {tries} tries.")
                 raise
-            event("warn", "colab", f"{what}: {e}. Trying again ({i + 2} of {tries}).")
+            print(f"[colab] {what}: {e}. Trying again ({i + 2} of {tries}).", flush=True)
 
 
 CATALOG = Catalog(DATA, Path(__file__).resolve().parent.parent / "config.json")
@@ -279,8 +279,10 @@ class Backend:
         if self.state != "ready":
             raise HTTPException(409, "The GPU session is not ready. Start it first.")
         jid = uuid.uuid4().hex[:10]
+        video = CATALOG.is_video_model(params.get("model"))
         self.jobs[jid] = {"status": "queued", "progress": "queued", "images": [], "error": None,
-                          "created": time.time()}
+                          "created": time.time(), "kind": "video" if video else "image",
+                          "prompt": str(params.get("prompt", ""))[:200], "model": params.get("model")}
         self.last_activity = time.time()
         threading.Thread(target=self._run_job, args=(jid, params), daemon=True).start()
         return jid
@@ -305,36 +307,21 @@ class Backend:
             if not video:
                 event("info", "job", f"Generating {n} image{'s' if n != 1 else ''}"
                                      f"{' with ' + params['model'] if params.get('model') else ''}")
-            # Retried too: at worst a hung first try did reach the GPU and the images are made twice.
-            r = retry(lambda: imggen.api("POST", "/generate", params), "Sending the job", tries=3)
-            if r.get("offline"):
-                raise RuntimeError("The image server is not responding.")
-            job["status"] = "running"
-            failing = None  # Colab calls can hang for a minute while the GPU is busy: keep checking
-            while True:
-                try:
-                    # Without the shared colab lock, and the VM holds the answer until the job ends (up to 15 s),
-                    # so a queue of jobs does not flood the link with checks.
-                    j = _vm_api("GET", f"/job/{r['job']}?wait=15", timeout=90)
-                    if j.get("offline"):
-                        raise RuntimeError(j.get("reason") or "The image server is not responding.")
-                    failing = None
-                except Exception as e:
-                    failing = failing or time.time()
-                    if time.time() - failing > 300:
-                        raise RuntimeError(f"Lost contact with the GPU for 5 minutes: {e}")
-                    time.sleep(3)
-                    continue
-                job["progress"] = j.get("progress", "")
-                if j["status"] in ("done", "error", "unknown"):
-                    break
-                time.sleep(2)
+            LINK.wait_ready(job)
+            params["client_id"] = jid  # the VM ignores a resend of the same job
+            r = send_to_vm("POST", "/generate", params, "Sending the job")
+            if "job" not in r:
+                raise RuntimeError(r.get("detail") or "The GPU refused the job.")
+            job["sent"] = True
+            j = LINK.follow(r["job"], "jobs", job, on_update=lambda j, snap: job.update(
+                status="running" if j["status"] == "running" else job["status"],
+                progress=(f"in the GPU queue ({j['position']} to go)" if j["status"] == "queued" else
+                          (snap["status"].get("status") or "working"))))
             if j["status"] != "done":
                 raise RuntimeError(j.get("error") or "The job was lost (did the GPU restart?).")
             job["progress"] = "downloading"
-            job["images"] = [retry(lambda f=f: self.fetch_output(f), "Copying the file", tries=3).name
-                             for f in j["files"]]
-            job.update(status="done", seed=j.get("seed"), model=j.get("model"))
+            job["images"] = [patient(lambda f=f: self.fetch_output(f), "Copying the file").name for f in j["files"]]
+            job.update(status="done", progress="", seed=j.get("seed"), model=j.get("model"))
             what = "Video" if video else f"{len(job['images'])} image{'s' if len(job['images']) != 1 else ''}"
             event("info", "job", f"{what} ready in {time.time() - t0:.0f} s")
         except Exception as e:
@@ -366,8 +353,11 @@ class Backend:
             try:
                 if self.state != "ready":
                     continue
-                st = imggen.server_status()
-                if st.get("offline"):
+                if LINK.stale_for() < 120:
+                    st = self.remote  # kept fresh by the link
+                else:
+                    st = imggen.server_status()
+                if not st or st.get("offline"):
                     if not imggen.session_alive():
                         with self.lock:
                             self.remote, self.gpu, self.started_at = {}, None, None
@@ -376,23 +366,20 @@ class Backend:
                         self.set(message="The image server is not responding.")
                     continue
                 self.remote = st
-                self.set(message=f"Ready · {st.get('model')}" if st["status"] == "ready" else
-                         st["status"].capitalize() + "...")
+                self.set(message=f"Ready · {st.get('model')}" if st.get("status") == "ready" else
+                         str(st.get("status") or "working").capitalize() + "...")
                 if time.time() - self.last_sync > SYNC_EVERY:
                     self.sync_images()
                 minutes = self.settings["auto_stop_minutes"]
                 if minutes > 0 and self.idle_seconds() > minutes * 60:
                     event("info", "session", f"No images for {minutes:g} min: stopping the GPU by itself.")
                     self.stop(f"Stopped automatically after {minutes:g} minutes without use.")
-            except imggen.ColabTimeout as e:
-                event("warn", "colab", f"Background check: {e}. Will check again.")
             except Exception as e:
-                traceback.print_exc()
-                self.set(message=f"Monitor: {e}", level="warn")
+                print("monitor:", e, flush=True)  # the next round tries again; the link reports a real outage
 
     def idle_seconds(self):
         if any(j["status"] in ("queued", "running") for j in self.jobs.values()) or \
-                any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()):
+                any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()):  # chat too
             return 0
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
@@ -414,7 +401,8 @@ class Backend:
             "ui_password": r.get("ui_password"),
             "jobs_running": sum(j["status"] in ("queued", "running") for j in self.jobs.values()),
             "colab_calls": (calls := imggen.running_calls()),
-            "stuck": any(c["cmd"] == "exec" and c["seconds"] >= STUCK_AFTER for c in calls),
+            "stuck": self.state == "ready" and LINK.stale_for() > 90,
+            "link": LINK.view(),
             "last_event_id": _ev_last,
             "llms": llm_view(r.get("llm") or {}),
         }
@@ -465,8 +453,7 @@ def watchdog():
             live.add(key)
             if c["cmd"] == "exec" and now - c["started"] >= STUCK_AFTER and key not in warned:
                 warned.add(key)
-                event("warn", "colab", f"A Colab call has had no answer for {STUCK_AFTER:g} s (the GPU is not "
-                                       f"responding). It is stopped and retried at {imggen.QUICK_TIMEOUT:g} s.")
+                print(f"[colab] a call has had no answer for {STUCK_AFTER:g} s", flush=True)
         warned &= live
 
 
@@ -475,6 +462,7 @@ def _startup():
     event("info", "state", "Backend started")
     threading.Thread(target=B.monitor, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
+    threading.Thread(target=LINK.run, daemon=True).start()
 
 
 @app.get("/api/health")
@@ -514,6 +502,14 @@ def generate(params: dict = Body(...)):
     return {"job": B.generate(params)}
 
 
+@app.get("/api/jobs", dependencies=[Depends(auth)])
+def jobs_list():
+    """Image and video jobs of the last hour, newest first: id, kind, status, progress, prompt, images, error."""
+    out = [{"id": k, **{f: v for f, v in j.items() if f not in ("sent",)}}
+           for k, j in sorted(B.jobs.items(), key=lambda kv: kv[1]["created"], reverse=True)]
+    return {"jobs": out}
+
+
 @app.get("/api/jobs/{jid}", dependencies=[Depends(auth)])
 def job(jid: str):
     j = B.jobs.get(jid)
@@ -526,9 +522,10 @@ def job(jid: str):
 def load_model(body: dict = Body(...)):
     if B.state != "ready":
         raise HTTPException(409, "The GPU session is not ready.")
-    imggen.api("POST", "/load", {"model": body["model"]})
     B.last_activity = time.time()
     B.remote["status"] = f"loading model {body['model']}"
+    background(lambda: send_to_vm("POST", "/load", {"model": body["model"]}, "Loading the model"),
+               f"Loading {body['model']}")
     return {"ok": True}
 
 
@@ -683,43 +680,56 @@ def _need_gpu():
         raise HTTPException(409, "Start the GPU session first (GPU tab).")
 
 
-def _llm_refresh():
-    """Fresh chat-model states from the GPU (download progress moves faster than the background check)."""
-    try:
-        v = imggen.api("GET", "/llm/status")
-        if not v.get("offline"):
-            B.remote["llm"] = v
-    except Exception as e:
-        print("llm status:", e, flush=True)
-    return llm_view()
+def _llm_mark(name, state, progress=""):
+    """Show the change at once; the link's next copy from the VM replaces it."""
+    models = B.remote.setdefault("llm", {}).setdefault("models", {})
+    models[name] = {**(models.get(name) or {}), "state": state, "progress": progress, "error": None}
 
 
 @app.get("/api/llm", dependencies=[Depends(auth)])
 def llm_list():
     """Chat models: name, role (chat | prompt), title, exclusive (needs the whole GPU), size_gb, state
     (off | starting | downloading | loading | ready | error), progress, error."""
-    return {"models": _llm_refresh() if B.state == "ready" else llm_view({})}
+    return {"models": llm_view() if B.state == "ready" else llm_view({})}
+
+
+def _llm_known(name):
+    if name not in {m["name"] for m in llm_view({})}:
+        raise HTTPException(400, f"Unknown chat model '{name}'.")
 
 
 @app.post("/api/llm/start", dependencies=[Depends(auth)])
 def llm_start(body: dict = Body(...)):
-    """{model} Download (first time in a session) and load a chat model. An exclusive one frees the GPU first."""
+    """{model} Download (first time in a session) and load a chat model. An exclusive one frees the GPU first.
+    Returns at once; follow the progress in GET /api/llm (or /api/state's llms)."""
     _need_gpu()
-    r = retry(lambda: imggen.api("POST", "/llm/start", {"name": body["model"]}), "Starting the chat model", tries=2)
-    if r.get("state") == "error":
-        raise HTTPException(409, r.get("error") or "Could not start it.")
-    event("info", "chat", f"Starting chat model {body['model']}")
+    name = body["model"]
+    _llm_known(name)
+    excl = (B.remote.get("llm") or {}).get("exclusive")
+    if excl and excl != name:
+        raise HTTPException(409, f"{excl} is using the whole GPU: stop it in the Chat tab first.")
+    _llm_mark(name, "starting")
     B.last_activity = time.time()
-    return {"models": _llm_refresh()}
+
+    def go():
+        r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
+        if r.get("state") == "error" or r.get("detail"):
+            event("error", "chat", f"{name} did not start: {r.get('error') or r.get('detail')}")
+    background(go, f"Starting {name}")
+    event("info", "chat", f"Starting chat model {name}")
+    return {"models": llm_view()}
 
 
 @app.post("/api/llm/stop", dependencies=[Depends(auth)])
 def llm_stop(body: dict = Body(...)):
-    """{model} Unload a chat model from the GPU."""
+    """{model} Unload a chat model from the GPU. Returns at once."""
     _need_gpu()
-    retry(lambda: imggen.api("POST", "/llm/stop", {"name": body["model"]}), "Stopping the chat model", tries=2)
-    event("info", "chat", f"Stopped chat model {body['model']}")
-    return {"models": _llm_refresh()}
+    name = body["model"]
+    _llm_known(name)
+    _llm_mark(name, "starting", "stopping")
+    background(lambda: send_to_vm("POST", "/llm/stop", {"name": name}, "Stopping the chat model"), f"Stopping {name}")
+    event("info", "chat", f"Stopping chat model {name}")
+    return {"models": llm_view()}
 
 
 def _vm_api(method, path, body=None, timeout=60):
@@ -734,43 +744,224 @@ def _vm_api(method, path, body=None, timeout=60):
     raise RuntimeError("No answer from the VM.")
 
 
+# ------------------------------------------------------------ the link to the GPU VM
+VM_VERSION = int(re.search(r"^SERVER_VERSION = (\d+)", (Path(__file__).resolve().parent.parent / "remote" /
+                                                        "server.py").read_text(), re.M)[1])
+
+
+def patient(fn, what, tries=6):
+    """fn(), tried again on any failure (Colab calls fail now and then), waiting a little longer each time."""
+    for i in range(tries):
+        try:
+            return fn()
+        except Exception as e:
+            if i == tries - 1:
+                raise
+            print(f"[link] {what}: {e}. Trying again.", flush=True)
+            time.sleep(3 * (i + 1))
+
+
+def background(fn, what):
+    """Run an action for the app without keeping it waiting on Colab; a failure shows in the events."""
+    def run():
+        try:
+            fn()
+        except Exception as e:
+            traceback.print_exc()
+            event("error", "job", f"{what} failed: {e}")
+    threading.Thread(target=run, daemon=True).start()
+
+
+def send_to_vm(method, path, body, what, give_up_after=240):
+    """One request to the VM, sent again while Colab calls hang. Safe for jobs: they carry a client_id the
+    VM uses to ignore a second copy. A 4xx answer is returned as {"detail": ...} and not sent again."""
+    t0, wait = time.time(), 3
+    while True:
+        try:
+            r = _vm_api(method, path, body, timeout=75)
+            reason = str(r.get("reason") or "")
+            if not r.get("offline"):
+                return r
+            if reason.startswith("HTTP Error 4"):
+                return {"detail": reason}
+            err = reason or "the image server is not responding"
+        except Exception as e:
+            err = str(e)
+        if time.time() - t0 > give_up_after or B.state != "ready":
+            raise RuntimeError(f"{what}: the GPU did not answer ({err}).")
+        print(f"[link] {what}: {err}. Sending again in {wait} s.", flush=True)
+        time.sleep(wait)
+        wait = min(wait + 3, 10)
+
+
+class VMLink:
+    """One loop keeps a fresh copy of everything on the VM (status, image/video queue, chat replies, chat
+    models) with one long-polled Colab call at a time: the VM answers when something changes, or after 15 s.
+    Jobs and the app read this copy instead of each calling the VM, so a slow Colab link costs one call."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.snap, self.sig, self.ok_at, self.active_since = None, "", 0.0, time.time()
+        self.warned, self.updating, self.last_update = False, False, 0.0
+
+    def stale_for(self):
+        return time.time() - max(self.ok_at, self.active_since)
+
+    def view(self):
+        return {"ok": self.stale_for() < 30, "seconds_since_answer": round(self.stale_for()),
+                "updating": self.updating}
+
+    def wait_change(self, timeout):
+        with self.cond:
+            self.cond.wait(timeout)
+
+    def wait_ready(self, job, limit=300):
+        """Before sending a job: wait until the link has a recent answer from the VM."""
+        t0 = time.time()
+        while self.stale_for() > 45 or self.snap is None:
+            if B.state != "ready":
+                raise RuntimeError("The GPU session is not running.")
+            if time.time() - t0 > limit:
+                raise RuntimeError("The GPU has not answered for 5 minutes (Colab). Try again, or restart it.")
+            job["progress"] = "updating the GPU server" if self.updating else "waiting for the GPU to answer"
+            self.wait_change(5)
+
+    def follow(self, vm_job, key, job, on_update):
+        """Wait for a job on the VM to end, calling on_update(job, snapshot) with every fresh copy."""
+        sent, missing = time.time(), None
+        while True:
+            with self.cond:
+                snap, ok_at = self.snap, self.ok_at
+            j = ((snap or {}).get(key) or {}).get(vm_job)
+            if j:
+                missing = None
+                on_update(j, snap)
+                if j.get("status") in ("done", "error"):
+                    return j
+            elif ok_at > sent + 1:
+                missing = missing or ok_at
+                if ok_at - missing > 60:
+                    raise RuntimeError("The GPU lost this job (did it restart?). Try again.")
+            if B.state != "ready":
+                raise RuntimeError("The GPU session stopped.")
+            if self.stale_for() > 300:
+                raise RuntimeError("Lost contact with the GPU for 5 minutes (Colab). Try again.")
+            if self.stale_for() > 30:
+                job["progress"] = "waiting for the GPU to answer (Colab is slow)"
+            self.wait_change(10)
+
+    def _failed(self, why):
+        print(f"[link] no snapshot: {why}", flush=True)
+        if self.stale_for() > 90 and not self.warned:
+            self.warned = True
+            event("warn", "colab", "The GPU has not answered for 90 s (Colab is slow). Jobs wait and continue "
+                                   "when it answers.")
+
+    def run(self):
+        was_ready = False
+        while True:
+            if B.state != "ready":
+                if was_ready:
+                    with self.cond:
+                        self.snap, self.sig, self.ok_at = None, "", 0.0
+                        self.cond.notify_all()
+                was_ready = False
+                time.sleep(2)
+                continue
+            if not was_ready:
+                was_ready, self.active_since = True, time.time()
+            try:
+                s = _vm_api("GET", f"/snapshot?since={self.sig}&wait=15", timeout=80)
+            except Exception as e:
+                self._failed(e)
+                time.sleep(3)
+                continue
+            if s.get("offline"):
+                if "404" in str(s.get("reason")):
+                    self.update_vm("has no snapshot")  # GPU server code from before this version
+                else:
+                    self._failed(s.get("reason"))
+                time.sleep(3)
+                continue
+            with self.cond:
+                self.snap, self.sig, self.ok_at = s, s.get("sig", ""), time.time()
+                self.cond.notify_all()
+            if self.warned:
+                self.warned = False
+                event("info", "colab", "The GPU answers again.")
+            B.remote = s["status"]
+            if s["status"].get("server_version") != VM_VERSION:
+                self.update_vm(f"version {s['status'].get('server_version')}")
+
+    def update_vm(self, why):
+        """Put this backend's server.py on a running VM and restart the server there (keeping its
+        environment). Only while nothing runs; it reloads the image model, and Ollama keeps its models."""
+        if self.updating or time.time() - self.last_update < 600:
+            return
+        busy = any(j.get("sent") and j["status"] not in ("done", "error") for j in B.jobs.values()) or \
+            any(j.get("sent") and j["status"] not in ("done", "error") for j in CHAT_JOBS.values())
+        st = B.remote.get("status") or ""
+        if busy or st.startswith(("generating", "loading")):
+            return
+        self.updating, self.last_update = True, time.time()
+        event("info", "session", f"Updating the GPU server code ({why}); the image model loads again (about 1 min).")
+        try:
+            import base64
+            src = (Path(__file__).resolve().parent.parent / "remote" / "server.py").read_bytes()
+            code = UPDATE_VM_CODE.replace("@HOME@", imggen.REMOTE_HOME).replace(
+                "@SRC@", base64.b64encode(src).decode()).replace("@MARK@", imggen.MARK)
+            r = _orig_colab("exec", "-s", imggen.SESSION, *imggen.exec_extra(), capture=True, stdin=code,
+                            timeout=150)
+            if imggen.MARK not in (r.stdout or ""):
+                raise RuntimeError((r.stderr or r.stdout or "no answer")[-300:])
+        except Exception as e:
+            event("warn", "session", f"Could not update the GPU server code: {e}")
+        finally:
+            self.updating = False
+
+
+UPDATE_VM_CODE = r"""
+import base64, json, os, signal, subprocess, time
+home = "@HOME@"
+open(home + "/server.py", "wb").write(base64.b64decode("@SRC@"))
+pid = open(home + "/server.pid").read().strip() if os.path.exists(home + "/server.pid") else ""
+if not pid or not os.path.exists("/proc/" + pid):
+    pid = (subprocess.run(["pgrep", "-f", "python3 server.py"], capture_output=True, text=True).stdout.split()
+           or [""])[0]
+env = dict(os.environ)
+if pid:
+    env = dict(x.split("=", 1) for x in open("/proc/%s/environ" % pid, "rb").read().decode().split("\0") if "=" in x)
+    os.kill(int(pid), signal.SIGTERM)
+    for _ in range(30):
+        if not os.path.exists("/proc/" + pid):
+            break
+        time.sleep(0.5)
+    else:
+        os.kill(int(pid), signal.SIGKILL)
+p = subprocess.Popen(["python3", "server.py"], cwd=home, env=env, stdout=open(home + "/server.log", "a"),
+                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+print("@MARK@" + json.dumps({"restarted": p.pid}))
+"""
+LINK = VMLink()
+
+
 def _run_chat(jid, name, messages, options, fmt, after=None):
     job = CHAT_JOBS[jid]
     try:
-        body = {"name": name, "messages": messages, "options": options, "format": fmt}
-        r = None
-        for i in range(3):
-            try:
-                r = _vm_api("POST", "/llm/chat", body)
-                break
-            except Exception as e:
-                if i == 2:
-                    raise RuntimeError(f"Could not send the message: {e}")
-                time.sleep(3)
-        if r.get("offline") or not r.get("job"):
-            raise RuntimeError("The GPU server is not responding.")
+        LINK.wait_ready(job)
+        r = send_to_vm("POST", "/llm/chat", {"name": name, "messages": messages, "options": options,
+                                             "format": fmt, "client_id": jid}, "Sending the message")
+        if "job" not in r:
+            raise RuntimeError(r.get("detail") or "The GPU refused the message.")
+        job["sent"] = True
         job["status"] = "running"
-        failing = None  # when the VM stopped answering (it can stall for a minute installing Ollama)
-        while True:
-            time.sleep(0.3)
-            try:
-                # The VM holds the call until there is new text (up to 6 s): fewer, fuller calls.
-                j = _vm_api("GET", f"/llm/job/{r['job']}?since={len(job['text'])}&wait=6")
-                if j.get("offline"):
-                    raise RuntimeError(j.get("reason") or "The GPU server is not responding.")
-                failing = None
-            except Exception as e:
-                failing = failing or time.time()
-                if time.time() - failing > 180:
-                    raise RuntimeError(f"The GPU stopped answering for 3 minutes: {e}")
-                job["progress"] = "waiting for the GPU (busy)"
-                time.sleep(3)
-                continue
+
+        def upd(j, snap):
             job["text"] = j.get("text") or ""
             job["progress"] = j.get("status", "")
             B.last_activity = time.time()
-            if j.get("status") in ("done", "error", "unknown"):
-                break
+        j = LINK.follow(r["job"], "llm_jobs", job, on_update=upd)
+        job["text"] = j.get("text") or job["text"]
         if j["status"] != "done":
             raise RuntimeError(j.get("error") or "The reply was lost (did the GPU restart?).")
         if after:
@@ -810,7 +1001,7 @@ def chat_job(jid: str):
     j = CHAT_JOBS.get(jid)
     if not j:
         raise HTTPException(404, "Unknown chat job.")
-    return {k: v for k, v in j.items() if k != "created"}
+    return {k: v for k, v in j.items() if k not in ("created", "sent")}
 
 
 @app.post("/api/promptai", dependencies=[Depends(auth)])
@@ -838,10 +1029,7 @@ def prompt_ai(body: dict = Body(...)):
 def push_to_vm(path, body):
     """Apply a catalog change to the running GPU too (best effort)."""
     if B.state == "ready":
-        try:
-            imggen.api("POST", path, body)
-        except Exception as e:
-            print("push to VM failed:", e, flush=True)
+        background(lambda: send_to_vm("POST", path, body, "Updating the GPU's catalog"), "Catalog update")
 
 
 def _catalog_add(kind, body, replace=False):

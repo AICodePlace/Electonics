@@ -147,6 +147,10 @@ def _is_file_source(src):
 
 
 # ---------------------------------------------------------------- engine
+# Changes when this file changes in a way the backend relies on (it updates an older VM in place).
+SERVER_VERSION = 3
+
+
 class Engine:
     def __init__(self):
         self.lock = threading.RLock()
@@ -159,6 +163,11 @@ class Engine:
         self.status = "starting"
         self.error = None
         self.jobs = {}
+        self.order = []      # job ids, oldest first
+        self.pending = {}    # job id -> params, until it runs
+        self.qlock = threading.Lock()
+        self.wake = threading.Event()
+        self.worker = None
         self.last_activity = time.time()  # used by the backend's auto-stop
 
     # -- model
@@ -387,20 +396,48 @@ class Engine:
         self.last_activity = time.time()
         return {"files": [str(fn)], "seed": seed, "model": self.model}
 
-    def submit(self, params):
-        job = uuid.uuid4().hex[:8]
-        self.jobs[job] = {"status": "queued", "files": [], "error": None}
+    def submit(self, params, client_id=None):
+        """Queue a job; they run one at a time, in order. Sending the same client_id again returns the job
+        that is already queued (the backend resends when a Colab call hangs)."""
+        job = str(client_id or uuid.uuid4().hex[:10])[:40]
+        with self.qlock:
+            if job in self.jobs:
+                return job
+            self.jobs[job] = {"status": "queued", "files": [], "error": None, "created": time.time()}
+            self.order.append(job)
+            for old in [k for k, v in self.jobs.items()
+                        if v["status"] in ("done", "error") and time.time() - v["created"] > 7200]:
+                self.jobs.pop(old, None)
+            self.order = [k for k in self.order if k in self.jobs]
+            if self.worker is None or not self.worker.is_alive():
+                self.worker = threading.Thread(target=self._work, daemon=True)
+                self.worker.start()
+        self.pending[job] = params
+        self.wake.set()
+        return job
 
-        def run():
-            self.jobs[job]["status"] = "running"
+    def _work(self):
+        while True:
+            nxt = next((k for k in list(self.order) if self.jobs.get(k, {}).get("status") == "queued"
+                        and k in self.pending), None)
+            if nxt is None:
+                self.wake.wait(5)
+                self.wake.clear()
+                continue
+            params = self.pending.pop(nxt)
+            j = self.jobs[nxt]
+            j["status"] = "running"
             try:
-                self.jobs[job].update(self.generate(params), status="done")
+                j.update(self.generate(params), status="done")
             except Exception as e:
                 traceback.print_exc()
-                self.jobs[job].update(status="error", error=str(e))
+                j.update(status="error", error=str(e))
 
-        threading.Thread(target=run, daemon=True).start()
-        return job
+    def queue_view(self):
+        waiting = [k for k in self.order if self.jobs.get(k, {}).get("status") == "queued"]
+        return {k: {**{f: v for f, v in self.jobs[k].items() if f != "created"},
+                    "position": waiting.index(k) + 1 if k in waiting else 0}
+                for k in self.order if k in self.jobs}
 
 
 def _fit(img, width, height):
@@ -455,9 +492,31 @@ class ChatModels:
             raise RuntimeError(f"Ollama: {r.text[:300]}")
         return r
 
+    @staticmethod
+    def _ollama_up():
+        try:
+            requests.get(OLLAMA_URL + "/api/version", timeout=2)
+            return True
+        except Exception:
+            return False
+
+    def adopt(self):
+        """After this server restarts, Ollama keeps its models loaded: mark them ready again."""
+        if not self._ollama_up():
+            return
+        try:
+            running = {m["name"] for m in requests.get(OLLAMA_URL + "/api/ps", timeout=5).json().get("models", [])}
+        except Exception:
+            return
+        for name, m in CFG.get("llms", {}).items():
+            if m["source"] in running:
+                self.state(name).update(state="ready", progress="", error=None)
+                if m.get("exclusive"):
+                    self.exclusive = name
+
     def ensure_server(self, st):
         with self.lock:
-            if self.proc and self.proc.poll() is None:
+            if (self.proc and self.proc.poll() is None) or self._ollama_up():
                 return
             if not shutil.which("ollama"):
                 st["progress"] = "installing the chat runtime (about 1.7 GB, once per session)"
@@ -542,9 +601,11 @@ class ChatModels:
             self.exclusive = None
         return self.state(name)
 
-    def chat(self, name, messages, options=None, fmt=None):
+    def chat(self, name, messages, options=None, fmt=None, client_id=None):
         m = self.spec(name)
-        job = uuid.uuid4().hex[:8]
+        job = str(client_id or uuid.uuid4().hex[:10])[:40]
+        if job in self.jobs:
+            return job
         self.jobs[job] = {"status": "queued", "text": "", "error": None}
         for old in list(self.jobs)[:-40]:
             self.jobs.pop(old, None)
@@ -618,12 +679,35 @@ def api_status():
             "default_model": CFG["default_model"], "defaults": CFG["defaults"],
             "idle_seconds": 0 if ENGINE.status.startswith(("generating", "loading")) else
             int(time.time() - ENGINE.last_activity),
-            "schedulers": list(SCHEDULERS), "llm": LLM.view()}
+            "schedulers": list(SCHEDULERS), "llm": LLM.view(), "server_version": SERVER_VERSION}
 
 
 @api.post("/generate")
 def api_generate(params: dict = Body(...)):
-    return {"job": ENGINE.submit(params)}
+    cid = params.pop("client_id", None)
+    return {"job": ENGINE.submit(params, cid)}
+
+
+def _snapshot():
+    st = api_status()
+    llm_jobs = {k: v for k, v in list(LLM.jobs.items())[-20:]}
+    return {"status": st, "jobs": ENGINE.queue_view(), "llm_jobs": llm_jobs}
+
+
+@api.get("/snapshot")
+def api_snapshot(since: str = "", wait: float = 0):
+    """Everything the backend needs in one call. With wait, holds the answer until something changes
+    (compared with the `sig` the caller already has), at most 20 s: one Colab call covers many updates."""
+    import hashlib
+    end = time.time() + min(max(wait, 0), 20)
+    while True:
+        snap = _snapshot()
+        # GPU memory and idle time change all the time: they do not count as a change.
+        key = {**snap, "status": {k: v for k, v in snap["status"].items() if k not in ("gpu", "idle_seconds")}}
+        sig = hashlib.md5(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
+        if sig != since or time.time() >= end:
+            return {**snap, "sig": sig}
+        time.sleep(0.3)
 
 
 @api.get("/job/{job}")
@@ -658,7 +742,8 @@ def api_llm_stop(body: dict = Body(...)):
 @api.post("/llm/chat")
 def api_llm_chat(body: dict = Body(...)):
     ENGINE.last_activity = time.time()
-    return {"job": LLM.chat(body["name"], body["messages"], body.get("options"), body.get("format"))}
+    return {"job": LLM.chat(body["name"], body["messages"], body.get("options"), body.get("format"),
+                            body.get("client_id"))}
 
 
 @api.get("/llm/job/{job}")
@@ -859,7 +944,11 @@ def main():
     server = uvicorn.Server(uvicorn.Config(api, host="127.0.0.1", port=7861, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
 
+    LLM.adopt()  # before the preload: a running exclusive chat model keeps the GPU
+
     def preload():
+        if LLM.exclusive:
+            return  # the big chat model has the GPU
         try:
             ENGINE.load(CFG["default_model"])
         except Exception:

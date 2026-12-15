@@ -184,6 +184,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return withContext(Dispatchers.IO) { block(c) }
     }
 
+    /** For following a job: a failed check (phone network, server restart) is tried again quietly for up to
+     *  5 minutes; [waiting] gets told so the screen can say it is reconnecting. A server answer like 404 is final. */
+    private suspend fun <T> patient(waiting: (String) -> Unit, block: (ApiClient) -> T): T {
+        var since = 0L
+        while (true) {
+            try {
+                return call(block)
+            } catch (e: ApiException) {
+                if (e.code in 400..499) throw e
+                if (since == 0L) since = System.currentTimeMillis()
+                if (System.currentTimeMillis() - since > 300_000) throw e
+            } catch (e: IOException) {
+                if (since == 0L) since = System.currentTimeMillis()
+                if (System.currentTimeMillis() - since > 300_000) throw e
+            }
+            waiting("reconnecting to the server…")
+            delay(3_000)
+        }
+    }
+
     // ------------------------------------------------------------ settings
     fun connect(url: String, key: String, onDone: () -> Unit) {
         val c = makeClient(url, key) ?: return say("Enter the server address and key.")
@@ -258,6 +278,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             state = call { it.state() }
             connError = null
+            if (state?.isReady == true) resumeJobs()
         } catch (e: Exception) {
             connError = errorText(e)
         }
@@ -430,6 +451,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun stopLlm(name: String) = viewModelScope.launch {
         try {
             state = state?.copy(llms = call { it.stopLlm(name) })
+            pollLlms()
         } catch (e: Exception) { say(errorText(e)) }
     }
 
@@ -534,17 +556,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     addAll(history.takeLast(60))
                 }
                 val id = call { it.chat(m.name, send, 0.9, 450) }
-                var failingSince = 0L  // a poll can fail while the GPU or the network is busy: keep waiting
                 while (true) {
                     delay(1_200)
-                    val j = try {
-                        call { it.chatJob(id) }.also { failingSince = 0L }
-                    } catch (e: Exception) {
-                        if (failingSince == 0L) failingSince = System.currentTimeMillis()
-                        if (System.currentTimeMillis() - failingSince > 180_000) throw e
-                        replyStatus = "waiting for the server…"
-                        continue
-                    }
+                    val j = patient({ replyStatus = it }) { it.chatJob(id) }
                     replyText = j.text
                     replyStatus = "writing"
                     if (j.isDone) {
@@ -597,7 +611,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val id = call { it.promptAi(aiIdea, aiTarget, m.name) }
                 while (true) {
                     delay(1_200)
-                    val j = call { it.chatJob(id) }
+                    val j = patient({ aiStatus = it }) { it.chatJob(id) }
                     aiStatus = when {
                         j.progress == "loading model" -> "loading ${m.name} (first time: a few minutes)"
                         j.text.isNotEmpty() -> "writing the prompt (${j.text.length} characters)"
@@ -668,22 +682,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val id = call { it.generate(params) }
-                while (true) {
-                    val j = call { it.job(id) }
-                    job = j
-                    if (j.finished) break
-                    delay(1_500)
-                }
-                val j = job!!
-                if (j.status == "done") {
-                    results = j.images
-                    refreshGallery()
-                } else {
-                    say(j.error ?: "Generation failed")
-                }
+                followImage(id)
             } catch (e: Exception) {
                 job = Job("error", "", emptyList(), errorText(e), null, null)
                 say(errorText(e))
+            }
+        }
+    }
+
+    private suspend fun followImage(id: String) {
+        while (true) {
+            val j = patient({ msg -> job = job?.copy(progress = msg) }) { it.job(id) }
+            job = j
+            if (j.finished) break
+            delay(1_500)
+        }
+        val j = job!!
+        if (j.status == "done") {
+            results = j.images
+            refreshGallery()
+        } else {
+            say(j.error ?: "Generation failed")
+        }
+    }
+
+    private suspend fun followVideo(id: String) {
+        while (true) {
+            val j = patient({ msg -> videoJob = videoJob?.copy(progress = msg) }) { it.job(id) }
+            videoJob = j
+            if (j.finished) break
+            delay(2_000)
+        }
+        val j = videoJob!!
+        if (j.status == "done") {
+            videoResult = j.images.firstOrNull()
+            refreshGallery()
+        } else {
+            say(j.error ?: "The video failed")
+        }
+    }
+
+    /** After the app was closed: follow the newest unfinished image and video jobs on the server again. */
+    private var resumed = false
+    private fun resumeJobs() {
+        if (resumed || client == null) return
+        resumed = true
+        viewModelScope.launch {
+            val list = runCatching { call { it.jobs() } }.getOrNull() ?: return@launch run { resumed = false }
+            list.firstOrNull { it.second == "image" && !it.third.finished }?.let { (id, _, j) ->
+                if (job == null) launch { job = j; runCatching { followImage(id) } }
+            }
+            list.firstOrNull { it.second == "video" && !it.third.finished }?.let { (id, _, j) ->
+                if (videoJob == null) launch { videoJob = j; runCatching { followVideo(id) } }
             }
         }
     }
@@ -722,19 +772,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val id = call { it.generate(params) }
-                while (true) {
-                    val j = call { it.job(id) }
-                    videoJob = j
-                    if (j.finished) break
-                    delay(2_000)
-                }
-                val j = videoJob!!
-                if (j.status == "done") {
-                    videoResult = j.images.firstOrNull()
-                    refreshGallery()
-                } else {
-                    say(j.error ?: "The video failed")
-                }
+                followVideo(id)
             } catch (e: Exception) {
                 videoJob = Job("error", "", emptyList(), errorText(e), null, null)
                 say(errorText(e))

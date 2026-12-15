@@ -131,7 +131,8 @@ data class Defaults(
 
 /** Something that happened on the server: a state change, a stuck Colab call, a finished job... */
 data class AppEvent(val id: Long, val time: Double, val level: String, val kind: String, val text: String) {
-    val isProblem get() = level == "warn" || level == "error"
+    /** Pops up and counts on the bell: real failures only. Warnings (Colab is slow...) stay in the list. */
+    val isProblem get() = level == "error"
 
     companion object {
         fun parse(o: JSONObject) = AppEvent(o.optLong("id"), o.optDouble("time"), o.optString("level", "info"),
@@ -434,6 +435,14 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun stopSession() = ServerState.parse(request("DELETE", "/api/session"))
     fun generate(p: GenParams): String = request("POST", "/api/generate", p.toJson()).getString("job")
     fun job(id: String) = Job.parse(request("GET", "/api/jobs/${enc(id)}"))
+
+    /** The server's image/video queue of the last hour, newest first: (id, kind "image"|"video", job). */
+    fun jobs(): List<Triple<String, String, Job>> {
+        val a = request("GET", "/api/jobs").optJSONArray("jobs") ?: return emptyList()
+        return (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+            Triple(o.optString("id"), o.optString("kind", "image"), Job.parse(o))
+        }
+    }
     fun loadModel(name: String) { request("POST", "/api/load", JSONObject().put("model", name)) }
 
     // -- chat models

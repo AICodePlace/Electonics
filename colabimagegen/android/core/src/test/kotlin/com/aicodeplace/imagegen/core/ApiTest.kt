@@ -202,8 +202,9 @@ class ApiTest {
         val page = api.events(since = 3)
         assertEquals(5L, page.lastId)
         assertEquals(listOf(4L, 5L), page.events.map { it.id })
-        assertTrue(page.events[0].isProblem)
+        assertFalse(page.events[0].isProblem)  // a warning stays in the list without a pop-up
         assertFalse(page.events[1].isProblem)
+        assertTrue(page.events[0].copy(level = "error").isProblem)
         assertEquals(42.5, page.calls.single().seconds, 0.0)
         val s = api.state()
         assertFalse(s.stuck)
