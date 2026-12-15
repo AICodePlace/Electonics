@@ -59,6 +59,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.aicodeplace.imagegen.core.CatalogEntry
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.aicodeplace.imagegen.core.manualSource
+import com.aicodeplace.imagegen.core.MANUAL_SITES
 import com.aicodeplace.imagegen.core.familyLabel
 import com.aicodeplace.imagegen.core.CATEGORIES
 import com.aicodeplace.imagegen.core.modeLabel
@@ -103,7 +107,7 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ vm.civitaiPreview = null; civitai = true }, Modifier.weight(1f)) { Text("Add from Civitai") }
-                    OutlinedButton({ byLink = true }, Modifier.weight(1f)) { Text("Add by link") }
+                    OutlinedButton({ byLink = true }, Modifier.weight(1f)) { Text("Add by hand") }
                 }
             }
             if (cat == null) {
@@ -124,7 +128,7 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
     }
 
     if (civitai) CivitaiDialog(vm) { civitai = false }
-    if (byLink) ByLinkDialog(vm) { byLink = false }
+    if (byLink) ManualAddDialog(vm) { byLink = false }
     tokenFor?.let { which -> TokenDialog(vm, which) { tokenFor = null } }
     deleting?.let { e ->
         AlertDialog(
@@ -298,32 +302,48 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
     )
 }
 
+/** Add a LoRA or model by hand: where it is (Hugging Face, Civitai, civitai.red or any link), its name,
+ *  group, base model, keywords and weight. */
 @Composable
-private fun ByLinkDialog(vm: AppViewModel, onClose: () -> Unit) {
+private fun ManualAddDialog(vm: AppViewModel, onClose: () -> Unit) {
     var lora by remember { mutableStateOf(true) }
+    var site by remember { mutableStateOf("hf") }
+    var link by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf("") }
-    var arch by remember { mutableStateOf("sdxl") }
-    var weight by remember { mutableFloatStateOf(1f) }
-    var triggers by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf(defaultCategory(vm.mode)) }
+    var family by remember { mutableStateOf("sdxl") }
+    var keywords by remember { mutableStateOf("") }
+    var weight by remember { mutableFloatStateOf(0.8f) }
+    val families = if (lora) listOf("sdxl", "pony", "illustrious", "sd15", "wan5b") else listOf("sdxl", "pony", "illustrious", "sd15")
+    val source = manualSource(site, link, lora)
+    val siteLabel = MANUAL_SITES.first { it.first == site }.second
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Add by link") },
+        title = { Text("Add by hand") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(lora, { lora = true }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("LoRA") }
-                    SegmentedButton(!lora, { lora = false }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Model") }
+                    SegmentedButton(!lora, { lora = false; if (family == "wan5b") family = "sdxl" },
+                        SegmentedButtonDefaults.itemShape(1, 2)) { Text("Model") }
                 }
-                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(source, { source = it }, singleLine = true,
-                    label = { Text(if (lora) "Download link (.safetensors)" else "HF repo (owner/name) or link") })
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(arch == "sdxl", { arch = "sdxl" }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("SDXL") }
-                    SegmentedButton(arch == "sd15", { arch = "sd15" }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("SD 1.5") }
-                }
+                Picker("From", site, MANUAL_SITES.map { it.first }, text = { k -> MANUAL_SITES.first { it.first == k }.second }) { site = it }
+                OutlinedTextField(link, { link = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Link on $siteLabel") },
+                    placeholder = { Text(when (site) {
+                        "hf" -> if (lora) "huggingface.co/owner/repo/blob/main/file.safetensors" else "owner/repo or a .safetensors link"
+                        "link" -> "https://…/file.safetensors"
+                        else -> "…/models/123?modelVersionId=456"
+                    }) },
+                    isError = link.isNotBlank() && source.isFailure,
+                    supportingText = { if (link.isNotBlank()) Text(source.fold({ "→ $it" }, { it.message ?: "" }), maxLines = 3) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
+                    placeholder = { Text("e.g. latex-catsuit-pony") })
+                Picker("Group", category, CATEGORIES, text = { if (it == "any") "Every mode" else modeLabel(it) }) { category = it }
+                Picker("Made for", family, families, text = { familyLabel(it) + if (it == "wan5b") " (Wan 2.2 5B)" else "" }) { family = it }
                 if (lora) {
-                    OutlinedTextField(triggers, { triggers = it }, label = { Text("Trigger words (comma separated)") })
+                    KeywordsField(keywords) { keywords = it }
                     Text("Default weight: ${"%.2f".format(weight)}")
                     Slider(weight, { weight = (it * 20).toInt() / 20f }, valueRange = -1f..2f)
                 }
@@ -331,8 +351,12 @@ private fun ByLinkDialog(vm: AppViewModel, onClose: () -> Unit) {
         },
         confirmButton = {
             Button(
-                onClick = { vm.addByLink(if (lora) "loras" else "models", name, source, arch, weight.toDouble(), triggers, onClose) },
-                enabled = name.isNotBlank() && source.isNotBlank() && !vm.actionBusy,
+                onClick = {
+                    val arch = when (family) { "sd15" -> "sd15"; "wan5b" -> "wan5b"; else -> "sdxl" }
+                    vm.addByLink(if (lora) "loras" else "models", name.trim(), source.getOrThrow(), arch, weight.toDouble(),
+                        if (lora) keywords else "", family, category, onClose)
+                },
+                enabled = name.isNotBlank() && source.isSuccess && !vm.actionBusy,
             ) { Text("Add") }
         },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },

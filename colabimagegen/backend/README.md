@@ -101,6 +101,9 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | DELETE | `/api/images/{name}` | delete an image or video |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
+| POST | `/api/batch` `{ideas: [..], mode?, model?, count?}` | multi generator: each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed) |
+| GET | `/api/batch` | the last multi generations with each idea's state, prompt, model and images |
+| POST | `/api/batch/{id}/cancel` | stop after the idea that is running |
 | POST | `/api/downloads/cancel` | drop the queued downloads (the running one finishes) |
 | GET | `/api/search?q=&source=civitai_red\|civitai\|hf&kind=loras\|models&cursor=` | find LoRAs or checkpoints the server can run; real people, characters, minors and non-consent themes are left out |
 | POST | `/api/catalog/hf` `{repo, kind, name?, weight?, category?, trigger_words?, dry_run?}` | add a Hugging Face repo (diffusers checkpoint, or a repo's .safetensors file) |

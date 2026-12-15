@@ -68,6 +68,74 @@ data class SearchItem(
 
 data class SearchPage(val items: List<SearchItem>, val next: String?)
 
+/** One idea of a multi generation: waiting, writing (Prompt AI), generating, done, error or cancelled. */
+data class BatchItem(val idea: String, val status: String, val prompt: String?, val model: String?,
+                     val images: List<String>, val error: String?)
+
+data class Batch(val id: String, val created: Double, val status: String, val count: Int, val items: List<BatchItem>) {
+    val done get() = items.count { it.status == "done" }
+    val finished get() = items.count { it.status in setOf("done", "error", "cancelled") }
+    val isRunning get() = status == "running"
+
+    companion object {
+        fun parse(o: JSONObject) = Batch(
+            id = o.optString("id"), created = o.optDouble("created"), status = o.optString("status"),
+            count = o.optInt("count", 1),
+            items = o.optJSONArray("items")?.let { a ->
+                (0 until a.length()).map { i ->
+                    val x = a.getJSONObject(i)
+                    BatchItem(x.optString("idea"), x.optString("status"), x.str("prompt"), x.str("model"),
+                        x.optJSONArray("images").strings(), x.str("error"))
+                }
+            } ?: emptyList(),
+        )
+    }
+}
+
+/** The ideas in a multi-generator text: paragraphs separated by a blank line. */
+fun splitIdeas(text: String): List<String> =
+    text.replace("\r", "").split(Regex("\n\\s*\n")).map { it.trim().replace(Regex("\\s*\n\\s*"), " ") }.filter { it.isNotEmpty() }
+
+/** Where a LoRA or model added by hand comes from. */
+val MANUAL_SITES = listOf("hf" to "Hugging Face", "civitai" to "Civitai", "civitai_red" to "civitai.red", "link" to "Other link")
+
+/**
+ * The catalog source for something added by hand, or an error message for the user.
+ *  - Hugging Face: a file link (…/blob/main/x.safetensors or …/resolve/…), "owner/repo/path/x.safetensors",
+ *    "hf:…", or for a model "owner/repo" (a diffusers repo).
+ *  - Civitai / civitai.red: a version link (…?modelVersionId=123), a download link, or a version id.
+ */
+fun manualSource(site: String, input: String, lora: Boolean): Result<String> {
+    val t = input.trim().removeSuffix("/")
+    fun err(m: String) = Result.failure<String>(IllegalArgumentException(m))
+    if (t.isEmpty()) return err("Paste the link first.")
+    return when (site) {
+        "hf" -> {
+            if (t.startsWith("hf:")) return Result.success(t)
+            val path = t.substringAfter("huggingface.co/", t).substringBefore("?")
+            val parts = path.split("/").filter { it.isNotEmpty() }
+            when {
+                parts.size >= 4 && parts[2] in setOf("blob", "resolve") ->
+                    Result.success("hf:${parts[0]}/${parts[1]}/${parts.drop(4).joinToString("/")}")
+                        .takeIf { parts.size >= 5 } ?: err("That link has no file in it.")
+                parts.size >= 3 && parts.last().endsWith(".safetensors") -> Result.success("hf:" + parts.joinToString("/"))
+                parts.size == 2 && !lora -> Result.success(parts.joinToString("/"))
+                parts.size == 2 -> err("Give the LoRA's file: open it on Hugging Face and copy the link of the .safetensors file.")
+                else -> err("Not a Hugging Face file link or owner/repo.")
+            }
+        }
+        "civitai", "civitai_red" -> {
+            val host = if (site == "civitai") "civitai.com" else "civitai.red"
+            val version = Regex("modelVersionId=(\\d+)").find(t)?.groupValues?.get(1)
+                ?: Regex("/api/download/models/(\\d+)").find(t)?.groupValues?.get(1)
+                ?: t.takeIf { it.all(Char::isDigit) }
+            if (version == null) err("Open the version you want on $host and copy its link (it has ?modelVersionId=…).")
+            else Result.success("https://$host/api/download/models/$version")
+        }
+        else -> if (t.startsWith("https://") || t.startsWith("http://")) Result.success(t) else err("The link must start with https://")
+    }
+}
+
 /** A chat model on the server: "chat" (roleplay) or "prompt" (Prompt AI), and its state on the GPU. */
 data class LlmModel(
     val name: String, val role: String, val title: String, val exclusive: Boolean, val sizeGb: Double?,
@@ -583,9 +651,19 @@ class ApiClient(baseUrl: String, private val key: String) {
     }
 
     fun addEntry(kind: String, name: String, source: String, arch: String, weight: Double = 1.0,
-                 triggerWords: List<String> = emptyList()) = CatalogEntry.parse(kind, request(
+                 triggerWords: List<String> = emptyList(), family: String? = null, category: String? = null) =
+        CatalogEntry.parse(kind, request(
         "POST", "/api/catalog/$kind", JSONObject().put("name", name.trim()).put("source", source.trim())
-            .put("arch", arch).put("weight", weight).put("trigger_words", JSONArray(triggerWords))))
+            .put("arch", arch).put("weight", weight).put("trigger_words", JSONArray(triggerWords))
+            .apply { family?.let { put("family", it) }; category?.let { put("category", it) } }))
+
+    // -- multi generator: ideas run one after another on the server
+    fun startBatch(ideas: List<String>, mode: String, model: String?, count: Int) = Batch.parse(request(
+        "POST", "/api/batch", JSONObject().put("ideas", JSONArray(ideas)).put("mode", mode).put("count", count)
+            .apply { if (model != null) put("model", model) }))
+    fun batches(): List<Batch> = request("GET", "/api/batch").optJSONArray("batches")?.let { a ->
+        (0 until a.length()).map { Batch.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun cancelBatch(id: String) { request("POST", "/api/batch/${enc(id)}/cancel", JSONObject()) }
 
     fun updateLora(name: String, weight: Double? = null, triggerWords: List<String>? = null, category: String? = null) =
         CatalogEntry.parse("loras", request("POST", "/api/catalog/loras/${enc(name)}", JSONObject().apply {

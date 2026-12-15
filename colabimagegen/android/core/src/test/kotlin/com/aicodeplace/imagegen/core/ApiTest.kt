@@ -238,4 +238,19 @@ class ApiTest {
         assertEquals(SizePreset.LANDSCAPE, SizePreset.closest(1200, 800))
         assertEquals(SizePreset.SQUARE, SizePreset.closest(512, 512))
     }
+
+    @Test fun ideasAndManualSources() {
+        assertEquals(listOf("one idea on two lines", "second", "third"),
+            splitIdeas("one idea\non two lines\n\nsecond\n  \n\n\nthird\n"))
+        assertEquals("hf:owner/repo/loras/x.safetensors",
+            manualSource("hf", "https://huggingface.co/owner/repo/blob/main/loras/x.safetensors", true).getOrThrow())
+        assertEquals("hf:owner/repo/x.safetensors", manualSource("hf", "owner/repo/x.safetensors", true).getOrThrow())
+        assertEquals("owner/repo", manualSource("hf", "owner/repo", false).getOrThrow())
+        assertTrue(manualSource("hf", "owner/repo", true).isFailure)
+        assertEquals("https://civitai.red/api/download/models/456",
+            manualSource("civitai_red", "https://civitai.red/models/123/x?modelVersionId=456", true).getOrThrow())
+        assertEquals("https://civitai.com/api/download/models/789", manualSource("civitai", "789", true).getOrThrow())
+        assertTrue(manualSource("civitai", "https://civitai.com/models/123/x", true).isFailure)
+        assertTrue(manualSource("link", "ftp://x", true).isFailure)
+    }
 }

@@ -381,7 +381,8 @@ class Backend:
     def idle_seconds(self):
         if any(j["status"] in ("queued", "running") for j in self.jobs.values()) or \
                 any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()) or \
-                any(d.get("state") in ("queued", "downloading") for d in (self.remote.get("downloads") or {}).values()):
+                any(d.get("state") in ("queued", "downloading") for d in (self.remote.get("downloads") or {}).values()) or \
+                any(b["status"] == "running" for b in BATCHES.values()):
             return 0  # chat and pre-downloads count as work too
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
@@ -502,15 +503,130 @@ def stop_session():
 def generate(params: dict = Body(...)):
     if not str(params.get("prompt", "")).strip():
         raise HTTPException(400, "Prompt is empty.")
-    loras = {l["name"]: l for l in CATALOG.listing()["loras"]}
-    names = [x.get("name") if isinstance(x, dict) else (x[0] if isinstance(x, (list, tuple)) and x else x)
-             for x in params.get("loras") or []]
     try:
-        promptai.refuse_minors(str(params.get("prompt")))
-        promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
+        check_generate(params)
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
     return {"job": B.generate(params)}
+
+
+def check_generate(params):
+    """Every image or video job: nothing about minors, and no sexual content mixed with gore."""
+    loras = {l["name"]: l for l in CATALOG.listing()["loras"]}
+    names = [x.get("name") if isinstance(x, dict) else (x[0] if isinstance(x, (list, tuple)) and x else x)
+             for x in params.get("loras") or []]
+    promptai.refuse_minors(str(params.get("prompt")))
+    promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
+
+
+# ------------------------------------------------------------ multi generator
+# A list of ideas runs one after another on the server: Prompt AI writes each prompt, then the image is
+# made. It goes on with the app closed; the pictures land in the gallery.
+BATCHES = {}
+SHAPE_SIZES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
+
+
+def _batch_view(b):
+    return {k: v for k, v in b.items() if k != "cancel"}
+
+
+@app.post("/api/batch", dependencies=[Depends(auth)])
+def start_batch(body: dict = Body(...)):
+    """{ideas: [text, ...], mode?: sex|bdsm|horror|god, model?: prompt model, count?: images per idea (1-4)}
+    -> the batch. Each idea goes to Prompt AI, then its image is made; see GET /api/batch."""
+    _need_gpu()
+    ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:50]
+    if not ideas:
+        raise HTTPException(400, "Write at least one idea (one per paragraph).")
+    llms = {m["name"]: m for m in llm_view()}
+    name = body.get("model") if body.get("model") in llms else \
+        next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    if not name:
+        raise HTTPException(400, "There is no prompt model on the server.")
+    if any(b["status"] == "running" for b in BATCHES.values()):
+        raise HTTPException(409, "A multi generation is already running: wait for it or cancel it.")
+    bid = uuid.uuid4().hex[:10]
+    b = BATCHES[bid] = {
+        "id": bid, "created": time.time(), "status": "running", "mode": str(body.get("mode") or "god"),
+        "count": max(1, min(4, int(body.get("count") or 1))), "prompt_model": name, "cancel": False,
+        "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
+                   "images": [], "error": None} for i in ideas],
+    }
+    for old in sorted(BATCHES, key=lambda k: BATCHES[k]["created"])[:-10]:
+        BATCHES.pop(old, None)
+    B.last_activity = time.time()
+    threading.Thread(target=_run_batch, args=(bid,), daemon=True).start()
+    event("info", "job", f"Multi generator started: {len(ideas)} ideas")
+    return _batch_view(b)
+
+
+@app.get("/api/batch", dependencies=[Depends(auth)])
+def list_batches():
+    """The last multi generations, newest first, with each idea's state: waiting, writing, generating,
+    done, error or cancelled."""
+    return {"batches": [_batch_view(b) for b in sorted(BATCHES.values(), key=lambda b: -b["created"])]}
+
+
+@app.post("/api/batch/{bid}/cancel", dependencies=[Depends(auth)])
+def cancel_batch(bid: str):
+    b = BATCHES.get(bid)
+    if not b:
+        raise HTTPException(404, "Unknown batch.")
+    b["cancel"] = True
+    return _batch_view(b)
+
+
+def _wait(get, done, limit):
+    end = time.time() + limit
+    while time.time() < end:
+        j = get()
+        if j and done(j):
+            return j
+        time.sleep(2)
+    raise RuntimeError("timed out")
+
+
+def _run_batch(bid):
+    b = BATCHES[bid]
+    for it in b["items"]:
+        if b["cancel"]:
+            it["status"] = "cancelled"
+            continue
+        if B.state != "ready":
+            it.update(status="error", error="The GPU session is not running.")
+            continue
+        try:
+            it["status"] = "writing"
+            messages, schema, cands = promptai.build(it["idea"], "image", CATALOG.listing(),
+                                                     CATALOG.listing().get("default_model"), b["mode"])
+            cj = _start_chat(b["prompt_model"], messages, {"temperature": 0.7, "num_predict": 700}, schema,
+                             after=lambda text, c=cands: promptai.check(text, "image", c))["job"]
+            j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
+            if j["status"] == "error":
+                raise RuntimeError(j.get("error") or "Prompt AI failed")
+            res = j["result"]
+            it.update(prompt=res["prompt"], model=res["model"], loras=res["loras"], notes=res.get("notes"))
+            if b["cancel"]:
+                it["status"] = "cancelled"
+                continue
+            w, h = SHAPE_SIZES.get(res.get("shape"), SHAPE_SIZES["portrait"])
+            params = {"prompt": res["prompt"], "negative_prompt": res.get("negative_prompt"), "model": res["model"],
+                      "loras": res["loras"], "width": w, "height": h, "count": b["count"]}
+            check_generate(params)
+            it["status"] = "generating"
+            gid = B.generate(params)
+            g = _wait(lambda: B.jobs.get(gid), lambda g: g["status"] in ("done", "error"), 30 * 60)
+            if g["status"] == "error":
+                raise RuntimeError(g.get("error") or "the image failed")
+            it.update(status="done", images=list(g.get("images") or []))
+        except (promptai.PromptAIError, HTTPException) as e:
+            it.update(status="error", error=getattr(e, "detail", None) or str(e))
+        except Exception as e:
+            traceback.print_exc()
+            it.update(status="error", error=str(e)[:300])
+    done = sum(i["status"] == "done" for i in b["items"])
+    b["status"] = "cancelled" if b["cancel"] else "done"
+    event("info", "job", f"Multi generator finished: {done} of {len(b['items'])} ideas made")
 
 
 @app.get("/api/jobs", dependencies=[Depends(auth)])

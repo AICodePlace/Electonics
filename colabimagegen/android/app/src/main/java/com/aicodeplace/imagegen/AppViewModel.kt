@@ -15,6 +15,8 @@ import coil.ImageLoader
 import com.aicodeplace.imagegen.core.ApiClient
 import com.aicodeplace.imagegen.core.MODES
 import com.aicodeplace.imagegen.core.SearchItem
+import com.aicodeplace.imagegen.core.Batch
+import com.aicodeplace.imagegen.core.splitIdeas
 import com.aicodeplace.imagegen.core.SearchVersion
 import com.aicodeplace.imagegen.core.modeLabel
 import com.aicodeplace.imagegen.core.AppEvent
@@ -44,7 +46,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, CHAT, GALLERY, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, CHAT, GALLERY, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -145,6 +147,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (m !in MODES || m == mode) return
         mode = m
         prefs.edit().putString("mode", m).apply()
+        if (m != "god" && tab == Tab.MULTI) tab = Tab.SESSION  // the multi generator is a God mode tab
     }
 
     var draft by mutableStateOf(Draft.fromJson(prefs.getString("draft", null)))
@@ -408,9 +411,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addByLink(kind: String, name: String, source: String, arch: String, weight: Double, triggers: String,
-                  onOk: () -> Unit) = action {
+                  family: String? = null, category: String? = null, onOk: () -> Unit) = action {
         val words = triggers.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-        val e = call { it.addEntry(kind, name, source, arch, weight, words) }
+        val e = call { it.addEntry(kind, name, source, arch, weight, words, family, category) }
         afterCatalogChange()
         say("Added ${e.name}")
         onOk()
@@ -444,6 +447,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelDownloads() = action {
         call { it.cancelDownloads() }
         say("The queued downloads are cancelled; the one running finishes.")
+    }
+
+    // -- multi generator (God mode): one idea per paragraph, each through Prompt AI and then made
+    var multiText by mutableStateOf(prefs.getString("multi_text", "") ?: "")
+        private set
+    var multiCount by mutableStateOf(prefs.getInt("multi_count", 1))
+        private set
+    var batches by mutableStateOf<List<Batch>>(emptyList())
+        private set
+    fun updateMultiText(t: String) { multiText = t; prefs.edit().putString("multi_text", t).apply() }
+    fun updateMultiCount(n: Int) { multiCount = n; prefs.edit().putInt("multi_count", n).apply() }
+
+    fun startBatch() = action {
+        val ideas = splitIdeas(multiText)
+        if (ideas.isEmpty()) return@action say("Write one idea per paragraph first.")
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount) }
+        batches = listOf(b) + batches.filter { it.id != b.id }
+        say("Started ${ideas.size} ideas: you can close the app, the pictures go to the gallery.")
+    }
+
+    fun cancelBatch(id: String) = action {
+        call { it.cancelBatch(id) }
+        refreshBatches()
+    }
+
+    suspend fun refreshBatches() {
+        runCatching { call { it.batches() } }.onSuccess { batches = it }
     }
 
     // -- search Civitai, civitai.red and Hugging Face

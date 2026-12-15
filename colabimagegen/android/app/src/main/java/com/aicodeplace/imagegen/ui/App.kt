@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -110,9 +111,10 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
                     Triple(Tab.VIDEO, "Video", Icons.Outlined.Movie),
                     Triple(Tab.PROMPT_AI, "Prompt", Icons.Outlined.Lightbulb),
+                    Triple(Tab.MULTI, "Multi", Icons.Outlined.DynamicFeed),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
-                ).forEach { (t, label, icon) ->
+                ).filter { it.first != Tab.MULTI || vm.mode == "god" }.forEach { (t, label, icon) ->
                     NavigationBarItem(
                         selected = vm.tab == t, onClick = { vm.tab = t },
                         icon = { Icon(icon, null) },
@@ -130,6 +132,7 @@ fun App(vm: AppViewModel) {
                 Tab.CREATE -> CreateScreen(vm)
                 Tab.VIDEO -> VideoScreen(vm)
                 Tab.PROMPT_AI -> PromptAiScreen(vm)
+                Tab.MULTI -> MultiScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
                 Tab.GALLERY -> GalleryScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
