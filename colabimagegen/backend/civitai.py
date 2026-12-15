@@ -66,13 +66,27 @@ def parse_ref(text):
     raise CivitaiError("Could not find a model id in that link.")
 
 
+VIDEO_BASES = {"wan video 2.2 ti2v-5b": "wan5b"}  # video LoRAs the server can run
+
+
 def arch_of(base_model):
     b = (base_model or "").lower()
+    if b in VIDEO_BASES:
+        return VIDEO_BASES[b]
     if any(b.startswith(x) for x in SD15_BASES):
         return "sd15"
     if any(x in b for x in SDXL_BASES):
         return "sdxl"
-    raise CivitaiError(f"Base model '{base_model}' is not supported (only SDXL-family and SD 1.5).")
+    raise CivitaiError(f"Base model '{base_model}' is not supported (only SDXL-family, SD 1.5 and, for LoRAs, "
+                       "Wan Video 2.2 TI2V-5B).")
+
+
+def _supported(base):
+    try:
+        arch_of(base)
+        return True
+    except CivitaiError:
+        return False
 
 
 def slug(name):
@@ -93,7 +107,8 @@ def resolve(text, token=None):
         versions = m.get("modelVersions") or []
         if not versions:
             raise CivitaiError("That model has no downloadable versions.")
-        v = versions[0]  # newest
+        # The newest version this server can run (a model's newest is often for another base model).
+        v = next((x for x in versions if _supported(x.get("baseModel"))), versions[0])
         mtype, mname = m.get("type", ""), m.get("name", "")
 
     kind = MODEL_TYPES.get(mtype.lower()) or LORA_TYPES.get(mtype.lower())
@@ -105,6 +120,8 @@ def resolve(text, token=None):
         raise CivitaiError("That version has no files.")
     f = next((x for x in files if x.get("primary")), files[0])
     base = v.get("baseModel", "")
+    if kind == "models" and arch_of(base) in VIDEO_BASES.values():
+        raise CivitaiError("Video checkpoints can't be added from Civitai: only video LoRAs.")
     entry = {
         "source": f["downloadUrl"],
         "arch": arch_of(base),

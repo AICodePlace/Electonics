@@ -50,6 +50,11 @@ These are set in `config.json`:
 | `sdxl-base` | SDXL | the original base model |
 | `realistic-vision-v6` | SD 1.5 | Realistic Vision 6, smaller and faster |
 | LoRA `detail-tweaker-xl` | SDXL | adds detail; use weights from -1 to 2 |
+| `wan22-5b` | video (`wan5b`) | Wan 2.2 TI2V-5B: text-to-video and image-to-video, made from the server/app (not the web UI) |
+
+**Video.** Models of type `wan5b` make short clips (MP4, 24 fps) instead of images; their LoRAs (Civitai base model
+"Wan Video 2.2 TI2V-5B") have the same type. On an L4 the model runs with its parts taking turns on the GPU, so the
+first video of a session loads for a few minutes. In the app use the Video tab, or "Animate" on a gallery image.
 
 To add more, use one of these:
 - **`config.json`**. A `source` can be a Hugging Face repo in diffusers format (`owner/repo`), a direct `.safetensors` link,

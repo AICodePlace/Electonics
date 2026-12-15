@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
@@ -57,6 +58,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
 import com.aicodeplace.imagegen.AppViewModel
+import com.aicodeplace.imagegen.core.isVideoName
 
 /** Full-screen image viewer: swipe between images, pinch or double-tap to zoom. */
 @Composable
@@ -78,6 +80,15 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                 var scale by remember { mutableFloatStateOf(1f) }
                 var offset by remember { mutableStateOf(Offset.Zero) }
                 if (page == pager.currentPage) zoomed = scale > 1f
+                if (isVideoName(names[page])) {
+                    if (page == pager.currentPage) {
+                        VideoPlayer(vm, names[page], Modifier.fillMaxSize())
+                    } else {
+                        AsyncImage(c.thumbUrl(names[page]), null, vm.imageLoader, Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit)
+                    }
+                    return@HorizontalPager
+                }
                 Box(
                     Modifier.fillMaxSize()
                         .pointerInput(Unit) {
@@ -127,6 +138,9 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                 ) {
                     Action(Icons.Outlined.Download, "Save") { vm.saveToPhone(current) }
                     Action(Icons.Outlined.Share, "Share") { vm.share(current) }
+                    if (!isVideoName(current) && vm.state?.videoModels?.isNotEmpty() == true) {
+                        Action(Icons.Outlined.Movie, "Animate") { vm.animate(current) }
+                    }
                     vm.info(current)?.let { info ->
                         Action(Icons.Outlined.Replay, "Reuse") { vm.reuse(info, sameSeed = false) }
                         Action(Icons.Outlined.Info, "Info") { showInfo = true }
@@ -154,6 +168,8 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                                     info.seed?.let { "Seed: $it" },
                                     info.width?.let { "Size: ${it}×${info.height}" },
                                     info.steps?.let { "Steps: $it · CFG ${info.cfg} · ${info.scheduler ?: ""}" },
+                                    info.seconds?.let { "Length: ${"%.1f".format(it)} s (${info.frames} frames, ${info.fps} fps)" },
+                                    info.startImage?.let { "Start image: $it" },
                                 ).forEach {
                                     Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                                 }
@@ -170,7 +186,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
         if (confirmDelete && current != null) {
             AlertDialog(
                 onDismissRequest = { confirmDelete = false },
-                title = { Text("Delete this image?") },
+                title = { Text(if (isVideoName(current)) "Delete this video?" else "Delete this image?") },
                 text = { Text("It is removed from your server. Copies saved on the phone stay.") },
                 confirmButton = {
                     Button(

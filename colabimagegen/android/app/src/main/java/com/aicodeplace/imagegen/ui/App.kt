@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
@@ -82,6 +83,7 @@ fun App(vm: AppViewModel) {
                 listOf(
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
+                    Triple(Tab.VIDEO, "Video", Icons.Outlined.Movie),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
                     Triple(Tab.EVENTS, "Events", Icons.Outlined.Notifications),
                 ).forEach { (t, label, icon) ->
@@ -103,6 +105,7 @@ fun App(vm: AppViewModel) {
             when (vm.tab) {
                 Tab.SESSION -> SessionScreen(vm)
                 Tab.CREATE -> CreateScreen(vm)
+                Tab.VIDEO -> VideoScreen(vm)
                 Tab.GALLERY -> GalleryScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }

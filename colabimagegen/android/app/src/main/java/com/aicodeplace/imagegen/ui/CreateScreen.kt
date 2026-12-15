@@ -57,7 +57,8 @@ fun CreateScreen(vm: AppViewModel) {
     val s = vm.state
     val d = vm.draft
     var more by rememberSaveable { mutableStateOf(false) }
-    val model = d.model?.takeIf { s?.models?.containsKey(it) == true } ?: s?.model ?: s?.defaultModel
+    val imageModels = s?.imageModels.orEmpty()
+    val model = d.model?.takeIf { it in imageModels } ?: s?.model?.takeIf { it in imageModels } ?: s?.defaultModel
     val arch = s?.archOf(model) ?: "sdxl"
     val defaults = s?.defaults
 
@@ -84,8 +85,8 @@ fun CreateScreen(vm: AppViewModel) {
             placeholder = { Text("photo of an old fisherman mending a net, golden hour, 85mm, film grain") },
         )
 
-        if (s != null && s.models.isNotEmpty()) {
-            Picker("Model", model ?: "", s.models.keys.toList(), text = { "$it  (${s.models[it]})" }) {
+        if (s != null && imageModels.isNotEmpty()) {
+            Picker("Model", model ?: "", imageModels, text = { "$it  (${s.models[it]})" }) {
                 vm.updateDraft(d.copy(model = it))
             }
         }

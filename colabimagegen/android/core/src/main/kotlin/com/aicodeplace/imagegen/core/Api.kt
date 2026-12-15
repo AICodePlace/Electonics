@@ -142,6 +142,8 @@ data class ServerState(
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
     fun archOf(model: String?) = models[model ?: this.model] ?: "sdxl"
+    val imageModels get() = models.filterValues { !isVideoArch(it) }.keys.toList()
+    val videoModels get() = models.filterValues { isVideoArch(it) }.keys.toList()
 
     companion object {
         fun parse(o: JSONObject): ServerState {
@@ -204,6 +206,10 @@ data class GenParams(
     val scheduler: String? = null,
     val seed: Long = -1,
     val count: Int = 1,
+    /** Video only: a gallery image to start from (image-to-video), the length and frame rate. */
+    val image: String? = null,
+    val frames: Int? = null,
+    val fps: Int? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("prompt", prompt)
@@ -219,6 +225,9 @@ data class GenParams(
         scheduler?.let { put("scheduler", it) }
         put("seed", seed)
         put("count", count)
+        image?.let { put("image", it) }
+        frames?.let { put("frames", it) }
+        fps?.let { put("fps", it) }
     }
 }
 
@@ -257,7 +266,13 @@ data class ImageInfo(
     val width: Int?,
     val height: Int?,
     val scheduler: String?,
+    val frames: Int? = null,
+    val fps: Int? = null,
+    val startImage: String? = null,
 ) {
+    val isVideo get() = name.endsWith(".mp4")
+    val seconds get() = if (frames != null && fps != null && fps > 0) frames.toDouble() / fps else null
+
     /** Settings to make this image again (same seed). */
     fun toParams() = GenParams(
         prompt = prompt, negativePrompt = negativePrompt, model = model, loras = loras,
@@ -289,6 +304,9 @@ data class ImageInfo(
                 width = if (m.has("width")) m.optInt("width") else null,
                 height = if (m.has("height")) m.optInt("height") else null,
                 scheduler = m.str("scheduler"),
+                frames = if (m.has("frames")) m.optInt("frames") else null,
+                fps = if (m.has("fps")) m.optInt("fps") else null,
+                startImage = m.str("start_image"),
             )
         }
     }
@@ -457,3 +475,26 @@ enum class SizePreset(val label: String, private val xl: Pair<Int, Int>, private
         }
     }
 }
+
+/** Model types that make videos (Wan 2.2 TI2V-5B). */
+fun isVideoArch(arch: String?) = arch == "wan5b"
+
+fun isVideoName(name: String) = name.endsWith(".mp4")
+
+/** Video shapes for Wan 2.2 TI2V-5B (sizes are multiples of 32). */
+enum class VideoShape(val label: String, val width: Int, val height: Int) {
+    PORTRAIT("Portrait", 480, 832),
+    LANDSCAPE("Landscape", 832, 480),
+    SQUARE("Square", 640, 640),
+    PORTRAIT_HD("Portrait HD", 704, 1280),
+    LANDSCAPE_HD("Landscape HD", 1280, 704);
+
+    companion object {
+        fun closest(width: Int, height: Int) =
+            entries.minBy { kotlin.math.abs(it.width.toDouble() / it.height - width.toDouble() / height) +
+                kotlin.math.abs(it.width * it.height - width * height) / 1e6 }
+    }
+}
+
+/** Frames for a clip of [seconds] at [fps]: Wan wants 4k+1 frames. */
+fun framesFor(seconds: Double, fps: Int = 24): Int = ((seconds * fps).toInt() / 4) * 4 + 1

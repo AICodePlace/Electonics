@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Image generation server. Runs on the Colab GPU VM, started by bootstrap.sh.
 
-Keeps one Stable Diffusion pipeline in GPU memory and serves it two ways:
+Keeps one pipeline in GPU memory: a Stable Diffusion image model, or a Wan 2.2 video model
+(text-to-video and image-to-video). Serves it two ways:
   * Gradio web UI on 127.0.0.1:7860, published through a Cloudflare quick tunnel
     (or a Gradio share link), protected by a username and password.
   * A small JSON API on 127.0.0.1:7861, reachable only from inside the VM.
@@ -14,6 +15,7 @@ import random
 import re
 import secrets
 import subprocess
+import sys
 import threading
 import time
 import traceback
@@ -46,6 +48,8 @@ from diffusers import (  # noqa: E402
 
 DEVICE = os.environ.get("IMGGEN_DEVICE", "cuda")
 DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
+VIDEO_DTYPE = torch.bfloat16 if DEVICE == "cuda" else torch.float32
+VIDEO_ARCHS = ("wan5b",)  # Wan 2.2 TI2V-5B (diffusers repo); LoRAs of this arch go with it
 HF_TOKEN = os.environ.get("HF_TOKEN") or None
 CIVITAI_TOKEN = os.environ.get("CIVITAI_TOKEN") or None
 UI_USER = os.environ.get("IMGGEN_UI_USER") or "admin"
@@ -118,6 +122,14 @@ def fetch(source, dest_dir, name):
     return dest
 
 
+def is_video_arch(arch):
+    return arch in VIDEO_ARCHS
+
+
+def image_models():
+    return [k for k, v in CFG["models"].items() if not is_video_arch(v.get("arch", "sdxl"))]
+
+
 def _is_file_source(src):
     return src.startswith(("http://", "https://", "hf:", "file:", "/")) or src.endswith((".safetensors", ".ckpt"))
 
@@ -127,6 +139,7 @@ class Engine:
     def __init__(self):
         self.lock = threading.RLock()
         self.pipe = None
+        self.i2v = None  # image-to-video pipeline sharing the video model's parts
         self.model = None
         self.arch = None
         self.base_sched = None
@@ -144,12 +157,15 @@ class Engine:
             self.status = f"loading model {name}"
             self.error = None
             try:
-                self.pipe = None
+                self.pipe = self.i2v = None
                 gc.collect()
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
                 m = CFG["models"][name]
                 arch = m.get("arch", "sdxl")
+                if is_video_arch(arch):
+                    self._load_video(name, m, arch)
+                    return
                 cls = StableDiffusionXLPipeline if arch == "sdxl" else StableDiffusionPipeline
                 kw = {"torch_dtype": DTYPE}
                 if arch != "sdxl":
@@ -181,6 +197,27 @@ class Engine:
                 self.error = f"Loading {name} failed: {e}"
                 traceback.print_exc()
                 raise
+
+    def _load_video(self, name, m, arch):
+        """Wan 2.2 TI2V-5B: one model for text-to-video and image-to-video. The parts take turns on the
+        GPU (model CPU offload): the text encoder alone is about as big as the video model."""
+        _ensure_video_packages()
+        from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanPipeline
+        src = m["source"]
+        vae = AutoencoderKLWan.from_pretrained(src, subfolder="vae", torch_dtype=torch.float32, token=HF_TOKEN)
+        pipe = WanPipeline.from_pretrained(src, vae=vae, torch_dtype=VIDEO_DTYPE, token=HF_TOKEN)
+        # TI2V-5B puts the start image into the first latent frame (expand_timesteps), not in extra channels.
+        i2v = WanImageToVideoPipeline(**pipe.components,
+                                      expand_timesteps=bool(pipe.config.get("expand_timesteps", False)))
+        if DEVICE == "cuda":
+            pipe.enable_model_cpu_offload()
+            i2v.enable_model_cpu_offload()
+        else:
+            pipe.to(DEVICE)
+        self.pipe, self.i2v, self.model, self.arch = pipe, i2v, name, arch
+        self.base_sched = None
+        self.loaded_loras = {}
+        self.status = "ready"
 
     # -- loras
     def apply_loras(self, loras):
@@ -220,6 +257,8 @@ class Engine:
                 loras = [(x["name"], x.get("weight", CFG["loras"].get(x["name"], {}).get("default_weight", 1.0)))
                          if isinstance(x, dict) else (x[0], x[1]) for x in loras]
                 self.apply_loras(loras)
+                if is_video_arch(self.arch):
+                    return self._video(d, loras)
                 sched_cls, sched_kw = SCHEDULERS.get(d.get("scheduler"), SCHEDULERS["dpmpp_2m_karras"])
                 self.pipe.scheduler = sched_cls.from_config(self.base_sched, **sched_kw)
 
@@ -261,6 +300,58 @@ class Engine:
                 self.status = "ready" if self.pipe is not None else "error"
                 raise
 
+    def _video(self, d, loras):
+        """One clip: text-to-video, or image-to-video when d['image'] is a picture on this VM."""
+        from diffusers.utils import export_to_video
+        from PIL import Image
+        import numpy as np
+        vd = d  # config defaults < arch_defaults['wan5b'] < request
+        seed = int(vd.get("seed", -1))
+        if seed < 0:
+            seed = random.randint(0, 2**32 - 1)
+        width, height = int(vd["width"]) // 32 * 32, int(vd["height"]) // 32 * 32
+        frames = max(5, min(int(vd.get("frames", 49)), 241))
+        frames = (frames - 1) // 4 * 4 + 1  # Wan wants 4k+1 frames
+        fps = int(vd.get("fps", 24))
+        steps = int(vd["steps"])
+        kw = dict(prompt=vd["prompt"], negative_prompt=vd.get("negative_prompt") or None, width=width,
+                  height=height, num_frames=frames, num_inference_steps=steps,
+                  guidance_scale=float(vd["cfg"]), generator=torch.Generator("cpu").manual_seed(seed))
+        pipe = self.pipe
+        start = vd.get("image")
+        if start:
+            p = Path(start)
+            if not p.is_file():
+                raise ValueError("The start image did not reach the GPU.")
+            kw["image"] = _fit(Image.open(p).convert("RGB"), width, height)
+            pipe = self.i2v
+
+        def step(_pipe, i, _t, cb_kwargs):
+            self.status = f"video step {i + 1}/{steps}"
+            self.last_activity = time.time()
+            return cb_kwargs
+
+        self.status = f"video step 0/{steps}"
+        t0 = time.time()
+        out = pipe(**kw, callback_on_step_end=step).frames[0]
+        self.status = "saving video"
+        stem = f"vid_{time.strftime('%Y%m%d-%H%M%S')}_{seed}"
+        fn = OUT / f"{stem}.mp4"
+        export_to_video(out, str(fn), fps=fps)
+        first = np.asarray(out[0])
+        if first.dtype != np.uint8:
+            first = (np.clip(first, 0, 1) * 255).astype("uint8")
+        Image.fromarray(first).save(OUT / f"{stem}.jpg", quality=88)
+        meta = {"type": "video", "prompt": vd["prompt"], "negative_prompt": vd.get("negative_prompt"),
+                "model": self.model, "loras": loras, "seed": seed, "steps": steps, "cfg": float(vd["cfg"]),
+                "width": width, "height": height, "frames": frames, "fps": fps,
+                "seconds": round(frames / fps, 1), "start_image": Path(start).name.removeprefix("input_") if start else None,
+                "render_seconds": round(time.time() - t0)}
+        (OUT / f"{stem}.mp4.json").write_text(json.dumps(meta))
+        self.status = "ready"
+        self.last_activity = time.time()
+        return {"files": [str(fn)], "seed": seed, "model": self.model}
+
     def submit(self, params):
         job = uuid.uuid4().hex[:8]
         self.jobs[job] = {"status": "queued", "files": [], "error": None}
@@ -277,6 +368,19 @@ class Engine:
         return job
 
 
+def _fit(img, width, height):
+    """Crop the start image to the video's shape (centre), then scale it."""
+    from PIL import ImageOps
+    return ImageOps.fit(img, (width, height))
+
+
+def _ensure_video_packages():
+    missing = [p for p, mod in (("ftfy", "ftfy"), ("imageio", "imageio"), ("imageio-ffmpeg", "imageio_ffmpeg"))
+               if __import__("importlib").util.find_spec(mod) is None]
+    if missing:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", *missing], check=True)
+
+
 ENGINE = Engine()
 TUNNEL = {"url": None}
 
@@ -289,7 +393,8 @@ def gpu_info():
 
 
 def list_outputs(limit=60):
-    files = sorted(OUT.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+    """Newest images (.png) and videos (.mp4; their .jpg poster and .mp4.json details sit beside them)."""
+    files = sorted([*OUT.glob("*.png"), *OUT.glob("*.mp4")], key=lambda p: p.stat().st_mtime, reverse=True)
     return [str(p) for p in files[:limit]]
 
 
@@ -400,7 +505,8 @@ def build_ui():
         return res["files"], f"Seed {res['seed']} · {res['model']} · saved to {OUT}", res["seed"]
 
     def refresh():
-        return (gr.update(choices=list(CFG["models"]), value=ENGINE.model or CFG["default_model"]),
+        return (gr.update(choices=image_models(), value=ENGINE.model if ENGINE.model in image_models()
+                          else CFG["default_model"]),
                 gr.update(choices=list(CFG["loras"])),
                 f"Status: {ENGINE.status} · model: {ENGINE.model} · {gpu_info()}"
                 + (f"\n\nError: {ENGINE.error}" if ENGINE.error else ""))
@@ -433,7 +539,7 @@ def build_ui():
                     prompt = gr.Textbox(label="Prompt", lines=4)
                     neg = gr.Textbox(label="Negative prompt", lines=2, value=dfl.get("negative_prompt", ""))
                     with gr.Row():
-                        model = gr.Dropdown(list(CFG["models"]), value=CFG["default_model"], label="Model")
+                        model = gr.Dropdown(image_models(), value=CFG["default_model"], label="Model")
                         sched = gr.Dropdown(list(SCHEDULERS), value=dfl["scheduler"], label="Sampler")
                     lora_sel = gr.CheckboxGroup(list(CFG["loras"]), label="LoRAs (default weight)")
                     lora_text = gr.Textbox(label="LoRA weights, optional (name:weight, ...)",

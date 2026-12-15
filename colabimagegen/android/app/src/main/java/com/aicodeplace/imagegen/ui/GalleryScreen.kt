@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -49,20 +54,32 @@ fun GalleryScreen(vm: AppViewModel) {
         ) {
             if (items.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("${vm.galleryTotal} images, kept on your server",
+                    Text("${vm.galleryTotal} images and videos, kept on your server",
                         Modifier.fillMaxWidth().padding(8.dp), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             itemsIndexed(items, key = { _, it -> it.name }) { i, info ->
                 if (i >= items.size - 12) LaunchedEffect(items.size) { vm.loadMoreGallery() }
-                AsyncImage(
-                    model = c.thumbUrl(info.name), imageLoader = vm.imageLoader, contentDescription = info.prompt,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable { vm.viewer = items.map { it.name } to i },
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    AsyncImage(
+                        model = c.thumbUrl(info.name), imageLoader = vm.imageLoader, contentDescription = info.prompt,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { vm.viewer = items.map { it.name } to i },
+                    )
+                    if (info.isVideo) {
+                        Icon(Icons.Filled.PlayCircle, "Video", tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(36.dp))
+                        info.seconds?.let {
+                            Text("%.0f s".format(it), color = Color.White, style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
+                                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                                    .padding(horizontal = 4.dp))
+                        }
+                    }
+                }
             }
         }
     }

@@ -6,8 +6,8 @@
     imggenctl.py state                         GPU state, model, auto-stop
     imggenctl.py catalog                       all models and LoRAs
     imggenctl.py civitai <link> [--name N] [--weight W] [--dry-run]
-    imggenctl.py add-model <name> <source> [--arch sdxl|sd15]
-    imggenctl.py add-lora <name> <source> [--arch sdxl|sd15] [--weight W] [--trigger "a, b"]
+    imggenctl.py add-model <name> <source> [--arch sdxl|sd15|wan5b]   (wan5b: Wan 2.2 TI2V-5B video repo)
+    imggenctl.py add-lora <name> <source> [--arch sdxl|sd15|wan5b] [--weight W] [--trigger "a, b"]
     imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"]
     imggenctl.py rm <model|lora> <name>
     imggenctl.py default <model>
@@ -16,6 +16,7 @@
     imggenctl.py start [L4|T4|A100|H100]  /  stop
     imggenctl.py autostop <minutes>            0 = never
     imggenctl.py gen "<prompt>" [-n 2] [--model M] [--lora name:0.8] [--out DIR]
+                     with a video model: [--image GALLERY.png] [--seconds 3] [--size 480x832] [--steps N]
     imggenctl.py log
 """
 import argparse
@@ -100,6 +101,8 @@ def main():
     g.add_argument("prompt"); g.add_argument("-n", "--count", type=int, default=1)
     g.add_argument("--model"); g.add_argument("--lora", action="append", default=[])
     g.add_argument("--seed", type=int, default=-1); g.add_argument("--out", default=".")
+    g.add_argument("--image", help="video: gallery image to animate"); g.add_argument("--seconds", type=float)
+    g.add_argument("--size", help="WIDTHxHEIGHT"); g.add_argument("--steps", type=int)
     sub.add_parser("log")
     x = ap.parse_args()
 
@@ -149,8 +152,13 @@ def main():
         for item in x.lora:
             n, _, w = item.partition(":")
             loras.append({"name": n, **({"weight": float(w)} if w else {})})
-        jid = call("POST", "/api/generate", {"prompt": x.prompt, "count": x.count, "model": x.model,
-                                             "loras": loras, "seed": x.seed})["job"]
+        body = {"prompt": x.prompt, "count": x.count, "model": x.model, "loras": loras, "seed": x.seed,
+                "image": x.image, "steps": x.steps}
+        if x.seconds:
+            body["frames"] = int(x.seconds * 24) // 4 * 4 + 1
+        if x.size:
+            body["width"], body["height"] = (int(v) for v in x.size.lower().split("x"))
+        jid = call("POST", "/api/generate", {k: v for k, v in body.items() if v is not None})["job"]
         while True:
             j = call("GET", f"/api/jobs/{jid}")
             print(f"\r{j['status']}: {j.get('progress', '')[:60]:<60}", end="", flush=True)

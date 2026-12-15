@@ -23,6 +23,9 @@ import com.aicodeplace.imagegen.core.ImageInfo
 import com.aicodeplace.imagegen.core.Job
 import com.aicodeplace.imagegen.core.ServerState
 import com.aicodeplace.imagegen.core.SizePreset
+import com.aicodeplace.imagegen.core.VideoShape
+import com.aicodeplace.imagegen.core.framesFor
+import com.aicodeplace.imagegen.core.isVideoName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -34,7 +37,45 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, GALLERY, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, GALLERY, EVENTS }
+
+/** What the user is writing on the Video screen. Null fields mean "server default". */
+data class VideoDraft(
+    val prompt: String = "",
+    val negative: String? = null,
+    val model: String? = null,
+    val loras: Map<String, Double> = emptyMap(),
+    val shape: VideoShape = VideoShape.PORTRAIT,
+    val seconds: Double = 3.0,
+    val steps: Int? = null,
+    val cfg: Double? = null,
+    val seed: Long = -1,
+    /** Gallery image to animate (image-to-video); null = make the video from the prompt alone. */
+    val startImage: String? = null,
+) {
+    fun toJson(): String = JSONObject().apply {
+        put("prompt", prompt); put("negative", negative); put("model", model)
+        put("loras", JSONObject(loras)); put("shape", shape.name); put("seconds", seconds); put("steps", steps)
+        put("cfg", cfg); put("seed", seed); put("start", startImage)
+    }.toString()
+
+    companion object {
+        fun fromJson(s: String?): VideoDraft = runCatching {
+            val o = JSONObject(s!!)
+            fun str(k: String) = if (o.isNull(k)) null else o.optString(k)
+            val l = o.optJSONObject("loras")
+            VideoDraft(
+                prompt = o.optString("prompt"), negative = str("negative"), model = str("model"),
+                loras = l?.keys()?.asSequence()?.associateWith { l.getDouble(it) } ?: emptyMap(),
+                shape = runCatching { VideoShape.valueOf(o.optString("shape")) }.getOrDefault(VideoShape.PORTRAIT),
+                seconds = o.optDouble("seconds", 3.0),
+                steps = if (o.isNull("steps")) null else o.optInt("steps"),
+                cfg = if (o.isNull("cfg")) null else o.optDouble("cfg"),
+                seed = o.optLong("seed", -1), startImage = str("start"),
+            )
+        }.getOrDefault(VideoDraft())
+    }
+}
 
 /** What the user is writing on the Create screen. Null fields mean "server default". */
 data class Draft(
@@ -382,7 +423,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft
         if (d.prompt.isBlank()) return say("Write a prompt first.")
         if (!s.isReady) return say("Start the GPU session first.")
-        val model = d.model?.takeIf { it in s.models } ?: s.model ?: s.defaultModel
+        val imageModels = s.imageModels
+        val model = d.model?.takeIf { it in imageModels } ?: s.model?.takeIf { it in imageModels } ?: s.defaultModel
         val arch = s.archOf(model)
         val (w, h) = d.size.size(arch)
         val loras = d.loras.filterKeys { n -> s.loras.any { it.name == n && it.arch == arch } }
@@ -415,7 +457,101 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ video
+    var videoDraft by mutableStateOf(VideoDraft.fromJson(prefs.getString("vdraft", null)))
+        private set
+    var videoJob by mutableStateOf<Job?>(null)
+        private set
+    var videoResult by mutableStateOf<String?>(null)
+        private set
+
+    fun updateVideoDraft(d: VideoDraft) {
+        videoDraft = d
+        prefs.edit().putString("vdraft", d.toJson()).apply()
+    }
+
+    val makingVideo get() = videoJob != null && videoJob?.finished == false
+
+    fun generateVideo() {
+        val s = state ?: return
+        val d = videoDraft
+        if (d.prompt.isBlank()) return say("Describe the video (or the motion) first.")
+        if (!s.isReady) return say("Start the GPU session first.")
+        val model = d.model?.takeIf { it in s.videoModels } ?: s.videoModels.firstOrNull()
+            ?: return say("There is no video model on the server.")
+        val arch = s.archOf(model)
+        val loras = d.loras.filterKeys { n -> s.loras.any { it.name == n && it.arch == arch } }
+        val params = GenParams(
+            prompt = d.prompt.trim(), negativePrompt = d.negative, model = model,
+            loras = loras.map { it.key to it.value }, width = d.shape.width, height = d.shape.height,
+            steps = d.steps, cfg = d.cfg, seed = d.seed, image = d.startImage, frames = framesFor(d.seconds), fps = 24,
+        )
+        videoJob = Job("queued", "Sending…", emptyList(), null, null, null)
+        videoResult = null
+        viewModelScope.launch {
+            try {
+                val id = call { it.generate(params) }
+                while (true) {
+                    val j = call { it.job(id) }
+                    videoJob = j
+                    if (j.finished) break
+                    delay(2_000)
+                }
+                val j = videoJob!!
+                if (j.status == "done") {
+                    videoResult = j.images.firstOrNull()
+                    refreshGallery()
+                } else {
+                    say(j.error ?: "The video failed")
+                }
+            } catch (e: Exception) {
+                videoJob = Job("error", "", emptyList(), errorText(e), null, null)
+                say(errorText(e))
+            }
+        }
+    }
+
+    /** "Animate" in the viewer: use this image as the start of a video. */
+    fun animate(name: String) {
+        val info = info(name)
+        updateVideoDraft(videoDraft.copy(
+            startImage = name,
+            shape = if (info?.width != null && info.height != null) VideoShape.closest(info.width!!, info.height!!)
+            else videoDraft.shape,
+        ))
+        viewer = null
+        tab = Tab.VIDEO
+    }
+
+    /** The video file on the phone (downloaded once into the cache), for playing it. */
+    suspend fun videoFile(name: String): File {
+        val ctx = getApplication<Application>()
+        val f = File(ctx.cacheDir, "videos").apply { mkdirs() }.resolve(name)
+        if (!f.exists() || f.length() == 0L) {
+            val bytes = call { it.downloadImage(name) }
+            withContext(Dispatchers.IO) {
+                val tmp = File(f.path + ".part")
+                tmp.writeBytes(bytes)
+                tmp.renameTo(f)
+            }
+        }
+        return f
+    }
+
     fun reuse(info: ImageInfo, sameSeed: Boolean) {
+        if (info.isVideo) {
+            updateVideoDraft(videoDraft.copy(
+                prompt = info.prompt, negative = info.negativePrompt, model = info.model,
+                loras = info.loras.toMap(),
+                shape = if (info.width != null && info.height != null) VideoShape.closest(info.width!!, info.height!!)
+                else videoDraft.shape,
+                seconds = info.seconds ?: videoDraft.seconds, steps = info.steps, cfg = info.cfg,
+                seed = if (sameSeed) info.seed ?: -1 else -1, startImage = info.startImage,
+            ))
+            viewer = null
+            tab = Tab.VIDEO
+            return
+        }
         val p = info.toParams()
         updateDraft(draft.copy(
             prompt = p.prompt, negative = p.negativePrompt, model = p.model,
@@ -456,6 +592,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         gallery = gallery.filter { it.name != name }
         galleryTotal -= 1
         results = results - name
+        if (videoResult == name) videoResult = null
+        if (videoDraft.startImage == name) updateVideoDraft(videoDraft.copy(startImage = null))
         viewer = viewer?.let { (names, i) ->
             val left = names - name
             if (left.isEmpty()) null else left to i.coerceAtMost(left.size - 1)
@@ -464,35 +602,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun saveToPhone(name: String) = action {
-        val bytes = call { it.downloadImage(name) }
+        val video = isVideoName(name)
+        val bytes = if (video) withContext(Dispatchers.IO) { videoFile(name).readBytes() }
+        else call { it.downloadImage(name) }
         val ctx = getApplication<Application>()
         withContext(Dispatchers.IO) {
             val values = ContentValues().apply {
-                put(MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/ImageGen")
-                put(MediaStore.Images.Media.IS_PENDING, 1)
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, if (video) "video/mp4" else "image/png")
+                put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    (if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES) + "/ImageGen")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val r = ctx.contentResolver
-            val uri = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IOException("Could not create the file")
+            val collection = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val uri = r.insert(collection, values) ?: throw IOException("Could not create the file")
             r.openOutputStream(uri)!!.use { it.write(bytes) }
             values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0)
             r.update(uri, values, null, null)
         }
-        say("Saved to Pictures/ImageGen")
+        say(if (video) "Saved to Movies/ImageGen" else "Saved to Pictures/ImageGen")
     }
 
     fun share(name: String) = action {
-        val bytes = call { it.downloadImage(name) }
+        val video = isVideoName(name)
+        val bytes = if (video) withContext(Dispatchers.IO) { videoFile(name).readBytes() }
+        else call { it.downloadImage(name) }
         val ctx = getApplication<Application>()
         val file = withContext(Dispatchers.IO) {
             File(ctx.cacheDir, "shared").apply { mkdirs() }.resolve(name).also { it.writeBytes(bytes) }
         }
         val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
-        val send = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
+        val send = Intent(Intent.ACTION_SEND).setType(if (video) "video/mp4" else "image/png")
+            .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        ctx.startActivity(Intent.createChooser(send, "Share image").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ctx.startActivity(Intent.createChooser(send, if (isVideoName(name)) "Share video" else "Share image").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

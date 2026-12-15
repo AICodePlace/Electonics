@@ -13,7 +13,8 @@ from pathlib import Path
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
 HF_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 KINDS = ("models", "loras")
-ARCHS = ("sdxl", "sd15")
+ARCHS = ("sdxl", "sd15", "wan5b")  # wan5b: Wan 2.2 TI2V-5B video (diffusers repo)
+VIDEO_ARCHS = ("wan5b",)
 EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae")
 
 
@@ -79,7 +80,7 @@ class Catalog:
         if not NAME_RE.match(name):
             raise ValueError("Name: letters, digits, '.', '_' or '-', up to 60 characters.")
         if arch not in ARCHS:
-            raise ValueError("arch must be 'sdxl' or 'sd15'.")
+            raise ValueError("arch must be 'sdxl', 'sd15' or 'wan5b' (video).")
         entry = {"source": check_source(source), "arch": arch}
         if kind == "loras":
             entry["default_weight"] = max(-2.0, min(2.0, float(weight)))
@@ -104,7 +105,7 @@ class Catalog:
                 e["trigger_words"] = [w.strip() for w in changes["trigger_words"] if w.strip()]
             if "arch" in changes:
                 if changes["arch"] not in ARCHS:
-                    raise ValueError("arch must be 'sdxl' or 'sd15'.")
+                    raise ValueError("arch must be 'sdxl', 'sd15' or 'wan5b' (video).")
                 e["arch"] = changes["arch"]
             self._save()
             return {"name": name, **e}
@@ -118,10 +119,17 @@ class Catalog:
             del self.data[kind][name]
             self._save()
 
+    def is_video_model(self, name):
+        with self.lock:
+            e = self.data["models"].get(name or "")
+            return bool(e) and e.get("arch") in VIDEO_ARCHS
+
     def set_default(self, name):
         with self.lock:
             if name not in self.data["models"]:
                 raise LookupError(f"No model named '{name}'.")
+            if self.data["models"][name].get("arch") in VIDEO_ARCHS:
+                raise ValueError("The default must be an image model: it is loaded when the GPU starts.")
             self.data["default_model"] = name
             self._save()
 

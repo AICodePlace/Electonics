@@ -95,13 +95,14 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | POST | `/api/session` `{"gpu":"L4"}` | start a session (L4, T4, A100, H100) |
 | DELETE | `/api/session` | copy images, then stop and delete the session |
 | POST | `/api/generate` `{prompt, model, loras:[{name,weight}], width, height, steps, cfg, scheduler, seed, count}` | start a job, returns `{job}` |
+| POST | `/api/generate` with a video model `{prompt, model, loras, width, height, frames, fps, steps, cfg, seed, image?}` | make one video clip (`.mp4`); `image` is a gallery image to animate (image-to-video). `frames` is 4k+1 (73 = 3 s at 24 fps) |
 | GET | `/api/jobs/{id}` | `status`, `progress`, `images` |
-| GET | `/api/images` / `/api/images/{name}` / `/api/images/{name}/thumb` | the gallery (newest first, with the settings used) |
-| DELETE | `/api/images/{name}` | delete an image |
+| GET | `/api/images` / `/api/images/{name}` / `/api/images/{name}/thumb` | the gallery: images (`.png`) and videos (`.mp4`, `meta.type` is `video`; the thumb is the first frame), newest first, with the settings used |
+| DELETE | `/api/images/{name}` | delete an image or video |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | GET | `/api/catalog` | all models and LoRAs: source, type, trigger words, Civitai link, size |
 | POST | `/api/catalog/civitai` `{url, name?, weight?, dry_run?}` | add a checkpoint or LoRA from a Civitai link (type and base model are detected) |
-| POST | `/api/catalog/models` `{name, source, arch, vae?}` · `/api/catalog/loras` `{name, source, arch, weight, trigger_words?}` | add by link or Hugging Face repo |
+| POST | `/api/catalog/models` `{name, source, arch, vae?}` · `/api/catalog/loras` `{name, source, arch, weight, trigger_words?}` | add by link or Hugging Face repo. `arch`: `sdxl`, `sd15`, or `wan5b` (video: a Wan 2.2 TI2V-5B diffusers repo, and its LoRAs) |
 | PATCH or POST | `/api/catalog/loras/{name}` `{default_weight?, trigger_words?}` | edit a LoRA |
 | DELETE | `/api/catalog/{models\|loras}/{name}` | remove an entry |
 | PUT | `/api/catalog/default` `{model}` | the model a new session loads |

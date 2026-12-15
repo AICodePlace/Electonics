@@ -8,7 +8,8 @@
     "realvis-xl-v5": {"source": "SG161222/RealVisXL_V5.0", "arch": "sdxl"},
     "sdxl-base": {"source": "stabilityai/stable-diffusion-xl-base-1.0", "arch": "sdxl"},
     "realistic-vision-v6": {"source": "SG161222/Realistic_Vision_V6.0_B1_noVAE", "arch": "sd15",
-                            "vae": "stabilityai/sd-vae-ft-mse"}
+                            "vae": "stabilityai/sd-vae-ft-mse"},
+    "wan22-5b": {"source": "Wan-AI/Wan2.2-TI2V-5B-Diffusers", "arch": "wan5b"}
   },
 
   "loras": {
@@ -29,6 +30,8 @@
   },
 
   "arch_defaults": {
-    "sd15": {"width": 512, "height": 768, "cfg": 6.0}
+    "sd15": {"width": 512, "height": 768, "cfg": 6.0},
+    "wan5b": {"width": 480, "height": 832, "frames": 73, "fps": 24, "steps": 30, "cfg": 5.0,
+              "negative_prompt": "blurry, low quality, worst quality, static, still image, jpeg artifacts, deformed, disfigured, extra limbs, bad hands, watermark, text, subtitles"}
   }
 }

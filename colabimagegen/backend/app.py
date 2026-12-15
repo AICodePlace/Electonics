@@ -39,7 +39,7 @@ if len(API_KEY) < 16:
     raise SystemExit("Set IMGGEN_API_KEY (at least 16 characters) in /etc/colabimggen.env")
 GPUS = ["L4", "T4", "A100", "H100"]
 SCHEDULERS = ["dpmpp_2m_karras", "dpmpp_2m_sde_karras", "euler_a", "euler", "unipc"]
-NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.png$")
+NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.(png|mp4)$")  # images and videos in the gallery
 SETTINGS_FILE = DATA / "settings.json"
 MONITOR_EVERY = float(os.environ.get("IMGGEN_MONITOR_SECONDS", "15"))
 SYNC_EVERY = 120
@@ -233,6 +233,18 @@ class Backend:
         self.set("off", reason)
 
     # ------------------------------------------------------------ images
+    @staticmethod
+    def fetch_output(remote):
+        """Copy one output from the GPU. A video (.mp4) also brings its poster (.jpg) and details (.mp4.json)."""
+        local = imggen.download(remote)
+        if remote.endswith(".mp4"):
+            for extra in (remote[:-4] + ".jpg", remote + ".json"):
+                try:
+                    imggen.download(extra)
+                except Exception as e:
+                    event("warn", "job", f"Could not copy {Path(extra).name}: {e}")
+        return local
+
     def sync_images(self):
         res = imggen.api("GET", "/outputs")
         if res.get("offline"):
@@ -241,7 +253,7 @@ class Backend:
         for f in res["files"]:
             if not (IMAGES / Path(f).name).exists():
                 try:
-                    imggen.download(f)
+                    self.fetch_output(f)
                     n += 1
                 except Exception as e:
                     event("warn", "job", f"Could not copy {Path(f).name} from the GPU yet: {e}")
@@ -264,9 +276,21 @@ class Backend:
         t0 = time.time()
         try:
             params = {k: v for k, v in params.items() if v not in (None, "", [])}
+            video = CATALOG.is_video_model(params.get("model"))
+            if video:
+                params["count"] = 1
+                if params.get("image"):
+                    job["progress"] = "sending the start image"
+                    params["image"] = retry(lambda: upload_start_image(params["image"]), "Sending the start image",
+                                            tries=3)
+                event("info", "job", f"Making a video with {params['model']}"
+                                     f"{' from ' + Path(params['image']).name if params.get('image') else ''}")
+            else:
+                params.pop("image", None)
             n = params.get("count", 1)
-            event("info", "job", f"Generating {n} image{'s' if n != 1 else ''}"
-                                 f"{' with ' + params['model'] if params.get('model') else ''}")
+            if not video:
+                event("info", "job", f"Generating {n} image{'s' if n != 1 else ''}"
+                                     f"{' with ' + params['model'] if params.get('model') else ''}")
             # Retried too: at worst a hung first try did reach the GPU and the images are made twice.
             r = retry(lambda: imggen.api("POST", "/generate", params), "Sending the job", tries=3)
             if r.get("offline"):
@@ -281,11 +305,11 @@ class Backend:
             if j["status"] != "done":
                 raise RuntimeError(j.get("error") or "The job was lost (did the GPU restart?).")
             job["progress"] = "downloading"
-            job["images"] = [retry(lambda f=f: imggen.download(f), "Copying the image", tries=3).name
+            job["images"] = [retry(lambda f=f: self.fetch_output(f), "Copying the file", tries=3).name
                              for f in j["files"]]
             job.update(status="done", seed=j.get("seed"), model=j.get("model"))
-            event("info", "job", f"{len(job['images'])} image{'s' if len(job['images']) != 1 else ''} ready "
-                                 f"in {time.time() - t0:.0f} s")
+            what = "Video" if video else f"{len(job['images'])} image{'s' if len(job['images']) != 1 else ''}"
+            event("info", "job", f"{what} ready in {time.time() - t0:.0f} s")
         except Exception as e:
             traceback.print_exc()
             job.update(status="error", error=str(e))
@@ -363,6 +387,18 @@ class Backend:
             "stuck": any(c["cmd"] == "exec" and c["seconds"] >= STUCK_AFTER for c in calls),
             "last_event_id": _ev_last,
         }
+
+
+def upload_start_image(name):
+    """Put a gallery image on the GPU VM for image-to-video; returns its path there."""
+    src = image_path(name)
+    if src.suffix != ".png":
+        raise HTTPException(400, "The start image must be an image, not a video.")
+    remote = f"{imggen.REMOTE_HOME}/input_{src.name}"
+    r = imggen.colab("upload", "-s", imggen.SESSION, str(src), remote, capture=True, timeout=180)
+    if r.returncode != 0:
+        raise RuntimeError(f"Upload failed: {(r.stderr or r.stdout or '').strip()[-200:]}")
+    return remote
 
 
 DEFAULT_SESSION = imggen.SESSION
@@ -685,6 +721,8 @@ def catalog_default(body: dict = Body(...)):
         CATALOG.set_default(body.get("model", ""))
     except LookupError as e:
         raise HTTPException(404, e.args[0])
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return CATALOG.listing()
 
 
@@ -744,6 +782,12 @@ _meta_cache = {}
 
 def image_meta(p: Path):
     key = (p.name, p.stat().st_mtime)
+    if key not in _meta_cache and p.suffix == ".mp4":
+        side = p.with_name(p.name + ".json")
+        try:
+            _meta_cache[key] = json.loads(side.read_text()) if side.exists() else {"type": "video"}
+        except Exception:
+            _meta_cache[key] = {"type": "video"}
     if key not in _meta_cache:
         try:
             with Image.open(p) as im:
@@ -764,7 +808,7 @@ def image_path(name):
 
 @app.get("/api/images", dependencies=[Depends(auth)])
 def images(offset: int = 0, limit: int = 100):
-    files = sorted(IMAGES.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+    files = sorted([*IMAGES.glob("*.png"), *IMAGES.glob("*.mp4")], key=lambda p: p.stat().st_mtime, reverse=True)
     page = files[offset:offset + limit]
     return {"total": len(files),
             "images": [{"name": p.name, "time": int(p.stat().st_mtime), "meta": image_meta(p)} for p in page]}
@@ -772,13 +816,18 @@ def images(offset: int = 0, limit: int = 100):
 
 @app.get("/api/images/{name}", dependencies=[Depends(auth)])
 def image_file(name: str):
-    return FileResponse(image_path(name), media_type="image/png")
+    p = image_path(name)
+    return FileResponse(p, media_type="video/mp4" if p.suffix == ".mp4" else "image/png")
 
 
 @app.get("/api/images/{name}/thumb", dependencies=[Depends(auth)])
 def image_thumb(name: str):
     src = image_path(name)
     t = THUMBS / (name[:-4] + ".jpg")
+    if src.suffix == ".mp4":  # a video's thumbnail is its first frame
+        src = src.with_suffix(".jpg")
+        if not src.exists():
+            raise HTTPException(404, "This video has no poster.")
     if not t.exists() or t.stat().st_mtime < src.stat().st_mtime:
         with Image.open(src) as im:
             im = im.convert("RGB")
@@ -794,4 +843,7 @@ def delete_image(name: str):
     p = image_path(name)
     p.unlink()
     (THUMBS / (name[:-4] + ".jpg")).unlink(missing_ok=True)
+    if p.suffix == ".mp4":
+        p.with_suffix(".jpg").unlink(missing_ok=True)
+        p.with_name(p.name + ".json").unlink(missing_ok=True)
     return Response(status_code=204)
