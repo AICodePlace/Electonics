@@ -28,6 +28,14 @@ class ApiTest {
          "ui_password":"pw","jobs_running":0}
     """.trimIndent()
 
+    private val sessionsJson = """
+        {"sessions":[{"name":"imggen","endpoint":"gpu-l4-s-abc","hardware":"L4","shape":"Standard","variant":"GPU",
+                      "ours":true,"joinable":true},
+                     {"name":null,"endpoint":"m-s-usc1b4","hardware":"CPU","shape":"Standard","variant":"DEFAULT",
+                      "ours":false,"joinable":false}],
+         "usage":{"balance":599.32,"rate_per_hour":2.73}}
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -70,6 +78,17 @@ class ApiTest {
                 path == "/api/secrets" -> 200 to (if (ex.requestMethod == "PUT")
                     """{"civitai_token":${JSONObject(body).getString("civitai_token").isNotEmpty()},"hf_token":false}"""
                     else """{"civitai_token":false,"hf_token":false}""")
+                path.startsWith("/api/events?since=3") -> 200 to """
+                    {"events":[{"id":4,"time":1797350000.5,"level":"warn","kind":"colab","text":"A Colab call has had no answer"},
+                               {"id":5,"time":1797350010.0,"level":"info","kind":"job","text":"1 image ready in 9 s"}],
+                     "last_id":5,"colab_calls":[{"cmd":"exec","seconds":42.5}]}""".trimIndent()
+                path == "/api/colab/sessions" -> 200 to sessionsJson
+                path == "/api/colab/sessions/m-s-usc1b4" && ex.requestMethod == "DELETE" -> 200 to sessionsJson
+                path == "/api/colab/sessions/gpu-l4-s-abc/join" && ex.requestMethod == "POST" ->
+                    200 to stateJson.replace("\"state\":\"ready\"", "\"state\":\"starting\"")
+                path == "/api/colab/sessions/m-s-usc1b4/join" ->
+                    400 to """{"detail":"This session can't be joined"}"""
+                path == "/api/colab/cancel" && ex.requestMethod == "POST" -> 200 to """{"cancelled":1,"state":"ready"}"""
                 else -> 404 to """{"detail":"No such thing."}"""
             }
             val bytes = out.toByteArray()
@@ -176,6 +195,39 @@ class ApiTest {
         assertEquals(false, api.tokens()["civitai_token"])
         assertEquals(true, api.setToken("civitai", " abc ")["civitai_token"])
         assertEquals("abc", JSONObject(requests.last().third).getString("civitai_token"))
+    }
+
+    @Test
+    fun eventsAndStuckState() {
+        val page = api.events(since = 3)
+        assertEquals(5L, page.lastId)
+        assertEquals(listOf(4L, 5L), page.events.map { it.id })
+        assertTrue(page.events[0].isProblem)
+        assertFalse(page.events[1].isProblem)
+        assertEquals(42.5, page.calls.single().seconds, 0.0)
+        val s = api.state()
+        assertFalse(s.stuck)
+        assertEquals(0L, s.lastEventId)
+    }
+
+    @Test
+    fun colabSessionsJoinDeleteCancel() {
+        val list = api.colabSessions()
+        assertEquals(599.32, list.balance!!, 0.0)
+        assertEquals(2, list.sessions.size)
+        val ours = list.sessions[0]
+        assertTrue(ours.ours && ours.joinable)
+        val other = list.sessions[1]
+        assertNull(other.name)
+        assertEquals("m-s-usc1b4", other.label)
+        assertFalse(other.joinable)
+
+        assertEquals(2, api.deleteColabSession(other.key).sessions.size)
+        assertEquals("DELETE", requests.last().first)
+        assertEquals("starting", api.joinColabSession(ours.key).state)
+        val e = runCatching { api.joinColabSession(other.key) }.exceptionOrNull() as ApiException
+        assertEquals(400, e.code)
+        assertEquals(1, api.cancelStuck())
     }
 
     @Test

@@ -21,6 +21,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -38,6 +41,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.Tab
+import com.aicodeplace.imagegen.core.ColabSession
 import com.aicodeplace.imagegen.core.ServerState
 import kotlinx.coroutines.launch
 
@@ -62,7 +67,10 @@ fun SessionScreen(vm: AppViewModel) {
     val s = vm.state
     var confirmStop by remember { mutableStateOf(false) }
     var log by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf<ColabSession?>(null) }
+    var confirmJoin by remember { mutableStateOf<ColabSession?>(null) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(vm.client) { if (vm.colabSessions == null) vm.refreshColabSessions() }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -76,6 +84,7 @@ fun SessionScreen(vm: AppViewModel) {
             }
         }
         StatusCard(s)
+        if (s?.stuck == true) StuckCard(vm, s)
 
         when (s?.state) {
             "ready" -> ReadyActions(vm, s, onStop = { confirmStop = true })
@@ -86,6 +95,8 @@ fun SessionScreen(vm: AppViewModel) {
             null -> {}
             else -> StartCard(vm, s)
         }
+
+        ColabSessionsCard(vm, onDelete = { confirmDelete = it }, onJoin = { confirmJoin = it })
 
         if (s != null) {
             SectionCard("Models & LoRAs") {
@@ -141,6 +152,42 @@ fun SessionScreen(vm: AppViewModel) {
                 ) { Text("Stop & delete") }
             },
             dismissButton = { TextButton({ confirmStop = false }) { Text("Keep running") } },
+        )
+    }
+    confirmDelete?.let { cs ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete ${cs.label}?") },
+            text = {
+                Text(
+                    (if (cs.ours) "This is the session ImageGen uses. Images not yet copied to your server are lost. "
+                    else "This session was not started by ImageGen (maybe a notebook in your browser). ") +
+                        "The ${cs.hardware ?: ""} VM is released and stops using compute units."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { confirmDelete = null; vm.deleteColabSession(cs.key, cs.label) },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton({ confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+    confirmJoin?.let { cs ->
+        AlertDialog(
+            onDismissRequest = { confirmJoin = null },
+            title = { Text(if (cs.ours) "Reconnect to ${cs.label}?" else "Join ${cs.label}?") },
+            text = {
+                Text("ImageGen uses this running ${cs.hardware ?: ""} VM instead of starting a new one. If the image " +
+                    "server is not running on it, it is started (a few minutes).")
+            },
+            confirmButton = {
+                Button(onClick = { confirmJoin = null; vm.joinColabSession(cs.key, cs.label) }) {
+                    Text(if (cs.ours) "Reconnect" else "Join")
+                }
+            },
+            dismissButton = { TextButton({ confirmJoin = null }) { Text("Cancel") } },
         )
     }
     log?.let { text ->
@@ -252,4 +299,73 @@ private fun ReadyActions(vm: AppViewModel, s: ServerState, onStop: () -> Unit) {
         onClick = onStop, enabled = !vm.actionBusy, modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
     ) { Text("Stop & delete session") }
+}
+
+@Composable
+private fun StuckCard(vm: AppViewModel, s: ServerState) {
+    val secs = s.colabCalls.maxOfOrNull { it.seconds }?.toInt() ?: 0
+    SectionCard {
+        Text("The GPU is not answering", style = MaterialTheme.typography.titleMedium, color = Busy)
+        Text("A Colab call has had no answer for $secs s. ImageGen stops it and tries again at 60 s by itself; " +
+            "you can stop it now. If it keeps happening, delete the session below and start a new one.",
+            style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.cancelStuck() }, enabled = !vm.actionBusy) { Text("Cancel stuck call") }
+            OutlinedButton(onClick = { vm.tab = Tab.EVENTS }) { Text("Events") }
+        }
+    }
+}
+
+@Composable
+private fun ColabSessionsCard(vm: AppViewModel, onDelete: (ColabSession) -> Unit, onJoin: (ColabSession) -> Unit) {
+    val list = vm.colabSessions
+    val canJoin = vm.state?.state in setOf("off", "error")
+    SectionCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Colab sessions", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            if (vm.sessionsLoading) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else IconButton({ vm.refreshColabSessions() }) { Icon(Icons.Outlined.Refresh, "Refresh sessions") }
+        }
+        if (list != null && list.balance != null) {
+            Text("Balance ${"%.1f".format(list.balance)} units" +
+                (list.ratePerHour?.let { " · using ${"%.2f".format(it)}/h now" } ?: ""),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        vm.sessionsError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        when {
+            list == null -> Text(if (vm.sessionsLoading) "Asking Colab…" else "Tap refresh to list them.",
+                style = MaterialTheme.typography.bodyMedium)
+            list.sessions.isEmpty() -> Text("No sessions running on your account: nothing is using compute units.",
+                style = MaterialTheme.typography.bodyMedium)
+            else -> list.sessions.forEachIndexed { i, cs ->
+                if (i > 0) HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (cs.ours) Ready else Off))
+                        Spacer(Modifier.width(8.dp))
+                        Text("${cs.hardware ?: "?"} · ${cs.label}", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Text(
+                        when {
+                            cs.ours -> "Used by ImageGen"
+                            cs.joinable -> "Started by this server, not in use"
+                            else -> "Started outside ImageGen (e.g. a browser notebook): can only be deleted"
+                        } + (cs.shape?.let { " · $it" } ?: ""),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (cs.joinable && canJoin) {
+                            OutlinedButton(onClick = { onJoin(cs) }, enabled = !vm.actionBusy) {
+                                Text(if (cs.ours) "Reconnect" else "Join")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { onDelete(cs) }, enabled = !vm.sessionsLoading,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Delete") }
+                    }
+                }
+            }
+        }
+    }
 }

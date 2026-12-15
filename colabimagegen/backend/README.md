@@ -67,6 +67,8 @@ After any change, run `sudo systemctl restart colabimggen`.
 | `CIVITAI_TOKEN` / `HF_TOKEN` | for Civitai download links and gated Hugging Face models |
 | `IMGGEN_UI_PASSWORD` | fixed password for the Colab web UI (otherwise random each session) |
 | `IMGGEN_DATA` | where images are kept (default `~/.local/share/colabimggen/images`) |
+| `IMGGEN_QUICK_TIMEOUT` / `IMGGEN_STUCK_SECONDS` | when a Colab call is stopped and retried (60) / reported as stuck (30) |
+| `PYTHON_KEYRING_BACKEND` | `keyrings.alt.file.PlaintextKeyring` on a server without a desktop keyring, so the Colab login is kept (install the CLI with `--with keyrings.alt`) |
 
 **Models and LoRAs** live in the server's catalog (`catalog.json` in the data folder). It is seeded once from
 `../config.json` and then managed from the app (GPU → Manage models & LoRAs), the API or `imggenctl.py`.
@@ -106,3 +108,15 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET / PUT | `/api/secrets` `{civitai_token?, hf_token?}` | which tokens are set / set them (empty string removes); values are never returned |
 | PUT | `/api/settings` `{auto_stop_minutes}` | change auto-stop |
 | GET | `/api/log` | the GPU server's install and run log |
+| GET | `/api/events?since=<id>` | what happened (state changes, stuck Colab calls, jobs), oldest first; `/api/state` has `last_event_id`, `stuck` and `colab_calls` |
+| GET | `/api/colab/sessions` | every Colab session on the account (also ones started elsewhere) and the compute-unit balance |
+| DELETE | `/api/colab/sessions/{endpoint}` | stop and delete that session; works while a call is stuck |
+| POST | `/api/colab/sessions/{endpoint}/join` | use a running GPU session started by this server (by name) instead of a new one |
+| POST | `/api/colab/cancel` `{older_than?}` | stop Colab calls that get no answer |
+
+### Stuck Colab calls
+The Colab CLI sometimes sends code to the VM and never gets an answer; the next call usually works.
+The backend stops a quick call (status, job poll, catalog change) after `IMGGEN_QUICK_TIMEOUT` seconds
+(default 60) and tries again; it reports a call as stuck after `IMGGEN_STUCK_SECONDS` (default 30).
+A start only fails after 5 missed status checks in a row. Each of these shows up as an event in the app
+(Events tab), and the GPU tab offers *Cancel stuck call*.

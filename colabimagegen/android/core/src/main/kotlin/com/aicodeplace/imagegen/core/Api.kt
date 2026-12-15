@@ -60,6 +60,60 @@ data class Defaults(
     val scheduler: String = "dpmpp_2m_karras",
 )
 
+/** Something that happened on the server: a state change, a stuck Colab call, a finished job... */
+data class AppEvent(val id: Long, val time: Double, val level: String, val kind: String, val text: String) {
+    val isProblem get() = level == "warn" || level == "error"
+
+    companion object {
+        fun parse(o: JSONObject) = AppEvent(o.optLong("id"), o.optDouble("time"), o.optString("level", "info"),
+            o.optString("kind"), o.optString("text"))
+    }
+}
+
+/** A `colab` command the server is running right now, and for how long. */
+data class ColabCall(val cmd: String, val seconds: Double) {
+    companion object {
+        fun list(a: JSONArray?) = a?.let { (0 until it.length()).map { i ->
+            val o = it.getJSONObject(i); ColabCall(o.optString("cmd"), o.optDouble("seconds"))
+        } } ?: emptyList()
+    }
+}
+
+data class EventPage(val events: List<AppEvent>, val lastId: Long, val calls: List<ColabCall>)
+
+/** A Colab session on the account. [ours]: the one ImageGen uses. [joinable]: ImageGen can take it over. */
+data class ColabSession(
+    val name: String?,
+    val endpoint: String,
+    val hardware: String?,
+    val shape: String?,
+    val variant: String?,
+    val ours: Boolean,
+    val joinable: Boolean,
+) {
+    val label get() = name ?: endpoint
+    val key get() = endpoint
+
+    companion object {
+        fun parse(o: JSONObject) = ColabSession(o.str("name"), o.optString("endpoint"), o.str("hardware"),
+            o.str("shape"), o.str("variant"), o.optBoolean("ours"), o.optBoolean("joinable"))
+    }
+}
+
+data class ColabSessions(val sessions: List<ColabSession>, val balance: Double?, val ratePerHour: Double?) {
+    companion object {
+        fun parse(o: JSONObject): ColabSessions {
+            val a = o.optJSONArray("sessions")
+            val u = o.optJSONObject("usage") ?: JSONObject()
+            return ColabSessions(
+                (0 until (a?.length() ?: 0)).map { ColabSession.parse(a!!.getJSONObject(it)) },
+                if (u.isNull("balance") || !u.has("balance")) null else u.optDouble("balance"),
+                if (u.isNull("rate_per_hour") || !u.has("rate_per_hour")) null else u.optDouble("rate_per_hour"),
+            )
+        }
+    }
+}
+
 data class ServerState(
     val state: String,                // off | starting | ready | stopping | error
     val message: String,
@@ -80,6 +134,10 @@ data class ServerState(
     val uiPassword: String?,
     val jobsRunning: Int,
     val defaultModel: String? = null,
+    /** A Colab call has had no answer for a while: the GPU is not responding. */
+    val stuck: Boolean = false,
+    val colabCalls: List<ColabCall> = emptyList(),
+    val lastEventId: Long = 0,
 ) {
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
@@ -126,6 +184,9 @@ data class ServerState(
                 uiPassword = o.str("ui_password"),
                 jobsRunning = o.optInt("jobs_running", 0),
                 defaultModel = o.str("default_model"),
+                stuck = o.optBoolean("stuck"),
+                colabCalls = ColabCall.list(o.optJSONArray("colab_calls")),
+                lastEventId = o.optLong("last_event_id"),
             )
         }
     }
@@ -249,6 +310,28 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun loadModel(name: String) { request("POST", "/api/load", JSONObject().put("model", name)) }
     fun log(): String = request("GET", "/api/log").optString("log")
 
+    // -- events and Colab sessions
+    fun events(since: Long = 0, limit: Int = 200): EventPage {
+        val o = request("GET", "/api/events?since=$since&limit=$limit")
+        val a = o.optJSONArray("events") ?: JSONArray()
+        return EventPage((0 until a.length()).map { AppEvent.parse(a.getJSONObject(it)) }, o.optLong("last_id"),
+            ColabCall.list(o.optJSONArray("colab_calls")))
+    }
+
+    /** Every Colab session on the account. Slow (asks Colab): up to a minute or two. */
+    fun colabSessions() = ColabSessions.parse(request("GET", "/api/colab/sessions", readTimeoutMs = 150_000))
+
+    /** Stops and deletes a session (works even while a call is stuck). Returns the new list. */
+    fun deleteColabSession(key: String) =
+        ColabSessions.parse(request("DELETE", "/api/colab/sessions/${enc(key)}", readTimeoutMs = 240_000))
+
+    /** Makes ImageGen use a running session instead of starting a new one. */
+    fun joinColabSession(key: String) =
+        ServerState.parse(request("POST", "/api/colab/sessions/${enc(key)}/join", JSONObject(), readTimeoutMs = 150_000))
+
+    /** Stops Colab calls that have had no answer for a while. Returns how many. */
+    fun cancelStuck(): Int = request("POST", "/api/colab/cancel", JSONObject()).optInt("cancelled")
+
     fun addModel(kind: String, name: String, source: String, arch: String, weight: Double = 1.0) =
         ServerState.parse(request("POST", "/api/models", JSONObject()
             .put("kind", kind).put("name", name).put("source", source).put("arch", arch).put("weight", weight)))
@@ -301,19 +384,20 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun deleteImage(name: String) { request("DELETE", "/api/images/${enc(name)}") }
     fun downloadImage(name: String): ByteArray = open("GET", "/api/images/${enc(name)}", null, true) { it.readBytes() }
 
-    private fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true): JSONObject =
-        open(method, path, body, auth) { s ->
+    private fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true,
+                        readTimeoutMs: Int = 60_000): JSONObject =
+        open(method, path, body, auth, readTimeoutMs) { s ->
             val text = s.readBytes().decodeToString()
             if (text.isBlank()) JSONObject() else JSONObject(text)
         }
 
     private fun <T> open(method: String, path: String, body: JSONObject?, auth: Boolean,
-                         read: (java.io.InputStream) -> T): T {
+                         readTimeoutMs: Int = 60_000, read: (java.io.InputStream) -> T): T {
         val c = URI(base + path).toURL().openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 15_000
-            c.readTimeout = 60_000
+            c.readTimeout = readTimeoutMs
             c.setRequestProperty("Accept", "application/json")
             if (auth) c.setRequestProperty("Authorization", authHeader)
             if (body != null) {
@@ -329,6 +413,7 @@ class ApiClient(baseUrl: String, private val key: String) {
                     !detail.isNullOrBlank() -> detail
                     code == 401 -> "Wrong API key."
                     code == 502 || code == 503 -> "The server is up but the backend is not running."
+                    code == 504 -> "Colab took too long to answer. Try again."
                     else -> "Server error $code"
                 })
             }

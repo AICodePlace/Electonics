@@ -16,6 +16,7 @@ import threading
 import time
 import traceback
 import uuid
+from collections import deque
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
@@ -42,8 +43,29 @@ NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.png$")
 SETTINGS_FILE = DATA / "settings.json"
 MONITOR_EVERY = float(os.environ.get("IMGGEN_MONITOR_SECONDS", "15"))
 SYNC_EVERY = 120
+# A `colab exec` without an answer for this long is reported as stuck (it is stopped at QUICK_TIMEOUT).
+STUCK_AFTER = float(os.environ.get("IMGGEN_STUCK_SECONDS", "30"))
+# Status checks in a row without an answer before a start is given up.
+MAX_MISSED = 5
+os.environ.setdefault("COLUMNS", "250")  # one line per session in `colab sessions`
 
-# One `colab` call at a time: the CLI keeps its own state files.
+# ------------------------------------------------------------ events (what happened, for the app)
+EVENTS = deque(maxlen=500)
+_ev_lock = threading.Lock()
+_ev_last = 0
+
+
+def event(level, kind, text):
+    """level: info | warn | error. kind: state | colab | job | session | catalog."""
+    global _ev_last
+    with _ev_lock:
+        _ev_last += 1
+        EVENTS.append({"id": _ev_last, "time": time.time(), "level": level, "kind": kind, "text": text})
+    print(f"[event {level}] {kind}: {text}", flush=True)
+
+
+# One `colab` call at a time: the CLI keeps its own state files. Listing and stopping sessions
+# skip this queue on purpose, so they still work while a call is stuck.
 _cli_lock = threading.RLock()
 _orig_colab = imggen.colab
 
@@ -54,6 +76,18 @@ def _locked_colab(*a, **k):
 
 
 imggen.colab = _locked_colab
+
+
+def retry(fn, what, tries=4):
+    """Run fn(); a hung `colab` call (ColabTimeout) is tried again, up to `tries` times."""
+    for i in range(tries):
+        try:
+            return fn()
+        except imggen.ColabTimeout as e:
+            if i == tries - 1:
+                event("error", "colab", f"{what}: {e}. Gave up after {tries} tries.")
+                raise
+            event("warn", "colab", f"{what}: {e}. Trying again ({i + 2} of {tries}).")
 
 
 CATALOG = Catalog(DATA, Path(__file__).resolve().parent.parent / "config.json")
@@ -83,25 +117,34 @@ class Backend:
         self.last_activity = time.time()
 
     # ------------------------------------------------------------ session
-    def set(self, state=None, message=None):
+    def set(self, state=None, message=None, level=None):
         with self.lock:
+            before = (self.state, self.message)
             if state:
                 self.state = state
             if message is not None:
                 self.message = message
+            changed = (self.state, self.message) != before
         print(f"[{self.state}] {self.message}", flush=True)
+        if changed:
+            event(level or ("error" if self.state == "error" else "info"), "state", f"{self.state}: {self.message}")
 
-    def start(self, gpu):
+    def start(self, gpu, join=False):
         with self.lock:
             if self.state in ("starting", "ready", "stopping"):
                 raise HTTPException(409, f"Session is already {self.state}.")
             self.state, self.gpu, self.stop_requested = "starting", gpu, False
             self.message = f"Starting a {gpu} session..."
             self.started_at, self.remote = time.time(), {}
-        threading.Thread(target=self._bring_up, args=(gpu,), daemon=True).start()
+        event("info", "session", f"Joining the running session {imggen.SESSION} ({gpu})" if join
+              else f"Start requested: {gpu} GPU")
+        threading.Thread(target=self._bring_up, args=(gpu, join), daemon=True).start()
 
-    def _bring_up(self, gpu):
+    def _bring_up(self, gpu, join=False):
         try:
+            if join and not imggen.session_alive():
+                self.set("error", f"The session {imggen.SESSION} is not running any more.")
+                return
             if not imggen.session_alive():
                 self.set(message=f"Creating Colab session with a {gpu} GPU...")
                 r = imggen.colab("new", "-s", imggen.SESSION, "--gpu", gpu, capture=True, timeout=900)
@@ -113,10 +156,22 @@ class Backend:
             if self.stop_requested:
                 return
             self.set(message="Uploading the image server...")
-            imggen.launch_server()
-            t0 = time.time()
+            retry(imggen.launch_server, "Uploading the image server", tries=3)
+            t0, missed = time.time(), 0
             while time.time() - t0 < 1800 and not self.stop_requested:
-                st = imggen.server_status()
+                try:
+                    st = imggen.server_status()
+                    missed = 0
+                except imggen.ColabTimeout as e:
+                    missed += 1
+                    if self.stop_requested:
+                        return
+                    if missed >= MAX_MISSED:
+                        self.set("error", f"The GPU stopped answering ({missed} checks in a row). "
+                                          "Stop the session and start again.")
+                        return
+                    event("warn", "colab", f"Status check: {e}. Trying again ({missed} of {MAX_MISSED}).")
+                    continue
                 if st.get("offline"):
                     phase = st.get("phase")
                     if phase in ("install_failed", "stopped"):
@@ -141,7 +196,8 @@ class Backend:
                 self.set("error", "Timed out waiting for the image server.")
         except Exception as e:
             traceback.print_exc()
-            self.set("error", f"Start failed: {e}")
+            if not self.stop_requested:
+                self.set("error", f"Start failed: {e}")
 
     def stop(self, reason="Stopped."):
         with self.lock:
@@ -150,6 +206,10 @@ class Backend:
             self.stop_requested = True
             was_ready = self.state == "ready"
             self.state = "stopping"
+        event("info", "session", f"Stop requested ({reason.rstrip('.')})")
+        n = imggen.cancel_calls(older_than=STUCK_AFTER)
+        if n:
+            event("warn", "colab", f"Cancelled {n} stuck Colab call(s) so the stop can go ahead.")
         threading.Thread(target=self._stop, args=(was_ready, reason), daemon=True).start()
 
     def _stop(self, was_ready, reason):
@@ -161,12 +221,15 @@ class Backend:
                 except Exception as e:
                     print("sync before stop failed:", e, flush=True)
             self.set(message="Stopping the Colab session...")
-            imggen.colab("stop", "-s", imggen.SESSION, capture=True, timeout=300)
+            retry(lambda: imggen.colab("stop", "-s", imggen.SESSION, capture=True, timeout=120),
+                  "Stopping the session", tries=3)
         except Exception as e:
             traceback.print_exc()
             reason += f" (stop reported: {e})"
         with self.lock:
             self.remote, self.gpu, self.started_at = {}, None, None
+        if imggen.SESSION != DEFAULT_SESSION:
+            use_session(DEFAULT_SESSION)
         self.set("off", reason)
 
     # ------------------------------------------------------------ images
@@ -177,8 +240,11 @@ class Backend:
         n = 0
         for f in res["files"]:
             if not (IMAGES / Path(f).name).exists():
-                imggen.download(f)
-                n += 1
+                try:
+                    imggen.download(f)
+                    n += 1
+                except Exception as e:
+                    event("warn", "job", f"Could not copy {Path(f).name} from the GPU yet: {e}")
         self.last_sync = time.time()
         return n
 
@@ -195,14 +261,19 @@ class Backend:
 
     def _run_job(self, jid, params):
         job = self.jobs[jid]
+        t0 = time.time()
         try:
             params = {k: v for k, v in params.items() if v not in (None, "", [])}
-            r = imggen.api("POST", "/generate", params)
+            n = params.get("count", 1)
+            event("info", "job", f"Generating {n} image{'s' if n != 1 else ''}"
+                                 f"{' with ' + params['model'] if params.get('model') else ''}")
+            # Retried too: at worst a hung first try did reach the GPU and the images are made twice.
+            r = retry(lambda: imggen.api("POST", "/generate", params), "Sending the job", tries=3)
             if r.get("offline"):
                 raise RuntimeError("The image server is not responding.")
             job["status"] = "running"
             while True:
-                j = imggen.api("GET", f"/job/{r['job']}")
+                j = retry(lambda: imggen.api("GET", f"/job/{r['job']}"), "Checking the job", tries=6)
                 job["progress"] = j.get("progress", "")
                 if j["status"] in ("done", "error", "unknown"):
                     break
@@ -210,11 +281,15 @@ class Backend:
             if j["status"] != "done":
                 raise RuntimeError(j.get("error") or "The job was lost (did the GPU restart?).")
             job["progress"] = "downloading"
-            job["images"] = [imggen.download(f).name for f in j["files"]]
+            job["images"] = [retry(lambda f=f: imggen.download(f), "Copying the image", tries=3).name
+                             for f in j["files"]]
             job.update(status="done", seed=j.get("seed"), model=j.get("model"))
+            event("info", "job", f"{len(job['images'])} image{'s' if len(job['images']) != 1 else ''} ready "
+                                 f"in {time.time() - t0:.0f} s")
         except Exception as e:
             traceback.print_exc()
             job.update(status="error", error=str(e))
+            event("error", "job", f"Generation failed after {time.time() - t0:.0f} s: {e}")
         finally:
             self.last_activity = time.time()
             for k in [k for k, v in self.jobs.items() if time.time() - v["created"] > 3600]:
@@ -255,10 +330,13 @@ class Backend:
                     self.sync_images()
                 minutes = self.settings["auto_stop_minutes"]
                 if minutes > 0 and self.idle_seconds() > minutes * 60:
+                    event("info", "session", f"No images for {minutes:g} min: stopping the GPU by itself.")
                     self.stop(f"Stopped automatically after {minutes:g} minutes without use.")
+            except imggen.ColabTimeout as e:
+                event("warn", "colab", f"Background check: {e}. Will check again.")
             except Exception as e:
                 traceback.print_exc()
-                self.set(message=f"Monitor: {e}")
+                self.set(message=f"Monitor: {e}", level="warn")
 
     def idle_seconds(self):
         if any(j["status"] in ("queued", "running") for j in self.jobs.values()):
@@ -281,10 +359,24 @@ class Backend:
             "schedulers": r.get("schedulers") or SCHEDULERS, "ui_url": r.get("ui_url"), "ui_user": r.get("ui_user"),
             "ui_password": r.get("ui_password"),
             "jobs_running": sum(j["status"] in ("queued", "running") for j in self.jobs.values()),
+            "colab_calls": (calls := imggen.running_calls()),
+            "stuck": any(c["cmd"] == "exec" and c["seconds"] >= STUCK_AFTER for c in calls),
+            "last_event_id": _ev_last,
         }
 
 
+DEFAULT_SESSION = imggen.SESSION
+
+
+def use_session(name):
+    """Point every colab call at session `name`; remembered across restarts in settings.json."""
+    imggen.SESSION = name
+    B.settings["session"] = name
+    SETTINGS_FILE.write_text(json.dumps(B.settings))
+
+
 B = Backend()
+imggen.SESSION = B.settings.get("session") or DEFAULT_SESSION
 app = FastAPI(title="Colab ImageGen backend")
 
 
@@ -296,9 +388,26 @@ def auth(request: Request):
         raise HTTPException(401, "Wrong API key.")
 
 
+def watchdog():
+    """Reports `colab exec` calls that get no answer (they are stopped at imggen.QUICK_TIMEOUT)."""
+    warned = set()
+    while True:
+        time.sleep(5)
+        now, live = time.time(), set()
+        for key, c in list(imggen.RUNNING.items()):
+            live.add(key)
+            if c["cmd"] == "exec" and now - c["started"] >= STUCK_AFTER and key not in warned:
+                warned.add(key)
+                event("warn", "colab", f"A Colab call has had no answer for {STUCK_AFTER:g} s (the GPU is not "
+                                       f"responding). It is stopped and retried at {imggen.QUICK_TIMEOUT:g} s.")
+        warned &= live
+
+
 @app.on_event("startup")
 def _startup():
+    event("info", "state", "Backend started")
     threading.Thread(target=B.monitor, daemon=True).start()
+    threading.Thread(target=watchdog, daemon=True).start()
 
 
 @app.get("/api/health")
@@ -354,6 +463,130 @@ def load_model(body: dict = Body(...)):
     B.last_activity = time.time()
     B.remote["status"] = f"loading model {body['model']}"
     return {"ok": True}
+
+
+# ------------------------------------------------------------ events + Colab sessions + stuck calls
+@app.get("/api/events", dependencies=[Depends(auth)])
+def events(since: int = 0, limit: int = 200):
+    """Events newer than id `since`, oldest first (at most `limit`, the newest ones)."""
+    with _ev_lock:
+        new = [e for e in EVENTS if e["id"] > since]
+    return {"events": new[-max(1, min(limit, 500)):], "last_id": _ev_last,
+            "colab_calls": imggen.running_calls()}
+
+
+SESSION_RE = re.compile(r"^\[(?P<name>[^\]]*)\]\s+(?P<endpoint>\S+)\s*(?:\|(?P<rest>.*))?$")
+
+
+def parse_sessions(text):
+    """Parses `colab sessions`: "[imggen] gpu-l4-s-... | Hardware: L4 | Shape: Standard | Variant: GPU"."""
+    out = []
+    for line in text.splitlines():
+        m = SESSION_RE.match(line.strip())
+        if not m or m["name"] == "colab":  # "[colab] No active sessions found on server."
+            continue
+        info = {}
+        for part in (m["rest"] or "").split("|"):
+            if ":" in part:
+                k, v = part.split(":", 1)
+                info[k.strip().lower()] = v.strip()
+        name = None if m["name"] in ("?", "") else m["name"]
+        out.append({"name": name, "endpoint": m["endpoint"], "hardware": info.get("hardware"),
+                    "shape": info.get("shape"), "variant": info.get("variant"), "ours": name == imggen.SESSION,
+                    # exec/status/download only work by name, so only sessions this server created can be joined
+                    "joinable": name is not None and (info.get("hardware") or "CPU").upper() != "CPU"})
+    return out
+
+
+def parse_usage(text):
+    bal = re.search(r"balance:\s*([\d.]+)", text)
+    rate = re.search(r"rate:\s*([\d.]+)", text)
+    return {"balance": float(bal[1]) if bal else None, "rate_per_hour": float(rate[1]) if rate else None}
+
+
+def list_sessions():
+    # Not queued behind the lock: this must work while another call is stuck.
+    r = _orig_colab("sessions", capture=True, timeout=45)
+    if r.returncode != 0 and "No active sessions" not in (r.stdout + r.stderr):
+        raise HTTPException(502, "colab sessions failed: " + (r.stderr or r.stdout).strip()[-300:])
+    return parse_sessions(r.stdout + "\n" + r.stderr)
+
+
+@app.get("/api/colab/sessions", dependencies=[Depends(auth)])
+def colab_sessions():
+    """Every Colab session on the account (also ones this server did not start), plus compute units."""
+    try:
+        sessions = list_sessions()
+        u = _orig_colab("usage", capture=True, timeout=45)
+    except imggen.ColabTimeout as e:
+        raise HTTPException(504, f"Colab did not answer: {e}")
+    return {"sessions": sessions, "usage": parse_usage(u.stdout + u.stderr)}
+
+
+@app.delete("/api/colab/sessions/{key}", dependencies=[Depends(auth)])
+def colab_session_delete(key: str):
+    """Stops and deletes a Colab session by endpoint or name, even while a call is stuck."""
+    try:
+        match = next((s for s in list_sessions() if key in (s["endpoint"], s["name"])), None)
+    except imggen.ColabTimeout as e:
+        raise HTTPException(504, f"Colab did not answer: {e}")
+    if match is None:
+        raise HTTPException(404, "No such Colab session (it may already be gone).")
+    ours = match["ours"]
+    label = match["name"] or match["endpoint"]
+    event("info", "session", f"Deleting Colab session {label} ({match['hardware'] or '?'}) from the app")
+    if ours:
+        with B.lock:
+            B.stop_requested = True
+            B.state, B.message = "stopping", "Deleting the session..."
+        n = imggen.cancel_calls()
+        if n:
+            event("warn", "colab", f"Cancelled {n} Colab call(s) for the delete.")
+    try:
+        r = _orig_colab("stop", "-s", match["name"] or match["endpoint"], capture=True, timeout=120)
+    except imggen.ColabTimeout as e:
+        event("error", "session", f"Deleting {label}: {e}")
+        raise HTTPException(504, f"Colab did not answer: {e}")
+    if r.returncode != 0:
+        msg = (r.stderr or r.stdout).strip()[-300:]
+        event("error", "session", f"Deleting {label} failed: {msg}")
+        raise HTTPException(502, f"colab stop failed: {msg}")
+    if ours:
+        with B.lock:
+            B.remote, B.gpu, B.started_at = {}, None, None
+        use_session(DEFAULT_SESSION)
+        B.set("off", "Session deleted from the app.")
+    event("info", "session", f"Deleted Colab session {label}")
+    return colab_sessions()
+
+
+@app.post("/api/colab/sessions/{key}/join", dependencies=[Depends(auth)])
+def colab_session_join(key: str):
+    """Use a running GPU session (one this server started, by name) instead of starting a new one:
+    for example after the backend lost track of it. Loads the image server if it is not up."""
+    if B.state in ("starting", "ready", "stopping"):
+        raise HTTPException(409, f"ImageGen is {B.state}: stop it first, or delete the other session.")
+    try:
+        match = next((s for s in list_sessions() if key in (s["endpoint"], s["name"])), None)
+    except imggen.ColabTimeout as e:
+        raise HTTPException(504, f"Colab did not answer: {e}")
+    if match is None:
+        raise HTTPException(404, "No such Colab session (it may already be gone).")
+    if not match["joinable"]:
+        raise HTTPException(400, "This session can't be joined: it was started outside this server "
+                                 "(only listing and deleting work for it), or it has no GPU.")
+    use_session(match["name"])
+    B.start((match["hardware"] or "GPU").upper(), join=True)
+    return B.snapshot()
+
+
+@app.post("/api/colab/cancel", dependencies=[Depends(auth)])
+def colab_cancel(body: dict = Body(default={})):
+    """Stops `colab` calls that have run longer than `older_than` seconds (default STUCK_AFTER)."""
+    n = imggen.cancel_calls(older_than=float(body.get("older_than", STUCK_AFTER)))
+    event("warn" if n else "info", "colab", f"Cancelled {n} stuck Colab call(s) from the app." if n
+          else "No stuck Colab call to cancel.")
+    return {"cancelled": n, **B.snapshot()}
 
 
 # ------------------------------------------------------------ catalog (models + LoRAs)

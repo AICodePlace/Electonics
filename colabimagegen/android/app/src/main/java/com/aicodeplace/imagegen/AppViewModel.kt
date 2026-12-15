@@ -13,6 +13,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.aicodeplace.imagegen.core.ApiClient
+import com.aicodeplace.imagegen.core.AppEvent
+import com.aicodeplace.imagegen.core.ColabSessions
 import com.aicodeplace.imagegen.core.ApiException
 import com.aicodeplace.imagegen.core.Catalog
 import com.aicodeplace.imagegen.core.CatalogEntry
@@ -32,7 +34,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, GALLERY }
+enum class Tab { SESSION, CREATE, GALLERY, EVENTS }
 
 /** What the user is writing on the Create screen. Null fields mean "server default". */
 data class Draft(
@@ -151,6 +153,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 connError = null
                 showSettings = false
                 gallery = emptyList()
+                events = emptyList(); lastEventId = -1; unseenProblems = 0; colabSessions = null
                 onDone()
                 say("Connected")
             } catch (e: Exception) {
@@ -164,11 +167,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val savedUrl get() = prefs.getString("url", "") ?: ""
     val savedKey get() = prefs.getString("key", "") ?: ""
 
+    // ------------------------------------------------------------ events
+    /** Server events, oldest first (the last 300). */
+    var events by mutableStateOf<List<AppEvent>>(emptyList())
+        private set
+    /** Warnings and errors that came in while the Events tab was not open. */
+    var unseenProblems by mutableStateOf(0)
+        private set
+    private var lastEventId = -1L  // -1: not loaded yet (the first load shows no pop-ups)
+
+    private suspend fun refreshEvents() {
+        val serverLast = state?.lastEventId ?: return
+        if (lastEventId >= 0 && serverLast == lastEventId) return
+        try {
+            // The server restarted (ids start again): load everything.
+            val since = if (lastEventId < 0 || serverLast < lastEventId) 0 else lastEventId
+            val page = call { it.events(since) }
+            val fresh = page.events
+            if (since == 0L) events = fresh.takeLast(300) else events = (events + fresh).takeLast(300)
+            if (lastEventId >= 0) {
+                val problems = fresh.filter { it.isProblem }
+                if (tab != Tab.EVENTS) unseenProblems += problems.size
+                problems.lastOrNull()?.let { say(it.text) }
+            }
+            lastEventId = page.lastId
+        } catch (_: Exception) {
+            // shown by refreshState already
+        }
+    }
+
+    fun eventsSeen() { unseenProblems = 0 }
+
     // ------------------------------------------------------------ polling
     suspend fun pollLoop() {
         while (true) {
-            if (client != null && !showSettings) refreshState()
-            val fast = state?.isBusy == true || (job != null && job?.finished == false)
+            if (client != null && !showSettings) {
+                refreshState()
+                refreshEvents()
+            }
+            val fast = state?.isBusy == true || state?.stuck == true || (job != null && job?.finished == false)
             delay(if (fast) 3_000 else 10_000)
         }
     }
@@ -189,6 +226,56 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun stopSession() = action { state = call { it.stopSession() } }
+
+    // ------------------------------------------------------------ Colab sessions on the account
+    var colabSessions by mutableStateOf<ColabSessions?>(null)
+        private set
+    var sessionsLoading by mutableStateOf(false)
+        private set
+    var sessionsError by mutableStateOf<String?>(null)
+        private set
+
+    fun refreshColabSessions() {
+        if (sessionsLoading || client == null) return
+        sessionsLoading = true
+        viewModelScope.launch {
+            try {
+                colabSessions = call { it.colabSessions() }
+                sessionsError = null
+            } catch (e: Exception) {
+                sessionsError = errorText(e)
+            } finally {
+                sessionsLoading = false
+            }
+        }
+    }
+
+    /** Deleting is not blocked by other actions: it is the way out when something is stuck. */
+    fun deleteColabSession(key: String, label: String) {
+        sessionsLoading = true
+        viewModelScope.launch {
+            try {
+                colabSessions = call { it.deleteColabSession(key) }
+                say("Deleted $label")
+                refreshState()
+            } catch (e: Exception) {
+                say(errorText(e))
+            } finally {
+                sessionsLoading = false
+            }
+        }
+    }
+
+    fun joinColabSession(key: String, label: String) = action {
+        state = call { it.joinColabSession(key) }
+        say("Joining $label…")
+    }
+
+    fun cancelStuck() = action {
+        val n = call { it.cancelStuck() }
+        say(if (n > 0) "Cancelled the stuck call. ImageGen tries again." else "Nothing is stuck right now.")
+        refreshState()
+    }
 
     fun loadModel(name: String) = action {
         call { it.loadModel(name) }

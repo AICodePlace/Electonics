@@ -38,16 +38,39 @@ _exec_extra = None
 COLAB_ARGS = shlex.split(os.environ.get("IMGGEN_COLAB_ARGS", ""))  # e.g. "--auth adc"
 
 
+class ColabTimeout(RuntimeError):
+    """A `colab` call that hung and was stopped (timed out, or cancelled with cancel_calls()).
+    The Colab CLI sometimes never gets an answer from the VM; the next call usually works."""
+
+
+# Calls in flight: id -> {"proc", "cmd", "started", "cancelled"}. Lets a server show and cancel stuck calls.
+RUNNING = {}
+
+# Seconds before a quick call (status, job poll, catalog push) counts as hung and is stopped.
+QUICK_TIMEOUT = float(os.environ.get("IMGGEN_QUICK_TIMEOUT", "60"))
+
+
 def colab(*args, capture=False, stdin=None, check=False, timeout=None):
     cmd = ["colab", *COLAB_ARGS, *args]
     try:
-        r = subprocess.run(cmd, input=stdin, text=True, capture_output=capture, check=False,
-                           timeout=timeout, stdin=None if stdin is not None or capture is False
-                           else subprocess.DEVNULL)
+        p = subprocess.Popen(cmd, text=True,
+                             stdin=subprocess.PIPE if stdin is not None else (subprocess.DEVNULL if capture else None),
+                             stdout=subprocess.PIPE if capture else None, stderr=subprocess.PIPE if capture else None)
     except FileNotFoundError:
         raise SystemExit("The `colab` command was not found. Install it with: uv tool install google-colab-cli")
+    call = {"proc": p, "cmd": args[0], "started": time.time(), "cancelled": False}
+    RUNNING[id(p)] = call
+    try:
+        out, err = p.communicate(stdin, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise RuntimeError(f"`colab {args[0]}` did not finish in {timeout}s")
+        p.kill()
+        p.communicate()
+        raise ColabTimeout(f"`colab {args[0]}` did not answer in {timeout:g}s")
+    finally:
+        RUNNING.pop(id(p), None)
+    if call["cancelled"]:
+        raise ColabTimeout(f"`colab {args[0]}` was cancelled after {time.time() - call['started']:.0f}s")
+    r = subprocess.CompletedProcess(cmd, p.returncode, out, err)
     if check and r.returncode != 0:
         msg = (r.stderr or r.stdout or "").strip() if capture else ""
         raise RuntimeError(f"`{' '.join(cmd[:3])}` failed ({r.returncode}) {msg}")
@@ -63,9 +86,27 @@ def exec_extra():
     return _exec_extra
 
 
-def remote(code, quiet=False):
+def running_calls():
+    """The `colab` calls in flight, oldest first: [{"cmd", "seconds"}]."""
+    now = time.time()
+    return [{"cmd": c["cmd"], "seconds": round(now - c["started"], 1)}
+            for c in sorted(list(RUNNING.values()), key=lambda c: c["started"])]
+
+
+def cancel_calls(older_than=0.0):
+    """Stop `colab` calls running longer than `older_than` seconds. Returns how many were stopped."""
+    n = 0
+    for c in list(RUNNING.values()):
+        if time.time() - c["started"] >= older_than and c["proc"].poll() is None:
+            c["cancelled"] = True
+            c["proc"].kill()
+            n += 1
+    return n
+
+
+def remote(code, quiet=False, timeout=700):
     """Run Python on the VM; the code reports back by printing MARK + json."""
-    r = colab("exec", "-s", SESSION, *exec_extra(), capture=True, stdin=code, timeout=700)
+    r = colab("exec", "-s", SESSION, *exec_extra(), capture=True, stdin=code, timeout=timeout)
     for line in (r.stdout or "").splitlines():
         if MARK in line:
             return json.loads(line.split(MARK, 1)[1])
@@ -92,10 +133,12 @@ def _ig(method, path, body=None):
 '''
 
 
-def api(method, path, body=None):
+def api(method, path, body=None, timeout=None):
+    """Call the image server on the VM. Every call is quick (the server answers within 30 s), so a call
+    that takes longer than QUICK_TIMEOUT is a hung `colab exec` and raises ColabTimeout."""
     code = API_SNIPPET % {"home": REMOTE_HOME, "mark": MARK}
     code += f"\n_ig({method!r}, {path!r}, json.loads({json.dumps(json.dumps(body))}))\n"
-    return remote(code)
+    return remote(code, timeout=timeout or QUICK_TIMEOUT)
 
 
 # The backend replaces this to send its own model / LoRA catalog to the VM.
@@ -118,12 +161,15 @@ def write_remote_files():
         "    open(p, 'wb').write(base64.b64decode(b))\n"
         f"print({MARK!r} + json.dumps({{'ok': True}}))\n"
     )
-    remote(code)
+    remote(code, timeout=180)
 
 
 # ------------------------------------------------------------------ actions
 def session_alive():
-    return colab("status", "-s", SESSION, capture=True).returncode == 0
+    try:
+        return colab("status", "-s", SESSION, capture=True, timeout=QUICK_TIMEOUT).returncode == 0
+    except ColabTimeout:
+        return True  # no answer is not proof it is gone; the next check decides
 
 
 def start_session(gpu=None):
@@ -165,7 +211,7 @@ def launch_server():
         "                 stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)\n"
         f"print({MARK!r} + json.dumps({{'started': True}}))\n"
     )
-    remote(code)
+    remote(code, timeout=120)
     return {"offline": True, "phase": "installing"}
 
 
@@ -224,11 +270,15 @@ def bring_up(gpu=None, open_browser=False):
 def download(remote_path):
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     local = OUT_DIR / Path(remote_path).name
-    r = colab("download", "-s", SESSION, remote_path, str(local), capture=True)
-    if r.returncode != 0 or not local.exists():
+    try:
+        r = colab("download", "-s", SESSION, remote_path, str(local), capture=True, timeout=180)
+        ok = r.returncode == 0 and local.exists()
+    except ColabTimeout:
+        ok = False
+    if not ok:
         # Fallback: move the bytes through exec as base64.
         res = remote(f"import base64, json\nprint({MARK!r} + json.dumps({{'b': base64.b64encode("
-                     f"open({remote_path!r}, 'rb').read()).decode()}}))\n")
+                     f"open({remote_path!r}, 'rb').read()).decode()}}))\n", timeout=240)
         local.write_bytes(base64.b64decode(res["b"]))
     return local
 
@@ -389,7 +439,7 @@ def remote_logs():
             "t = ''.join((h / n).read_text()[-3000:] for n in ('bootstrap.log', 'install.log', 'server.log')"
             " if (h / n).exists())\n"
             f"print({MARK!r} + json.dumps({{'log': t[-4000:]}}))\n")
-    return remote(code)["log"]
+    return remote(code, timeout=120)["log"]
 
 
 def menu_log():

@@ -13,8 +13,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,10 +83,16 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
+                    Triple(Tab.EVENTS, "Events", Icons.Outlined.Notifications),
                 ).forEach { (t, label, icon) ->
                     NavigationBarItem(
-                        selected = vm.tab == t, onClick = { vm.tab = t },
-                        icon = { Icon(icon, null) }, label = { Text(label) },
+                        selected = vm.tab == t, onClick = { vm.tab = t; if (t == Tab.EVENTS) vm.eventsSeen() },
+                        icon = {
+                            val n = if (t == Tab.EVENTS) vm.unseenProblems else 0
+                            if (n > 0) BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) { Icon(icon, null) }
+                            else Icon(icon, null)
+                        },
+                        label = { Text(label) },
                     )
                 }
             }
@@ -95,6 +104,7 @@ fun App(vm: AppViewModel) {
                 Tab.SESSION -> SessionScreen(vm)
                 Tab.CREATE -> CreateScreen(vm)
                 Tab.GALLERY -> GalleryScreen(vm)
+                Tab.EVENTS -> EventsScreen(vm)
             }
         }
     }
@@ -119,7 +129,8 @@ fun stateLabel(s: ServerState?): String = when (s?.state) {
 
 @Composable
 fun StatusPill(s: ServerState?, offline: Boolean) {
-    val color = if (offline) Color(0xFFEF4444) else stateColor(s)
+    val stuck = !offline && s?.stuck == true
+    val color = if (offline) Color(0xFFEF4444) else if (stuck) Busy else stateColor(s)
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +138,8 @@ fun StatusPill(s: ServerState?, offline: Boolean) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
         Spacer(Modifier.width(6.dp))
         Text(
-            if (offline) "No server" else stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" }?.let { " · $it" } ?: ""),
+            if (offline) "No server" else if (stuck) "Stuck" else
+                stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" }?.let { " · $it" } ?: ""),
             style = MaterialTheme.typography.labelMedium, color = color,
         )
     }
