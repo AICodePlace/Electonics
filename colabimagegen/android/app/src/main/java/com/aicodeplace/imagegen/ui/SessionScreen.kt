@@ -1,6 +1,13 @@
 package com.aicodeplace.imagegen.ui
 
 import androidx.compose.foundation.background
+import com.aicodeplace.imagegen.core.GpuOption
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -232,6 +239,10 @@ private fun StatusCard(s: ServerState?) {
         }
         if (s.isReady) {
             s.gpuInfo?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            s.gpuOptions.firstOrNull { it.id == s.gpu }?.let {
+                Text("${it.label} VM: about ${it.cuPerHour} compute units per hour while it runs.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             s.stopsInMinutes?.let {
                 Text("Stops by itself in ${minutesText(it)} if unused.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
@@ -242,29 +253,44 @@ private fun StatusCard(s: ServerState?) {
 
 @Composable
 private fun StartCard(vm: AppViewModel, s: ServerState) {
+    val options = s.gpuOptions.filter { it.id in s.gpus }.ifEmpty { s.gpuOptions }
+    // A saved choice the server no longer offers falls back to L4.
+    val chosen = options.firstOrNull { it.id == vm.gpu } ?: options.firstOrNull { it.id == "L4" } ?: options.first()
     SectionCard("Start a GPU") {
-        val gpus = s.gpus
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            gpus.forEachIndexed { i, g ->
-                SegmentedButton(
-                    selected = vm.gpu == g, onClick = { vm.gpu = g },
-                    shape = SegmentedButtonDefaults.itemShape(i, gpus.size),
-                ) { Text(g) }
-            }
+        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            options.forEach { g -> GpuRow(g, g.id == chosen.id) { vm.gpu = g.id } }
         }
-        Text(
-            when (vm.gpu) {
-                "T4" -> "T4: cheapest, about 2–3× slower. Available on the free tier."
-                "L4" -> "L4: good speed for SDXL, low cost. Recommended."
-                "A100" -> "A100: fast, uses many more compute units."
-                else -> "H100: fastest and most expensive."
-            },
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text("CU = Colab compute units. You pay while the VM runs, also when idle: stop it when done.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(
-            onClick = { vm.startSession() }, enabled = !vm.actionBusy,
+            onClick = { vm.gpu = chosen.id; vm.startSession() }, enabled = !vm.actionBusy,
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("Start ${vm.gpu} GPU", style = MaterialTheme.typography.titleMedium) }
+        ) { Text("Start ${chosen.label} · ${chosen.cuPerHour} CU/hr", style = MaterialTheme.typography.titleMedium) }
+    }
+}
+
+@Composable
+private fun GpuRow(g: GpuOption, selected: Boolean, onClick: () -> Unit) {
+    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(12.dp))
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(g.label + if (g.id == "L4") "  (default)" else "", Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium)
+                Text("${g.cuPerHour} CU/hr", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+            Text((if (g.vramGb > 0) "${g.vramGb} GB GPU · " else "") + g.note,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

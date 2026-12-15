@@ -15,7 +15,7 @@
     imggenctl.py default <model>
     imggenctl.py token civitai|civitai_red|hf [<value>]    set a token (empty value or --clear removes it)
     imggenctl.py tokens                        which tokens are set
-    imggenctl.py start [L4|T4|A100|H100]  /  stop
+    imggenctl.py start [L4|T4|A100|A100-80]  /  stop
     imggenctl.py autostop <minutes>            0 = never
     imggenctl.py gen "<prompt>" [-n 2] [--model M] [--lora name:0.8] [--out DIR]
                      with a video model: [--image GALLERY.png] [--seconds 3] [--size 480x832] [--steps N]

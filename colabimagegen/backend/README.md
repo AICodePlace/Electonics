@@ -92,7 +92,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | method | path | what it does |
 |---|---|---|
 | GET | `/api/state` | session state, model, LoRAs, auto-stop countdown, web UI login |
-| POST | `/api/session` `{"gpu":"L4"}` | start a session (L4, T4, A100, H100) |
+| POST | `/api/session` `{"gpu":"L4"}` | start a session: T4, L4, A100 or A100-80 (A100 with high RAM); `/api/state` lists them with `cu_per_hour` in `gpu_options` |
 | DELETE | `/api/session` | copy images, then stop and delete the session |
 | POST | `/api/generate` `{prompt, model, loras:[{name,weight}], width, height, steps, cfg, scheduler, seed, count}` | start a job, returns `{job}` |
 | POST | `/api/generate` with a video model `{prompt, model, loras, width, height, frames, fps, steps, cfg, seed, image?}` | make one video clip (`.mp4`); `image` is a gallery image to animate (image-to-video). `frames` is 4k+1 (73 = 3 s at 24 fps) |

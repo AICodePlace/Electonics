@@ -210,6 +210,8 @@ data class ServerState(
     /** Model name -> family (sdxl, pony, illustrious...): which LoRAs suit it. */
     val modelFamilies: Map<String, String> = emptyMap(),
     val llms: List<LlmModel> = emptyList(),
+    /** The VM types to start, with their GPU memory and compute-unit cost. */
+    val gpuOptions: List<GpuOption> = GpuOption.DEFAULTS,
 ) {
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
@@ -252,7 +254,7 @@ data class ServerState(
                 state = o.optString("state", "off"),
                 message = o.str("message") ?: "",
                 gpu = o.str("gpu"),
-                gpus = o.optJSONArray("gpus").strings().ifEmpty { listOf("L4", "T4", "A100", "H100") },
+                gpus = o.optJSONArray("gpus").strings().ifEmpty { GpuOption.DEFAULTS.map { it.id } },
                 autoStopMinutes = o.optDouble("auto_stop_minutes", 30.0),
                 idleMinutes = o.optDouble("idle_minutes", 0.0),
                 stopsInMinutes = if (o.isNull("stops_in_minutes")) null else o.optDouble("stops_in_minutes"),
@@ -269,6 +271,7 @@ data class ServerState(
                 jobsRunning = o.optInt("jobs_running", 0),
                 defaultModel = o.str("default_model"),
                 llms = LlmModel.list(o.optJSONArray("llms")),
+                gpuOptions = GpuOption.list(o.optJSONArray("gpu_options")),
                 modelFamilies = o.optJSONObject("model_families")?.let { m ->
                     m.keys().asSequence().associateWith { m.optString(it) }
                 } ?: emptyMap(),
@@ -276,6 +279,26 @@ data class ServerState(
                 colabCalls = ColabCall.list(o.optJSONArray("colab_calls")),
                 lastEventId = o.optLong("last_event_id"),
             )
+        }
+    }
+}
+
+/** A Colab VM type: [cuPerHour] is Colab's compute units per hour, e.g. "1.5–1.7". */
+data class GpuOption(val id: String, val label: String, val vramGb: Int, val cuPerHour: String, val note: String) {
+    companion object {
+        val DEFAULTS = listOf(
+            GpuOption("T4", "T4", 16, "1.1–1.2", "Cheapest, about 2–3× slower than L4. Free tier too."),
+            GpuOption("L4", "L4", 24, "1.5–1.7", "Good speed for images and video, low cost. Recommended."),
+            GpuOption("A100", "A100", 40, "5.3–5.4", "Fast; about 3× the cost of L4."),
+            GpuOption("A100-80", "A100 80GB", 80, "6.8–7.5", "A100 with high RAM (80 GB), about 4–5× the cost of L4."),
+        )
+
+        fun list(a: JSONArray?): List<GpuOption> {
+            if (a == null || a.length() == 0) return DEFAULTS
+            return (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+                GpuOption(o.optString("id"), o.optString("label", o.optString("id")), o.optInt("vram_gb"),
+                    o.optString("cu_per_hour"), o.optString("note"))
+            }
         }
     }
 }

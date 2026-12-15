@@ -38,7 +38,20 @@ import promptai  # noqa: E402
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
     raise SystemExit("Set IMGGEN_API_KEY (at least 16 characters) in /etc/colabimggen.env")
-GPUS = ["L4", "T4", "A100", "H100"]
+# The Colab VM types the app offers. cu_per_hour is Colab's published rate (compute units per hour).
+GPU_OPTIONS = [
+    {"id": "T4", "label": "T4", "vram_gb": 16, "cu_per_hour": "1.1–1.2", "args": ["--gpu", "T4"],
+     "note": "Cheapest, about 2–3× slower than L4. Free tier too. Roleplay: Rocinante 12B only."},
+    {"id": "L4", "label": "L4", "vram_gb": 24, "cu_per_hour": "1.5–1.7", "args": ["--gpu", "L4"],
+     "note": "Good speed for images and video, low cost. Fits Cydonia 24B. Recommended."},
+    {"id": "A100", "label": "A100", "vram_gb": 40, "cu_per_hour": "5.3–5.4", "args": ["--gpu", "A100"],
+     "note": "Fast; 720p video and big chat models fit easily. About 3× the cost of L4."},
+    {"id": "A100-80", "label": "A100 80GB", "vram_gb": 80, "cu_per_hour": "6.8–7.5",
+     "args": ["--gpu", "A100", "--high-mem"],
+     "note": "A100 with high RAM (80 GB). The most room, about 4–5× the cost of L4."},
+]
+GPUS = [g["id"] for g in GPU_OPTIONS]
+GPU_ARGS = {g["id"]: g["args"] for g in GPU_OPTIONS}
 SCHEDULERS = ["dpmpp_2m_karras", "dpmpp_2m_sde_karras", "euler_a", "euler", "unipc"]
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.(png|mp4)$")  # images and videos in the gallery
 SETTINGS_FILE = DATA / "settings.json"
@@ -148,7 +161,7 @@ class Backend:
                 return
             if not imggen.session_alive():
                 self.set(message=f"Creating Colab session with a {gpu} GPU...")
-                r = imggen.colab("new", "-s", imggen.SESSION, "--gpu", gpu, capture=True, timeout=900)
+                r = imggen.colab("new", "-s", imggen.SESSION, *GPU_ARGS.get(gpu, ["--gpu", gpu]), capture=True, timeout=900)
                 if r.returncode != 0:
                     err = (r.stderr or r.stdout or "").strip()[-600:]
                     self.set("error", f"Colab refused the session ({gpu}). {err or ''}\n"
@@ -376,6 +389,7 @@ class Backend:
         idle = self.idle_seconds() if self.state == "ready" else 0
         return {
             "state": self.state, "message": self.message, "gpu": self.gpu, "gpus": GPUS,
+            "gpu_options": [{k: v for k, v in g.items() if k != "args"} for g in GPU_OPTIONS],
             "started_at": self.started_at, "auto_stop_minutes": minutes,
             "idle_minutes": round(idle / 60, 1),
             "stops_in_minutes": round(max(0, minutes * 60 - idle) / 60, 1) if minutes > 0 and self.state == "ready"
@@ -615,7 +629,10 @@ def colab_session_join(key: str):
         raise HTTPException(400, "This session can't be joined: it was started outside this server "
                                  "(only listing and deleting work for it), or it has no GPU.")
     use_session(match["name"])
-    B.start((match["hardware"] or "GPU").upper(), join=True)
+    hw = (match["hardware"] or "GPU").upper()
+    if hw == "A100" and "high" in (match.get("shape") or "").lower():
+        hw = "A100-80"
+    B.start(hw, join=True)
     return B.snapshot()
 
 
