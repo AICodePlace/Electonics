@@ -653,8 +653,14 @@ def api_llm_chat(body: dict = Body(...)):
 
 
 @api.get("/llm/job/{job}")
-def api_llm_job(job: str):
-    return LLM.jobs.get(job, {"status": "unknown", "text": "", "error": "Unknown chat job."})
+def api_llm_job(job: str, since: int = -1, wait: float = 0):
+    """With wait, holds the answer until the text is longer than `since` or the job ends (at most 20 s)."""
+    end = time.time() + min(max(wait, 0), 20)
+    while True:
+        j = LLM.jobs.get(job, {"status": "unknown", "text": "", "error": "Unknown chat job."})
+        if time.time() >= end or len(j["text"]) > since or j["status"] in ("done", "error", "unknown"):
+            return j
+        time.sleep(0.25)
 
 
 @api.post("/load")

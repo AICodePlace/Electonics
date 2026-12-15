@@ -708,20 +708,42 @@ def llm_stop(body: dict = Body(...)):
     return {"models": _llm_refresh()}
 
 
+def _vm_api(method, path, body=None, timeout=60):
+    """imggen.api without the shared `colab` lock: chat calls are many and must not queue behind (or hold up)
+    the status checks and image jobs."""
+    code = imggen.API_SNIPPET % {"home": imggen.REMOTE_HOME, "mark": imggen.MARK}
+    code += f"\n_ig({method!r}, {path!r}, json.loads({json.dumps(json.dumps(body))}))\n"
+    r = _orig_colab("exec", "-s", imggen.SESSION, *imggen.exec_extra(), capture=True, stdin=code, timeout=timeout)
+    for line in (r.stdout or "").splitlines():
+        if imggen.MARK in line:
+            return json.loads(line.split(imggen.MARK, 1)[1])
+    raise RuntimeError("No answer from the VM.")
+
+
 def _run_chat(jid, name, messages, options, fmt, after=None):
     job = CHAT_JOBS[jid]
     try:
-        r = retry(lambda: imggen.api("POST", "/llm/chat", {"name": name, "messages": messages,
-                                                          "options": options, "format": fmt}),
-                  "Sending the message", tries=3)
+        body = {"name": name, "messages": messages, "options": options, "format": fmt}
+        r = None
+        for i in range(3):
+            try:
+                r = _vm_api("POST", "/llm/chat", body)
+                break
+            except Exception as e:
+                if i == 2:
+                    raise RuntimeError(f"Could not send the message: {e}")
+                time.sleep(3)
         if r.get("offline") or not r.get("job"):
             raise RuntimeError("The GPU server is not responding.")
         job["status"] = "running"
         failing = None  # when the VM stopped answering (it can stall for a minute installing Ollama)
         while True:
-            time.sleep(1.2)
+            time.sleep(0.3)
             try:
-                j = imggen.api("GET", f"/llm/job/{r['job']}")
+                # The VM holds the call until there is new text (up to 6 s): fewer, fuller calls.
+                j = _vm_api("GET", f"/llm/job/{r['job']}?since={len(job['text'])}&wait=6")
+                if j.get("offline"):
+                    raise RuntimeError(j.get("reason") or "The GPU server is not responding.")
                 failing = None
             except Exception as e:
                 failing = failing or time.time()

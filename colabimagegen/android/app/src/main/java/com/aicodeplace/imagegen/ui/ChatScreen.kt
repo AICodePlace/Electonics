@@ -111,7 +111,12 @@ fun ChatScreen(vm: AppViewModel) {
             items(shown) { msg -> Bubble(msg, if (msg.role == "user") c?.userName ?: "You" else c?.name ?: "") }
         }
 
-        if (vm.replying) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (vm.replying) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text("${c?.name ?: ""} is ${vm.replyStatus.ifBlank { "writing" }}…".replace("……", "…"),
+                Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ vm.regenerate() }, enabled = !vm.replying && vm.chatMessages.lastOrNull()?.role == "assistant") {
                 Icon(Icons.Outlined.Refresh, "Write the reply again")

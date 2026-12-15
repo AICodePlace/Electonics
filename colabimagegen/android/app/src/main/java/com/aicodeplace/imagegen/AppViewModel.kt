@@ -534,10 +534,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     addAll(history.takeLast(60))
                 }
                 val id = call { it.chat(m.name, send, 0.9, 450) }
+                var failingSince = 0L  // a poll can fail while the GPU or the network is busy: keep waiting
                 while (true) {
                     delay(1_200)
-                    val j = call { it.chatJob(id) }
+                    val j = try {
+                        call { it.chatJob(id) }.also { failingSince = 0L }
+                    } catch (e: Exception) {
+                        if (failingSince == 0L) failingSince = System.currentTimeMillis()
+                        if (System.currentTimeMillis() - failingSince > 180_000) throw e
+                        replyStatus = "waiting for the server…"
+                        continue
+                    }
                     replyText = j.text
+                    replyStatus = "writing"
                     if (j.isDone) {
                         if (j.status == "error") say(j.error ?: "The reply failed.")
                         else if (j.text.isNotBlank()) setChat(history + ChatMsg("assistant", j.text.trim()))
