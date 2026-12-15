@@ -109,8 +109,11 @@ def fetch(source, dest_dir, name):
         return dest
     if source.startswith("hf:"):
         from huggingface_hub import hf_hub_download
-        owner_repo, filename = source[3:].rsplit("/", 1)
-        return Path(hf_hub_download(owner_repo, filename, token=HF_TOKEN))
+        # hf:owner/repo/path/in/repo.safetensors: the repo is always the first two parts.
+        parts = source[3:].strip("/").split("/")
+        if len(parts) < 3:
+            raise ValueError(f"Bad Hugging Face source {source!r}: use hf:owner/repo/path/to/file")
+        return Path(hf_hub_download("/".join(parts[:2]), "/".join(parts[2:]), token=HF_TOKEN))
     headers = {"User-Agent": "imggen"}
     host = urlparse(source).netloc.lower()
     civ = (CIVITAI_RED_TOKEN or CIVITAI_TOKEN) if host.endswith("civitai.red") else \
