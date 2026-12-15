@@ -59,8 +59,9 @@ fun CreateScreen(vm: AppViewModel) {
     val s = vm.state
     val d = vm.draft
     var more by rememberSaveable { mutableStateOf(false) }
-    val imageModels = s?.imageModels.orEmpty()
-    val model = d.model?.takeIf { it in imageModels } ?: s?.model?.takeIf { it in imageModels } ?: s?.defaultModel
+    val imageModels = s?.imageModelsIn(vm.mode).orEmpty()
+    val model = d.model?.takeIf { it in imageModels } ?: s?.model?.takeIf { it in imageModels }
+        ?: s?.defaultModel?.takeIf { it in imageModels } ?: imageModels.firstOrNull() ?: s?.defaultModel
     val arch = s?.archOf(model) ?: "sdxl"
     val defaults = s?.defaults
 

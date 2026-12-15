@@ -18,8 +18,55 @@ data class LoraInfo(
 )
 
 /** The app's modes: each shows its own LoRAs (plus the "any" ones) and has its own colours. */
-val MODES = listOf("sex", "bdsm", "horror")
-fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "horror" -> "Horror"; else -> "Sex" }
+val MODES = listOf("sex", "bdsm", "horror", "god")
+/** The categories a model or LoRA can have: a mode, or "any" (every mode). God mode shows everything. */
+val CATEGORIES = listOf("sex", "bdsm", "horror", "any")
+fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "horror" -> "Horror"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
+
+/** Whether something of [category] shows in [mode]. */
+fun inMode(category: String, mode: String?) = mode == null || mode == "god" || category == "any" || category == mode
+
+/** A model or LoRA being put on the GPU VM's disk: queued, downloading, done or error. */
+data class DownloadInfo(val state: String, val doneMb: Int = 0, val totalMb: Int? = null, val error: String? = null) {
+    companion object {
+        fun map(o: JSONObject?): Map<String, DownloadInfo> = o?.keys()?.asSequence()?.associateWith { k ->
+            val v = o.getJSONObject(k)
+            DownloadInfo(v.optString("state"), v.optInt("done_mb"), if (v.isNull("total_mb")) null else v.optInt("total_mb"),
+                v.str("error"))
+        } ?: emptyMap()
+    }
+}
+
+/** One result of a model search on Civitai, civitai.red or Hugging Face. */
+data class SearchVersion(
+    val id: String, val name: String, val baseModel: String, val family: String?, val sizeMb: Int?,
+    val triggerWords: List<String>, val thumb: String?, val url: String,
+)
+
+data class SearchItem(
+    val source: String, val id: String, val kind: String, val name: String, val suggestedName: String,
+    val creator: String?, val nsfw: Boolean, val downloads: Long, val likes: Long, val tags: List<String>,
+    val thumb: String?, val page: String, val versions: List<SearchVersion>,
+) {
+    companion object {
+        fun parse(o: JSONObject) = SearchItem(
+            source = o.optString("source"), id = o.optString("id"), kind = o.optString("kind"),
+            name = o.optString("name"), suggestedName = o.optString("suggested_name"), creator = o.str("creator"),
+            nsfw = o.optBoolean("nsfw"), downloads = o.optLong("downloads"), likes = o.optLong("likes"),
+            tags = o.optJSONArray("tags").strings(), thumb = o.str("thumb"), page = o.optString("page"),
+            versions = o.optJSONArray("versions")?.let { a ->
+                (0 until a.length()).map { i ->
+                    val v = a.getJSONObject(i)
+                    SearchVersion(v.optString("id"), v.optString("name"), v.optString("base_model"), v.str("family"),
+                        if (v.isNull("size_mb")) null else v.optInt("size_mb"), v.optJSONArray("trigger_words").strings(),
+                        v.str("thumb"), v.optString("url"))
+                }
+            } ?: emptyList(),
+        )
+    }
+}
+
+data class SearchPage(val items: List<SearchItem>, val next: String?)
 
 /** A chat model on the server: "chat" (roleplay) or "prompt" (Prompt AI), and its state on the GPU. */
 data class LlmModel(
@@ -221,7 +268,20 @@ data class ServerState(
     val llms: List<LlmModel> = emptyList(),
     /** The VM types to start, with their GPU memory and compute-unit cost. */
     val gpuOptions: List<GpuOption> = GpuOption.DEFAULTS,
+    /** Model name -> category (sex, bdsm, horror or any). */
+    val modelCategories: Map<String, String> = emptyMap(),
+    /** "models/name" or "loras/name" -> download size in MB, where known. */
+    val sizes: Map<String, Int> = emptyMap(),
+    /** Pre-downloads on the VM ("kind/name" -> state), and what is already on its disk. */
+    val downloads: Map<String, DownloadInfo> = emptyMap(),
+    val onDisk: Set<String> = emptySet(),
+    val diskFreeGb: Double? = null,
+    val diskTotalGb: Double? = null,
 ) {
+    fun modelCategory(name: String) = modelCategories[name] ?: "any"
+    /** The image models shown in [mode]. */
+    fun imageModelsIn(mode: String?) = imageModels.filter { inMode(modelCategory(it), mode) }
+    fun videoModelsIn(mode: String?) = videoModels.filter { inMode(modelCategory(it), mode) }
     val isReady get() = state == "ready"
     val isBusy get() = state == "starting" || state == "stopping"
     fun archOf(model: String?) = models[model ?: this.model] ?: "sdxl"
@@ -234,7 +294,7 @@ data class ServerState(
         val family = familyOf(model)
         return loras.filter { l ->
             l.arch == arch && (family == null || l.family == null || l.family == "any" || l.family == family) &&
-                (mode == null || l.category == mode || l.category == "any")
+                inMode(l.category, mode)
         }
     }
     val imageModels get() = models.filterValues { !isVideoArch(it) }.keys.toList()
@@ -287,6 +347,15 @@ data class ServerState(
                 modelFamilies = o.optJSONObject("model_families")?.let { m ->
                     m.keys().asSequence().associateWith { m.optString(it) }
                 } ?: emptyMap(),
+                modelCategories = o.optJSONObject("model_categories")?.let { m ->
+                    m.keys().asSequence().associateWith { m.optString(it) }
+                } ?: emptyMap(),
+                sizes = o.optJSONObject("sizes")?.let { m -> m.keys().asSequence().associateWith { m.optInt(it) } }
+                    ?: emptyMap(),
+                downloads = DownloadInfo.map(o.optJSONObject("downloads")),
+                onDisk = o.optJSONArray("on_disk").strings().toSet(),
+                diskFreeGb = o.optJSONObject("disk")?.optDouble("free_gb"),
+                diskTotalGb = o.optJSONObject("disk")?.optDouble("total_gb"),
                 stuck = o.optBoolean("stuck"),
                 colabCalls = ColabCall.list(o.optJSONArray("colab_calls")),
                 lastEventId = o.optLong("last_event_id"),
@@ -503,11 +572,12 @@ class ApiClient(baseUrl: String, private val key: String) {
 
     /** Looks a Civitai link up. With [dryRun] nothing is added: shows what would be. */
     fun civitai(url: String, name: String? = null, weight: Double = 1.0, dryRun: Boolean = false,
-                category: String? = null): CatalogEntry {
+                category: String? = null, triggerWords: List<String>? = null): CatalogEntry {
         val o = request("POST", "/api/catalog/civitai", JSONObject().put("url", url).put("weight", weight)
             .put("dry_run", dryRun).apply {
                 if (!name.isNullOrBlank()) put("name", name.trim())
                 if (category != null) put("category", category)
+                if (triggerWords != null) put("trigger_words", JSONArray(triggerWords))
             })
         return CatalogEntry.parse(o.optString("kind"), o)
     }
@@ -523,6 +593,30 @@ class ApiClient(baseUrl: String, private val key: String) {
             category?.let { put("category", it) }
             triggerWords?.let { put("trigger_words", JSONArray(it)) }
         }))
+
+    /** Put models and LoRAs on the GPU VM's disk now (not on the GPU): items are (kind, name). */
+    fun startDownloads(items: List<Pair<String, String>>) {
+        request("POST", "/api/downloads", JSONObject().put("items", JSONArray().apply {
+            items.forEach { (k, n) -> put(JSONObject().put("kind", k).put("name", n)) }
+        }))
+    }
+    fun cancelDownloads() { request("POST", "/api/downloads/cancel", JSONObject()) }
+
+    /** source: civitai_red, civitai or hf; kind: loras or models. */
+    fun search(source: String, kind: String, query: String, cursor: String? = null): SearchPage {
+        val o = request("GET", "/api/search?source=${enc(source)}&kind=${enc(kind)}&q=${enc(query)}" +
+            (cursor?.let { "&cursor=${enc(it)}" } ?: ""))
+        val a = o.optJSONArray("items") ?: JSONArray()
+        return SearchPage((0 until a.length()).map { SearchItem.parse(a.getJSONObject(it)) }, o.str("next"))
+    }
+
+    fun addFromHf(repo: String, kind: String, name: String, category: String, triggerWords: List<String>? = null) =
+        CatalogEntry.parse(kind, request("POST", "/api/catalog/hf", JSONObject().put("repo", repo).put("kind", kind)
+            .put("name", name).put("category", category)
+            .apply { if (triggerWords != null) put("trigger_words", JSONArray(triggerWords)) }))
+
+    fun updateModel(name: String, category: String) =
+        CatalogEntry.parse("models", request("POST", "/api/catalog/models/${enc(name)}", JSONObject().put("category", category)))
 
     fun removeEntry(kind: String, name: String) { request("DELETE", "/api/catalog/$kind/${enc(name)}") }
     fun setDefaultModel(name: String) = Catalog.parse(request("PUT", "/api/catalog/default", JSONObject().put("model", name)))

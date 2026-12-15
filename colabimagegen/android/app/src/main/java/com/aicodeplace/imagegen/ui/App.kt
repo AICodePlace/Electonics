@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -60,6 +61,11 @@ fun App(vm: AppViewModel) {
         SetupScreen(vm, snack)
         return
     }
+    if (vm.showSearch) {
+        BackHandler { vm.showSearch = false }
+        SearchScreen(vm, snack)
+        return
+    }
     if (vm.showCatalog) {
         BackHandler { vm.showCatalog = false }
         CatalogScreen(vm, snack)
@@ -80,6 +86,7 @@ fun App(vm: AppViewModel) {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Outlined.Search, "Find models & LoRAs") }
                     IconButton(onClick = { vm.tab = Tab.EVENTS; vm.eventsSeen() }) {
                         val n = vm.unseenProblems
                         if (n > 0) BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) {

@@ -34,6 +34,7 @@ import imggen  # noqa: E402  (the laptop script doubles as the Colab driver libr
 import civitai  # noqa: E402
 from catalog import Catalog, Secrets  # noqa: E402
 import promptai  # noqa: E402
+import search  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -379,8 +380,9 @@ class Backend:
 
     def idle_seconds(self):
         if any(j["status"] in ("queued", "running") for j in self.jobs.values()) or \
-                any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()):  # chat too
-            return 0
+                any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()) or \
+                any(d.get("state") in ("queued", "downloading") for d in (self.remote.get("downloads") or {}).values()):
+            return 0  # chat and pre-downloads count as work too
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
 
@@ -405,6 +407,7 @@ class Backend:
             "link": LINK.view(),
             "last_event_id": _ev_last,
             "llms": llm_view(r.get("llm") or {}),
+            "downloads": r.get("downloads") or {}, "on_disk": r.get("on_disk") or [], "disk": r.get("disk"),
         }
 
 
@@ -499,6 +502,14 @@ def stop_session():
 def generate(params: dict = Body(...)):
     if not str(params.get("prompt", "")).strip():
         raise HTTPException(400, "Prompt is empty.")
+    loras = {l["name"]: l for l in CATALOG.listing()["loras"]}
+    names = [x.get("name") if isinstance(x, dict) else (x[0] if isinstance(x, (list, tuple)) and x else x)
+             for x in params.get("loras") or []]
+    try:
+        promptai.refuse_minors(str(params.get("prompt")))
+        promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
     return {"job": B.generate(params)}
 
 
@@ -526,6 +537,32 @@ def load_model(body: dict = Body(...)):
     B.remote["status"] = f"loading model {body['model']}"
     background(lambda: send_to_vm("POST", "/load", {"model": body["model"]}, "Loading the model"),
                f"Loading {body['model']}")
+    return {"ok": True}
+
+
+@app.post("/api/downloads", dependencies=[Depends(auth)])
+def start_downloads(body: dict = Body(...)):
+    """{items: [{kind: models|loras, name}]}: put them on the GPU VM's disk now, without loading them, so a
+    later generate starts at once. Follow them in /api/state's downloads ("kind/name" -> state) and on_disk."""
+    _need_gpu()
+    items = [{"kind": i.get("kind"), "name": i.get("name")} for i in body.get("items") or []
+             if i.get("kind") in ("models", "loras") and i.get("name")]
+    if not items:
+        raise HTTPException(400, "Choose at least one model or LoRA.")
+    B.last_activity = time.time()
+    downloads = B.remote.setdefault("downloads", {})
+    for i in items:  # shown at once; the link's next copy from the VM replaces it
+        downloads.setdefault(f"{i['kind']}/{i['name']}", {"state": "queued"})
+    background(lambda: send_to_vm("POST", "/prefetch", {"items": items}, "Starting the downloads"),
+               "Starting the downloads")
+    return {"queued": len(items)}
+
+
+@app.post("/api/downloads/cancel", dependencies=[Depends(auth)])
+def cancel_downloads():
+    _need_gpu()
+    background(lambda: send_to_vm("POST", "/prefetch/cancel", {}, "Cancelling the downloads"),
+               "Cancelling the downloads")
     return {"ok": True}
 
 
@@ -1007,7 +1044,7 @@ def chat_job(jid: str):
 
 @app.post("/api/promptai", dependencies=[Depends(auth)])
 def prompt_ai(body: dict = Body(...)):
-    """{idea, target: image|video, model?, mode?: sex|bdsm|horror} -> {job}. The finished job's result: {target, model, loras:
+    """{idea, target: image|video, model?, mode?: sex|bdsm|horror|god} -> {job}. The finished job's result: {target, model, loras:
     [{name, weight}], prompt, negative_prompt, shape: portrait|landscape|square, seconds (video), notes}."""
     _need_gpu()
     target = "video" if body.get("target") == "video" else "image"
@@ -1066,14 +1103,26 @@ def catalog_add_lora(body: dict = Body(...)):
     return _catalog_add("loras", body, bool(body.get("replace")))
 
 
+def _words(body):
+    """The keywords the user typed for a LoRA (comma-separated text or a list), replacing the site's."""
+    w = body.get("trigger_words")
+    if w is None:
+        return {}
+    if isinstance(w, str):
+        w = w.split(",")
+    return {"trigger_words": [x.strip() for x in w if str(x).strip()][:20]}
+
+
 @app.post("/api/catalog/civitai", dependencies=[Depends(auth)])
 def catalog_add_civitai(body: dict = Body(...)):
-    """{url, name?, weight?, category?, dry_run?} Looks the link up on Civitai, civitai.com or civitai.red (checkpoint or LoRA, SDXL or SD 1.5)
+    """{url, name?, weight?, category?, trigger_words?, dry_run?} Looks the link up on Civitai, civitai.com or civitai.red (checkpoint or LoRA, SDXL or SD 1.5)
     and adds it. With dry_run it only returns what it would add."""
     try:
         kind, suggested, entry = civitai.resolve(body.get("url", ""), {k: SECRETS.get(k) for k in ("civitai_token", "civitai_red_token")})
     except civitai.CivitaiError as e:
         raise HTTPException(400, str(e))
+    if search.blocked(entry.get("title") or ""):
+        raise HTTPException(400, "That model can't be added here (real people, characters, minors or school themes).")
     name = (body.get("name") or suggested).strip()
     result = {"kind": kind, "name": name, **entry, "token_set": SECRETS.status()["civitai_token"] or SECRETS.status()["civitai_red_token"]}
     if kind == "loras":
@@ -1081,9 +1130,49 @@ def catalog_add_civitai(body: dict = Body(...)):
     if body.get("dry_run"):
         return result
     added = _catalog_add(kind, {**entry, "name": name, "weight": body.get("weight", 1.0),
-                                **({"category": body["category"]} if body.get("category") else {})},
+                                **({"category": body["category"]} if body.get("category") else {}), **_words(body)},
                          bool(body.get("replace")))
     return {"kind": kind, **added, "token_set": result["token_set"]}
+
+
+@app.get("/api/search", dependencies=[Depends(auth)])
+def search_models(q: str = "", source: str = "civitai_red", kind: str = "loras", cursor: str = ""):
+    """Find LoRAs or checkpoints on civitai (civitai.com), civitai_red (civitai.red) or hf (Hugging Face).
+    Only what the server can run is listed; real people, minors and characters are left out.
+    -> {items: [{source, id, kind, name, suggested_name, creator, nsfw, downloads, likes, tags, thumb, page,
+    versions: [{id, name, base_model, family, size_mb, trigger_words, thumb, url}]}], next: cursor?}
+    Add one with POST /api/catalog/civitai {url: version url, category} or /api/catalog/hf {repo, kind, category}."""
+    if kind not in ("loras", "models"):
+        raise HTTPException(400, "kind must be loras or models.")
+    try:
+        if source == "hf":
+            return search.search_hf(q, kind, SECRETS.get("hf_token"))
+        if source not in ("civitai", "civitai_red"):
+            raise HTTPException(400, "source must be civitai, civitai_red or hf.")
+        host = "civitai.com" if source == "civitai" else "civitai.red"
+        tokens = {k: SECRETS.get(k) for k in ("civitai_token", "civitai_red_token")}
+        return search.search_civitai(host, q, kind, civitai.token_for(host, tokens), cursor or None)
+    except search.SearchError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/catalog/hf", dependencies=[Depends(auth)])
+def catalog_add_hf(body: dict = Body(...)):
+    """{repo, kind: loras|models, name?, weight?, category?, trigger_words?, dry_run?} Adds a Hugging Face repo: a diffusers
+    checkpoint is loaded from the repo, a LoRA or single-file checkpoint from its .safetensors file."""
+    kind = body.get("kind", "loras")
+    if kind not in ("loras", "models"):
+        raise HTTPException(400, "kind must be loras or models.")
+    try:
+        suggested, entry = search.hf_entry(str(body.get("repo") or "").strip(), kind, SECRETS.get("hf_token"))
+    except search.SearchError as e:
+        raise HTTPException(400, str(e))
+    name = (body.get("name") or suggested).strip()
+    if body.get("dry_run"):
+        return {"kind": kind, "name": name, **entry}
+    return {"kind": kind, **_catalog_add(kind, {**entry, "name": name, "weight": body.get("weight", 1.0),
+                                                **({"category": body["category"]} if body.get("category") else {}), **_words(body)},
+                                         bool(body.get("replace")))}
 
 
 @app.patch("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])

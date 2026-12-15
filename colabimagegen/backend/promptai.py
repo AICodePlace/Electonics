@@ -18,7 +18,7 @@ SHAPES = ("portrait", "landscape", "square")
 
 # Modes keep sex and violence apart: sex and BDSM modes refuse gore, killing, torture and non-consent;
 # horror mode refuses nudity and sexual content.
-MODES = ("sex", "bdsm", "horror")
+MODES = ("sex", "bdsm", "horror", "god")  # god: every LoRA, but sex and gore are still never mixed
 VIOLENCE_RE = re.compile(
     r"\b(gore|gory|blood|bloody|bleeding|kill|kills|killed|killing|murder\w*|torture\w*|mutilat\w*|dismember\w*|"
     r"decapitat\w*|corpse|dead body|stab|stabs|stabbed|stabbing|wound|wounds|wounded|injur\w*|zombie\w*|snuff|guro|execution)\b", re.I)
@@ -37,6 +37,10 @@ MODE_TEXT = {
              "adult bondage, shibari, restraints, latex, leather, collars and power play are allowed and "
              "expected when the idea asks for it. Everyone is a willing, consenting adult. No blood, injury, "
              "torture, death or non-consent."),
+    "god": ("You are Prompt AI inside an uncensored adult image and video generator: explicit sex and "
+            "consensual adult BDSM (bondage, shibari, restraints, latex, power play) are allowed and expected "
+            "when the idea asks for it. Everyone is a willing, consenting adult. No blood, injury, torture, "
+            "death or non-consent."),
     "horror": ("You are Prompt AI inside an image and video generator in horror mode: monsters, zombies, dark "
                "atmosphere, blood and gore are allowed when the idea asks for it. No nudity and no sexual "
                "content: always describe people as clothed, and put nudity and nsfw in the negative prompt."),
@@ -47,17 +51,41 @@ def refuse_for_mode(mode, *texts):
     for t in texts:
         if not t:
             continue
+        if mode == "god" and SEX_RE.search(t) and VIOLENCE_RE.search(t):
+            raise PromptAIError("Sexual content is never mixed with blood, injury, torture or killing: "
+                                "ask for one or the other.")
         if mode == "horror" and SEX_RE.search(t):
             raise PromptAIError("Horror mode does not make sexual or nude content: switch to Sex or BDSM mode.")
         if mode in ("sex", "bdsm") and VIOLENCE_RE.search(t):
             raise PromptAIError("Sex and BDSM modes do not mix in blood, injury, torture or killing: "
                                 "switch to Horror mode for that (without sexual content).")
-        if mode in ("sex", "bdsm") and NONCONSENT_RE.search(t):
+        if mode in ("sex", "bdsm", "god") and NONCONSENT_RE.search(t):
             raise PromptAIError("Only consensual scenes between adults: rewrite the idea without that.")
 
 
 def lora_in_mode(lora, mode):
+    if mode == "god":  # an idea in God mode is either sexual or horror, never both (see build)
+        return lora.get("category", "sex") in ("sex", "bdsm", "any")
     return lora.get("category", "sex") in (mode, "any")
+
+
+def model_in_mode(model, mode):
+    return mode == "god" or model.get("category", "any") in (mode, "any")
+
+
+def check_mix(prompt, categories):
+    """For any generate request (Create, Video, Prompt AI): LoRAs and prompt may not put sexual content
+    together with gore. categories: the chosen LoRAs' categories. Raises PromptAIError."""
+    cats = set(categories)
+    sexual = bool(cats & {"sex", "bdsm"})
+    if sexual and "horror" in cats:
+        raise PromptAIError("Horror LoRAs can't be used together with Sex or BDSM LoRAs.")
+    if sexual and VIOLENCE_RE.search(prompt or ""):
+        raise PromptAIError("Sex and BDSM LoRAs can't be used with blood, injury, torture or killing in the prompt.")
+    if sexual and NONCONSENT_RE.search(prompt or ""):
+        raise PromptAIError("Only consensual scenes between adults: rewrite the prompt without that.")
+    if "horror" in cats and SEX_RE.search(prompt or ""):
+        raise PromptAIError("Horror LoRAs can't be used with sexual or nude content in the prompt.")
 
 
 class PromptAIError(ValueError):
@@ -84,8 +112,11 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
     mode = mode if mode in MODES else "sex"
     refuse_minors(idea)
     refuse_for_mode(mode, idea)
+    if mode == "god" and VIOLENCE_RE.search(idea):
+        mode = "horror"  # a gore idea in God mode: horror's LoRAs and rules
     video = target == "video"
-    models = [m for m in catalog["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"]
+    models = [m for m in catalog["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
+              and model_in_mode(m, mode)]
     if not models:
         raise PromptAIError("There is no video model on the server." if video else "There is no image model.")
     loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]

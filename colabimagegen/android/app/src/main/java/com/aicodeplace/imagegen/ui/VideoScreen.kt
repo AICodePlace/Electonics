@@ -67,7 +67,7 @@ fun VideoScreen(vm: AppViewModel) {
     val d = vm.videoDraft
     val c = vm.client ?: return
     var more by rememberSaveable { mutableStateOf(false) }
-    val videoModels = s?.videoModels.orEmpty()
+    val videoModels = s?.videoModelsIn(vm.mode).orEmpty()
     val model = d.model?.takeIf { it in videoModels } ?: videoModels.firstOrNull()
     val arch = s?.archOf(model) ?: "wan5b"
 

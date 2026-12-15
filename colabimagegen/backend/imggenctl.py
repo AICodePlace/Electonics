@@ -9,7 +9,7 @@
     imggenctl.py add-model <name> <source> [--arch sdxl|sd15|wan5b]   (wan5b: Wan 2.2 TI2V-5B video repo)
     imggenctl.py add-lora <name> <source> [--arch sdxl|sd15|wan5b] [--weight W] [--trigger "a, b"]
     imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--family F] [--category sex|bdsm|horror|any]
-    imggenctl.py set-model <name> --family F   F: sdxl|pony|illustrious|sd15|wan5b|any|auto
+    imggenctl.py set-model <name> [--family F] [--category sex|bdsm|horror|any]   F: sdxl|pony|illustrious|sd15|wan5b|any|auto
                                                (which LoRAs the app lists for a model; auto = from Civitai)
     imggenctl.py rm <model|lora> <name>
     imggenctl.py default <model>
@@ -90,7 +90,8 @@ def main():
     sl.add_argument("--family")
     sl.add_argument("--category", choices=["sex", "bdsm", "horror", "any"])
     sm = sub.add_parser("set-model")
-    sm.add_argument("name"); sm.add_argument("--family", required=True)
+    sm.add_argument("name"); sm.add_argument("--family")
+    sm.add_argument("--category", choices=["sex", "bdsm", "horror", "any"])
     r = sub.add_parser("rm")
     r.add_argument("kind", choices=["model", "lora"]); r.add_argument("name")
     d = sub.add_parser("default")
@@ -131,7 +132,10 @@ def main():
             "name": x.name, "source": x.source, "arch": x.arch, "weight": x.weight, "replace": x.replace,
             "trigger_words": [w.strip() for w in x.trigger.split(",") if w.strip()]}))
     elif x.cmd == "set-model":
-        show(call("PATCH", f"/api/catalog/models/{q(x.name)}", {"family": x.family}))
+        body = {k: v for k, v in (("family", x.family), ("category", x.category)) if v is not None}
+        if not body:
+            sys.exit("Give --family and/or --category.")
+        show(call("PATCH", f"/api/catalog/models/{q(x.name)}", body))
     elif x.cmd == "set-lora":
         body = {}
         if x.family is not None:

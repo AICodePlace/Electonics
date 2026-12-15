@@ -144,6 +144,14 @@ def resolve(text, tokens=None):
     raise error
 
 
+def refuse_flagged(m):
+    """Civitai marks models of real people (poi) and of minors: those are never added."""
+    if m.get("poi"):
+        raise CivitaiError("That model depicts a real person: it can't be added.")
+    if m.get("minor"):
+        raise CivitaiError("That model is marked as depicting minors: it can't be added.")
+
+
 def _resolve_on(host, model_id, version_id, token):
     API = _api(host)
     if version_id:
@@ -159,6 +167,9 @@ def _resolve_on(host, model_id, version_id, token):
         # The newest version this server can run (a model's newest is often for another base model).
         v = next((x for x in versions if _supported(x.get("baseModel"))), versions[0])
         mtype, mname = m.get("type", ""), m.get("name", "")
+        refuse_flagged(m)
+    if version_id:
+        refuse_flagged(v.get("model") or {})
 
     kind = MODEL_TYPES.get(mtype.lower()) or LORA_TYPES.get(mtype.lower())
     if not kind:

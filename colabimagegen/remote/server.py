@@ -98,13 +98,32 @@ def _safe(name):
     return re.sub(r"[^A-Za-z0-9_]", "_", name)
 
 
-def fetch(source, dest_dir, name):
+_fetch_locks = {}
+_fetch_guard = threading.Lock()
+
+
+def _lock_for(key):
+    with _fetch_guard:
+        return _fetch_locks.setdefault(key, threading.Lock())
+
+
+def disk_free_mb():
+    return shutil.disk_usage(BASE).free // (1 << 20)
+
+
+def fetch(source, dest_dir, name, progress=None):
     """Return a local path for `source`: an existing file, an http(s) URL
-    (Civitai, Hugging Face resolve links, anything) or 'hf:owner/repo/file'."""
+    (Civitai, Hugging Face resolve links, anything) or 'hf:owner/repo/file'.
+    One download per file at a time: a pre-download and a generate asking for it share it.
+    progress(done_bytes, total_bytes or None) is called while a link downloads."""
     p = Path(source.removeprefix("file:"))
     if p.is_absolute() and p.exists():
         return p
-    dest = Path(dest_dir) / f"{_safe(name)}.safetensors"
+    with _lock_for(source):
+        return _fetch(source, Path(dest_dir) / f"{_safe(name)}.safetensors", progress)
+
+
+def _fetch(source, dest, progress):
     if dest.exists() and dest.stat().st_size > 0:
         return dest
     if source.startswith("hf:"):
@@ -127,11 +146,149 @@ def fetch(source, dest_dir, name):
         if r.status_code in (401, 403):
             raise RuntimeError(f"Download refused ({r.status_code}). Set CIVITAI_TOKEN / HF_TOKEN on the laptop.")
         r.raise_for_status()
+        total = int(r.headers.get("content-length") or 0) or None
+        if total and total // (1 << 20) > disk_free_mb() - 2048:
+            raise RuntimeError(f"Not enough disk on the VM: needs {total >> 20} MB, {disk_free_mb()} MB free.")
+        done = 0
         with open(tmp, "wb") as f:
             for chunk in r.iter_content(8 << 20):
                 f.write(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, total)
     tmp.rename(dest)
     return dest
+
+
+def _hf_repo_dir(repo):
+    return Path(os.environ["HF_HOME"]) / "hub" / ("models--" + repo.replace("/", "--"))
+
+
+def on_disk(kind, name):
+    """Whether this model or LoRA's files are already on the VM (downloaded, maybe not loaded)."""
+    e = CFG.get(kind, {}).get(name)
+    if not e:
+        return False
+    src = e["source"]
+    p = Path(src.removeprefix("file:"))
+    if p.is_absolute():
+        return p.exists()
+    d = MODELS_DIR if kind == "models" else LORAS_DIR
+    f = d / f"{_safe(name)}.safetensors"
+    if f.exists() and f.stat().st_size > 0:
+        return True
+    if src.startswith("hf:"):
+        from huggingface_hub import try_to_load_from_cache
+        parts = src[3:].strip("/").split("/")
+        hit = try_to_load_from_cache("/".join(parts[:2]), "/".join(parts[2:]))
+        return isinstance(hit, str)
+    if not _is_file_source(src):  # a diffusers repo: complete once a snapshot has model_index.json
+        repo = _hf_repo_dir(src)
+        return any(repo.glob("snapshots/*/model_index.json")) and not any(repo.glob("blobs/*.incomplete"))
+    return False
+
+
+def download(kind, name, progress=None):
+    """Put a model's or LoRA's files on the VM's disk without loading them on the GPU."""
+    e = CFG[kind][name]
+    src = e["source"]
+    if kind == "loras" or _is_file_source(src):
+        fetch(src, MODELS_DIR if kind == "models" else LORAS_DIR, name, progress)
+    else:
+        from huggingface_hub import snapshot_download
+        with _lock_for(src):
+            if is_video_arch(e.get("arch", "sdxl")):
+                snapshot_download(src, token=HF_TOKEN)
+            else:
+                from diffusers import DiffusionPipeline
+                try:
+                    DiffusionPipeline.download(src, variant="fp16", token=HF_TOKEN)
+                except Exception:
+                    DiffusionPipeline.download(src, token=HF_TOKEN)
+    if kind == "models" and e.get("arch", "sdxl") == "sdxl":
+        vae = e.get("vae") or ("madebyollin/sdxl-vae-fp16-fix" if CFG.get("sdxl_fp16_vae_fix", True) else None)
+        if vae:
+            from huggingface_hub import snapshot_download
+            with _lock_for(vae):
+                snapshot_download(vae, token=HF_TOKEN)
+
+
+class Prefetcher:
+    """Downloads models and LoRAs one after another in the background (the GPU is not touched), so a
+    later generate only has to load them. items: "kind/name" -> {state, done_mb, total_mb, error}."""
+
+    def __init__(self):
+        self.items = {}
+        self.queue = []
+        self.lock = threading.Lock()
+        self.wake = threading.Event()
+        self._disk = (0, [])
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def add(self, items):
+        added = 0
+        with self.lock:
+            for it in items:
+                kind, name = it.get("kind"), it.get("name")
+                if kind not in ("models", "loras") or name not in CFG.get(kind, {}):
+                    continue
+                key = f"{kind}/{name}"
+                if (self.items.get(key) or {}).get("state") in ("queued", "downloading", "done"):
+                    continue
+                self.items[key] = {"state": "queued"}
+                self.queue.append((kind, name))
+                added += 1
+        self.wake.set()
+        return added
+
+    def cancel(self):
+        """Drop what has not started (the running download finishes)."""
+        with self.lock:
+            for kind, name in self.queue:
+                self.items.pop(f"{kind}/{name}", None)
+            self.queue = []
+
+    def _run(self):
+        while True:
+            self.wake.wait(10)
+            with self.lock:
+                if not self.queue:
+                    self.wake.clear()
+                    continue
+                kind, name = self.queue.pop(0)
+                it = self.items[f"{kind}/{name}"] = {"state": "downloading", "done_mb": 0, "total_mb": None}
+
+            def progress(done, total, it=it):
+                it["done_mb"] = done >> 20
+                it["total_mb"] = total >> 20 if total else None
+            try:
+                if not on_disk(kind, name):
+                    download(kind, name, progress)
+                it.update(state="done", error=None)
+            except Exception as e:
+                it.update(state="error", error=str(e)[:300])
+                traceback.print_exc()
+            self._disk = (0, [])
+
+    def on_disk_list(self):
+        """Keys of everything already on disk; checked at most every 15 s."""
+        t, keys = self._disk
+        if time.time() - t > 15:
+            keys = [f"{k}/{n}" for k in ("models", "loras") for n in list(CFG.get(k, {})) if _safe_on_disk(k, n)]
+            self._disk = (time.time(), keys)
+        return keys
+
+    def view(self):
+        # Progress in 64 MB steps: every small change would wake the backend's long-poll.
+        return {k: {**v, "done_mb": (v.get("done_mb") or 0) // 64 * 64} if v.get("state") == "downloading" else v
+                for k, v in list(self.items.items())}
+
+
+def _safe_on_disk(kind, name):
+    try:
+        return on_disk(kind, name)
+    except Exception:
+        return False
 
 
 def is_video_arch(arch):
@@ -148,7 +305,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 3
+SERVER_VERSION = 4
 
 
 class Engine:
@@ -649,6 +806,7 @@ class ChatModels:
 
 
 LLM = ChatModels()
+PREFETCH = Prefetcher()
 
 
 def gpu_info():
@@ -679,7 +837,10 @@ def api_status():
             "default_model": CFG["default_model"], "defaults": CFG["defaults"],
             "idle_seconds": 0 if ENGINE.status.startswith(("generating", "loading")) else
             int(time.time() - ENGINE.last_activity),
-            "schedulers": list(SCHEDULERS), "llm": LLM.view(), "server_version": SERVER_VERSION}
+            "schedulers": list(SCHEDULERS), "llm": LLM.view(), "server_version": SERVER_VERSION,
+            "downloads": PREFETCH.view(), "on_disk": PREFETCH.on_disk_list(),
+            "disk": {"free_gb": round(disk_free_mb() / 1024, 1),
+                     "total_gb": round(shutil.disk_usage(BASE).total / (1 << 30), 1)}}
 
 
 @api.post("/generate")
@@ -703,7 +864,7 @@ def api_snapshot(since: str = "", wait: float = 0):
     while True:
         snap = _snapshot()
         # GPU memory and idle time change all the time: they do not count as a change.
-        key = {**snap, "status": {k: v for k, v in snap["status"].items() if k not in ("gpu", "idle_seconds")}}
+        key = {**snap, "status": {k: v for k, v in snap["status"].items() if k not in ("gpu", "idle_seconds", "disk")}}
         sig = hashlib.md5(json.dumps(key, sort_keys=True, default=str).encode()).hexdigest()[:12]
         if sig != since or time.time() >= end:
             return {**snap, "sig": sig}
@@ -755,6 +916,18 @@ def api_llm_job(job: str, since: int = -1, wait: float = 0):
         if time.time() >= end or len(j["text"]) > since or j["status"] in ("done", "error", "unknown"):
             return j
         time.sleep(0.25)
+
+
+@api.post("/prefetch")
+def api_prefetch(body: dict = Body(...)):
+    """{items: [{kind, name}]}: download these to the VM's disk without loading them."""
+    return {"queued": PREFETCH.add(body.get("items") or [])}
+
+
+@api.post("/prefetch/cancel")
+def api_prefetch_cancel():
+    PREFETCH.cancel()
+    return {"ok": True}
 
 
 @api.post("/load")

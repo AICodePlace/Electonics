@@ -103,6 +103,8 @@ fun SessionScreen(vm: AppViewModel) {
             else -> StartCard(vm, s)
         }
 
+        if (s?.isReady == true) DownloadCard(vm, s)
+
         ColabSessionsCard(vm, onDelete = { confirmDelete = it }, onJoin = { confirmJoin = it })
 
         if (s != null) {

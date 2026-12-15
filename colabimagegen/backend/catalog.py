@@ -16,7 +16,11 @@ KINDS = ("models", "loras")
 ARCHS = ("sdxl", "sd15", "wan5b")  # wan5b: Wan 2.2 TI2V-5B video (diffusers repo)
 VIDEO_ARCHS = ("wan5b",)
 EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family", "category")
-CATEGORIES = ("sex", "bdsm", "horror", "any")  # app modes; "any" shows in every mode
+CATEGORIES = ("sex", "bdsm", "horror", "any")  # app modes; "any" shows in every mode (God mode shows all)
+
+
+def category_of(kind, e):
+    return e.get("category") or ("any" if kind == "models" else "sex")
 FAMILIES = ("sdxl", "pony", "illustrious", "sd15", "wan5b", "any")  # "any": a LoRA for every model of its arch
 
 
@@ -73,7 +77,8 @@ class Catalog:
         with self.lock:
             out = {"default_model": self.data["default_model"]}
             for kind in KINDS:
-                out[kind] = [{"name": n, **e, "family": family_of(e)} for n, e in sorted(self.data[kind].items())]
+                out[kind] = [{"name": n, **e, "family": family_of(e), "category": category_of(kind, e)}
+                             for n, e in sorted(self.data[kind].items())]
             return out
 
     def state_view(self):
@@ -82,6 +87,11 @@ class Catalog:
             return {
                 "models": {n: e.get("arch", "sdxl") for n, e in sorted(self.data["models"].items())},
                 "model_families": {n: family_of(e) for n, e in sorted(self.data["models"].items())},
+                # models default to every mode; LoRAs to sex
+                "model_categories": {n: e.get("category", "any") for n, e in sorted(self.data["models"].items())},
+                # download sizes (MB) where known: "models/name" or "loras/name"
+                "sizes": {f"{k}/{n}": e["size_mb"] for k in KINDS for n, e in self.data[k].items()
+                          if e.get("size_mb")},
                 "loras": {n: {"arch": e.get("arch", "sdxl"), "default_weight": e.get("default_weight", 1.0),
                               "trigger_words": e.get("trigger_words", []), "family": family_of(e),
                               "category": e.get("category", "sex")}

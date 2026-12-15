@@ -100,10 +100,14 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET | `/api/images` / `/api/images/{name}` / `/api/images/{name}/thumb` | the gallery: images (`.png`) and videos (`.mp4`, `meta.type` is `video`; the thumb is the first frame), newest first, with the settings used |
 | DELETE | `/api/images/{name}` | delete an image or video |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
+| POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
+| POST | `/api/downloads/cancel` | drop the queued downloads (the running one finishes) |
+| GET | `/api/search?q=&source=civitai_red\|civitai\|hf&kind=loras\|models&cursor=` | find LoRAs or checkpoints the server can run; real people, characters, minors and non-consent themes are left out |
+| POST | `/api/catalog/hf` `{repo, kind, name?, weight?, category?, trigger_words?, dry_run?}` | add a Hugging Face repo (diffusers checkpoint, or a repo's .safetensors file) |
 | GET | `/api/catalog` | all models and LoRAs: source, type, trigger words, Civitai link, size |
-| POST | `/api/catalog/civitai` `{url, name?, weight?, category?, dry_run?}` | add a checkpoint or LoRA from a Civitai link (type and base model are detected) |
+| POST | `/api/catalog/civitai` `{url, name?, weight?, category?, trigger_words?, dry_run?}` | add a checkpoint or LoRA from a Civitai link (type and base model are detected) |
 | POST | `/api/catalog/models` `{name, source, arch, vae?}` · `/api/catalog/loras` `{name, source, arch, weight, trigger_words?}` | add by link or Hugging Face repo. `arch`: `sdxl`, `sd15`, or `wan5b` (video: a Wan 2.2 TI2V-5B diffusers repo, and its LoRAs) |
-| PATCH or POST | `/api/catalog/loras/{name}` `{default_weight?, trigger_words?, family?, category?}` | edit a LoRA. `category` is the app mode it shows in: `sex`, `bdsm`, `horror` or `any` (every mode) |
+| PATCH or POST | `/api/catalog/loras/{name}` `{default_weight?, trigger_words?, family?, category?}` | edit a LoRA. `category` is the app mode it shows in: `sex`, `bdsm`, `horror` or `any` (every mode; God mode shows everything). Models take `category` too (default `any`) |
 | DELETE | `/api/catalog/{models\|loras}/{name}` | remove an entry |
 | PUT | `/api/catalog/default` `{model}` | the model a new session loads |
 | GET / PUT | `/api/secrets` `{civitai_token?, hf_token?}` | which tokens are set / set them (empty string removes); values are never returned |

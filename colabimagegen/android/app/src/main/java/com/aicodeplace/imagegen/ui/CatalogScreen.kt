@@ -60,7 +60,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.aicodeplace.imagegen.core.CatalogEntry
 import com.aicodeplace.imagegen.core.familyLabel
-import com.aicodeplace.imagegen.core.MODES
+import com.aicodeplace.imagegen.core.CATEGORIES
 import com.aicodeplace.imagegen.core.modeLabel
 import com.aicodeplace.imagegen.core.isVideoArch
 
@@ -172,7 +172,7 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
                 Text(e.name, style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Tag(familyLabel(e.family ?: e.arch))
-                    if (e.kind == "loras") Tag(categoryLabel(e.category))
+                    Tag(categoryLabel(e.category))
                     if (isDefault) Tag("default")
                     e.sizeMb?.takeIf { it > 0 }?.let { Tag(if (it >= 1024) "%.1f GB".format(it / 1024.0) else "$it MB") }
                 }
@@ -187,7 +187,17 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
             e.civitaiUrl?.let { url -> IconButton({ runCatching { uri.openUri(url) } }) { Icon(Icons.Outlined.OpenInBrowser, "Open on Civitai") } }
             IconButton(onDelete, enabled = !isDefault) { Icon(Icons.Outlined.Delete, "Remove") }
         }
-        if (e.triggerWords.isNotEmpty()) {
+        if (e.kind == "models") CategoryChips(e.category) { if (it != e.category) vm.setModelCategory(e.name, it) }
+        if (e.kind == "loras") {
+            var editing by remember { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Keywords: " + (e.triggerWords.joinToString(", ").ifEmpty { "none" }),
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                TextButton({ editing = true }) { Text("Edit") }
+            }
+            if (editing) KeywordsDialog(e.name, e.triggerWords.joinToString(", "),
+                onSave = { vm.setLoraKeywords(e.name, it); editing = false }, onClose = { editing = false })
+        } else if (e.triggerWords.isNotEmpty()) {
             Text("Trigger words: " + e.triggerWords.joinToString(", "), style = MaterialTheme.typography.bodySmall)
         }
         if (e.kind == "loras") {
@@ -202,13 +212,36 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
 
 private fun categoryLabel(c: String) = if (c == "any") "every mode" else modeLabel(c)
 
+/** The words a LoRA needs in the prompt, comma-separated. */
+@Composable
+fun KeywordsField(value: String, onChange: (String) -> Unit) {
+    OutlinedTextField(value, onChange, Modifier.fillMaxWidth(), label = { Text("Keywords (comma-separated)") },
+        placeholder = { Text("e.g. shibari, rope") }, maxLines = 3,
+        supportingText = { Text("Tap-to-add chips on Create, and Prompt AI puts them in the prompt.") })
+}
+
+@Composable
+private fun KeywordsDialog(name: String, initial: String, onSave: (String) -> Unit, onClose: () -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Keywords for $name") },
+        text = { KeywordsField(text) { text = it } },
+        confirmButton = { Button({ onSave(text) }) { Text("Save") } },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+    )
+}
+
+/** Where something added in [mode] goes: that mode; in God mode, Sex. */
+fun defaultCategory(mode: String) = if (mode == "god") "sex" else mode
+
 /** Which mode a LoRA shows in: Sex, BDSM, Horror, or every mode (helpers such as hands or detail). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
+fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
     Text("Shows in", style = MaterialTheme.typography.bodySmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (MODES + "any").forEach { c ->
+        CATEGORIES.forEach { c ->
             FilterChip(selected = c == selected, onClick = { onSelect(c) },
                 label = { Text(if (c == "any") "Every mode" else modeLabel(c)) })
         }
@@ -220,9 +253,10 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
     var url by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var weight by remember { mutableFloatStateOf(1f) }
-    var category by remember { mutableStateOf(vm.mode) }
+    var category by remember { mutableStateOf(defaultCategory(vm.mode)) }
+    var keywords by remember { mutableStateOf("") }
     val p = vm.civitaiPreview
-    LaunchedEffect(p) { if (p != null) { name = p.name; weight = p.defaultWeight.toFloat() } }
+    LaunchedEffect(p) { if (p != null) { name = p.name; weight = p.defaultWeight.toFloat(); keywords = p.triggerWords.joinToString(", ") } }
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Add from Civitai") },
@@ -242,14 +276,13 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
                     Text("${p.baseModel ?: ""} → ${when { p.arch == "sd15" -> "SD 1.5"; isVideoArch(p.arch) -> "video (Wan 2.2)"; else -> "SDXL" }}" +
                         (p.sizeMb?.takeIf { it > 0 }?.let { " · ${it} MB" } ?: ""),
                         style = MaterialTheme.typography.bodySmall)
-                    if (p.triggerWords.isNotEmpty()) Text("Trigger words: " + p.triggerWords.joinToString(", "),
-                        style = MaterialTheme.typography.bodySmall)
                     if (vm.tokens["civitai_token"] != true && vm.tokens["civitai_red_token"] != true) Text("No Civitai token is set: the download may be refused.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
                     if (p.kind == "loras") {
                         Text("Default weight: ${"%.2f".format(weight)}")
                         Slider(weight, { weight = (it * 20).toInt() / 20f }, valueRange = -1f..2f)
+                        KeywordsField(keywords) { keywords = it }
                         CategoryChips(category) { category = it }
                     }
                 }
@@ -258,7 +291,7 @@ private fun CivitaiDialog(vm: AppViewModel, onClose: () -> Unit) {
         confirmButton = {
             if (p == null) Button({ vm.lookupCivitai(url) }, enabled = url.isNotBlank() && !vm.actionBusy) {
                 if (vm.actionBusy) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp) else Text("Look up")
-            } else Button({ vm.addFromCivitai(url, name, weight.toDouble(), category, onClose) },
+            } else Button({ vm.addFromCivitai(url, name, weight.toDouble(), category, if (p.kind == "loras") keywords else null, onClose) },
                 enabled = name.isNotBlank() && !vm.actionBusy) { Text("Add") }
         },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },

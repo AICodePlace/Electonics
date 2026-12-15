@@ -14,6 +14,9 @@ import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.aicodeplace.imagegen.core.ApiClient
 import com.aicodeplace.imagegen.core.MODES
+import com.aicodeplace.imagegen.core.SearchItem
+import com.aicodeplace.imagegen.core.SearchVersion
+import com.aicodeplace.imagegen.core.modeLabel
 import com.aicodeplace.imagegen.core.AppEvent
 import com.aicodeplace.imagegen.core.ColabSessions
 import com.aicodeplace.imagegen.core.ApiException
@@ -116,6 +119,8 @@ data class Draft(
         }.getOrDefault(Draft())
     }
 }
+
+fun splitWords(text: String) = text.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("imagegen", 0)
@@ -393,8 +398,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         civitaiPreview = call { it.civitai(url.trim(), dryRun = true) }
     }
 
-    fun addFromCivitai(url: String, name: String, weight: Double, category: String, onOk: () -> Unit) = action {
-        val e = call { it.civitai(url.trim(), name, weight, category = category) }
+    fun addFromCivitai(url: String, name: String, weight: Double, category: String, keywords: String?,
+                       onOk: () -> Unit) = action {
+        val e = call { it.civitai(url.trim(), name, weight, category = category, triggerWords = keywords?.let(::splitWords)) }
         civitaiPreview = null
         afterCatalogChange()
         say("Added ${e.name}")
@@ -420,6 +426,76 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setDefaultModel(name: String) = action {
         catalog = call { it.setDefaultModel(name) }
         refreshState()
+    }
+
+    fun setModelCategory(name: String, category: String) = action {
+        call { it.updateModel(name, category) }
+        afterCatalogChange()
+    }
+
+    // -- pre-downloads: models and LoRAs put on the VM's disk before they are needed
+    fun startDownloads(items: List<Pair<String, String>>) = action {
+        if (items.isEmpty()) return@action say("Choose something to download first.")
+        call { it.startDownloads(items) }
+        say("Downloading ${items.size} to the VM")
+        refreshState()
+    }
+
+    fun cancelDownloads() = action {
+        call { it.cancelDownloads() }
+        say("The queued downloads are cancelled; the one running finishes.")
+    }
+
+    // -- search Civitai, civitai.red and Hugging Face
+    var showSearch by mutableStateOf(false)
+    var searchSource by mutableStateOf(prefs.getString("search_source", "civitai_red") ?: "civitai_red")
+    var searchKind by mutableStateOf("loras")
+    var searchQuery by mutableStateOf("")
+    var searchResults by mutableStateOf<List<SearchItem>>(emptyList())
+        private set
+    var searchNext by mutableStateOf<String?>(null)
+        private set
+    var searching by mutableStateOf(false)
+        private set
+    var searchError by mutableStateOf<String?>(null)
+        private set
+    /** Names added from the search in this run of the app, to mark them. */
+    var addedFromSearch by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    fun search(more: Boolean = false) {
+        if (searching) return
+        prefs.edit().putString("search_source", searchSource).apply()
+        searching = true
+        searchError = null
+        val cursor = if (more) searchNext else null
+        viewModelScope.launch {
+            try {
+                val page = call { it.search(searchSource, searchKind, searchQuery.trim(), cursor) }
+                searchResults = if (more) searchResults + page.items else page.items
+                searchNext = page.next
+            } catch (e: Exception) {
+                searchError = errorText(e)
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    fun addFromSearch(item: SearchItem, v: SearchVersion, name: String, category: String, keywords: String?) = action {
+        val words = keywords?.let(::splitWords)
+        val e = if (item.source == "hf") call { it.addFromHf(item.id, item.kind, name, category, words) }
+                else call { it.civitai(v.url, name, if (item.kind == "loras") 0.8 else 1.0, category = category, triggerWords = words) }
+        addedFromSearch = addedFromSearch + "${item.kind}/${item.id}/${v.id}"
+        afterCatalogChange()
+        say("Added ${e.name} to ${modeLabel(category)}")
+    }
+
+    /** Keywords typed as "a, b, c": what the prompt needs for a LoRA to take effect. */
+    fun setLoraKeywords(name: String, keywords: String) = action {
+        call { it.updateLora(name, triggerWords = splitWords(keywords)) }
+        afterCatalogChange()
+        say("Keywords saved for $name")
     }
 
     fun setLoraCategory(name: String, category: String) = action {
@@ -683,8 +759,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = draft
         if (d.prompt.isBlank()) return say("Write a prompt first.")
         if (!s.isReady) return say("Start the GPU session first.")
-        val imageModels = s.imageModels
-        val model = d.model?.takeIf { it in imageModels } ?: s.model?.takeIf { it in imageModels } ?: s.defaultModel
+        val imageModels = s.imageModelsIn(mode)
+        val model = d.model?.takeIf { it in imageModels } ?: s.model?.takeIf { it in imageModels }
+            ?: s.defaultModel?.takeIf { it in imageModels } ?: imageModels.firstOrNull() ?: s.defaultModel
         val arch = s.archOf(model)
         val (w, h) = d.size.size(arch)
         val loras = d.loras.filterKeys { n -> s.lorasFor(model, mode).any { it.name == n } }
@@ -773,7 +850,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val d = videoDraft
         if (d.prompt.isBlank()) return say("Describe the video (or the motion) first.")
         if (!s.isReady) return say("Start the GPU session first.")
-        val model = d.model?.takeIf { it in s.videoModels } ?: s.videoModels.firstOrNull()
+        val model = d.model?.takeIf { it in s.videoModelsIn(mode) } ?: s.videoModelsIn(mode).firstOrNull()
             ?: return say("There is no video model on the server.")
         val arch = s.archOf(model)
         val loras = d.loras.filterKeys { n -> s.lorasFor(model, mode).any { it.name == n } }

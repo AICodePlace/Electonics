@@ -33,7 +33,7 @@ private val Dark = darkColorScheme(
     error = Color(0xFFF97066),
 )
 
-/** Each mode has its own canvas: Sex dark purple, BDSM black, Horror very dark red. */
+/** Each mode has its own canvas: Sex dark purple, BDSM black, Horror very dark red, God black and gold. */
 private fun modeScheme(mode: String) = when (mode) {
     "bdsm" -> Dark.copy(
         primary = Color(0xFFF43F5E), onPrimary = Color(0xFF1A0006),
@@ -51,6 +51,15 @@ private fun modeScheme(mode: String) = when (mode) {
         surfaceContainer = Color(0xFF1E0606), surfaceContainerHigh = Color(0xFF260909),
         surfaceContainerHighest = Color(0xFF300C0C),
         outline = Color(0xFF5A2020), outlineVariant = Color(0xFF3A1212),
+    )
+    "god" -> Dark.copy(
+        primary = Color(0xFFFBBF24), onPrimary = Color(0xFF2A1A00),
+        primaryContainer = Color(0xFF5C4200), onPrimaryContainer = Color(0xFFFEF3C7),
+        background = Color(0xFF0F0C05), surface = Color(0xFF0F0C05),
+        surfaceVariant = Color(0xFF2A2210), onSurfaceVariant = Color(0xFFCFC2A0),
+        surfaceContainer = Color(0xFF18130A), surfaceContainerHigh = Color(0xFF1F190C),
+        surfaceContainerHighest = Color(0xFF282010),
+        outline = Color(0xFF5C4A1E), outlineVariant = Color(0xFF3A2F14),
     )
     else -> Dark.copy(
         primary = Color(0xFFE879F9), onPrimary = Color(0xFF2E0638),
