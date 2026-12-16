@@ -125,6 +125,21 @@ data class Story(val id: String, val created: Double, val status: String, val ti
     }
 }
 
+/** A word rule: built-in words (locked) and the owner's own words, which can be added and removed. */
+data class RuleList(val id: String, val title: String, val about: String, val builtin: List<String>, val words: List<String>)
+data class RuleText(val id: String, val title: String, val text: String)
+data class Rules(val lists: List<RuleList>, val texts: List<RuleText>) {
+    companion object {
+        fun parse(o: JSONObject) = Rules(
+            lists = o.optJSONArray("lists")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { x ->
+                RuleList(x.optString("id"), x.optString("title"), x.optString("about"),
+                    x.optJSONArray("builtin").strings(), x.optJSONArray("words").strings()) } } } ?: emptyList(),
+            texts = o.optJSONArray("texts")?.let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { x ->
+                RuleText(x.optString("id"), x.optString("title"), x.optString("text")) } } } ?: emptyList(),
+        )
+    }
+}
+
 /** The ideas in a multi-generator text: paragraphs separated by a blank line. */
 fun splitIdeas(text: String): List<String> =
     text.replace("\r", "").split(Regex("\n\\s*\n")).map { it.trim().replace(Regex("\\s*\n\\s*"), " ") }.filter { it.isNotEmpty() }
@@ -698,6 +713,13 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun batches(): List<Batch> = request("GET", "/api/batch").optJSONArray("batches")?.let { a ->
         (0 until a.length()).map { Batch.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun cancelBatch(id: String) { request("POST", "/api/batch/${enc(id)}/cancel", JSONObject()) }
+
+    // -- rules and keywords the owner can tune
+    fun rules() = Rules.parse(request("GET", "/api/rules"))
+    fun saveRules(lists: Map<String, List<String>>, texts: Map<String, String>) = Rules.parse(request(
+        "PUT", "/api/rules", JSONObject()
+            .put("lists", JSONObject().apply { lists.forEach { (k, v) -> put(k, JSONArray(v)) } })
+            .put("texts", JSONObject().apply { texts.forEach { (k, v) -> put(k, v) } })))
 
     // -- stories: written on the server by a chat model
     fun startStory(women: String, men: String, plot: String, notes: String, length: String, model: String?) = Story.parse(request(

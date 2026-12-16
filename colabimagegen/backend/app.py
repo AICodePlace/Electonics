@@ -36,6 +36,7 @@ from catalog import Catalog, Secrets  # noqa: E402
 import promptai  # noqa: E402
 import search  # noqa: E402
 import story  # noqa: E402
+import rules  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -526,6 +527,27 @@ def check_generate(params):
              for x in params.get("loras") or []]
     promptai.refuse_minors(str(params.get("prompt")))
     promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
+
+
+# ------------------------------------------------------------ rules the owner can tune
+@app.get("/api/rules", dependencies=[Depends(auth)])
+def get_rules():
+    """{lists: [{id, title, about, builtin: [locked words], words: [the owner's words]}],
+    texts: [{id, title, text}]}: see rules.py."""
+    return rules.view()
+
+
+@app.put("/api/rules", dependencies=[Depends(auth)])
+def put_rules(body: dict = Body(...)):
+    """{lists?: {id: [words]}, texts?: {id: text}}: replaces the owner's words of those lists and those texts.
+    Built-in words can't be removed. A trailing * matches any ending."""
+    lists = body.get("lists") or {}
+    texts = body.get("texts") or {}
+    if not isinstance(lists, dict) or not isinstance(texts, dict):
+        raise HTTPException(400, "lists and texts must be objects.")
+    rules.save(lists, texts)
+    event("info", "settings", "Rules and keywords updated")
+    return rules.view()
 
 
 # ------------------------------------------------------------ labels under pictures

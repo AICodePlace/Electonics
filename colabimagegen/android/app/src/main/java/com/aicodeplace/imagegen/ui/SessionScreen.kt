@@ -121,6 +121,9 @@ fun SessionScreen(vm: AppViewModel) {
                 OutlinedButton(onClick = { vm.openCatalog() }, modifier = Modifier.fillMaxWidth()) {
                     IconLabel(Icons.Outlined.Tune, "Manage models & LoRAs")
                 }
+                OutlinedButton(onClick = { vm.openRules() }, modifier = Modifier.fillMaxWidth()) {
+                    IconLabel(Icons.Outlined.Rule, "Rules & keywords")
+                }
             }
         }
 

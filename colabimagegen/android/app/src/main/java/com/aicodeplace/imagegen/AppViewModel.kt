@@ -483,6 +483,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { call { it.batches() } }.onSuccess { batches = it }
     }
 
+    // -- rules and keywords: the owner adds words to each rule and writes extra instructions
+    var showRules by mutableStateOf(false)
+    var rules by mutableStateOf<com.aicodeplace.imagegen.core.Rules?>(null)
+        private set
+    fun openRules() {
+        showRules = true
+        action { rules = call { it.rules() } }
+    }
+    fun saveRules(lists: Map<String, List<String>>, texts: Map<String, String>) = action {
+        rules = call { it.saveRules(lists, texts) }
+        say("Rules saved: they apply right away")
+    }
+
     // -- stories: the chat model writes a sex story on the server, in parts; the app can be closed
     var storyWomen by mutableStateOf(prefs.getString("story_women", "") ?: "")
         private set

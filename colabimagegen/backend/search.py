@@ -10,19 +10,20 @@ import urllib.parse
 import urllib.request
 
 import civitai
+import rules
 from promptai import MINOR_RE, NONCONSENT_RE
 
-BLOCK_RE = re.compile(
+BLOCK_RE = rules.rule("search", re.compile(
     r"\b(celeb\w*|celebrity|real person|real people|famous|influencer|onlyfans|leak\w*|actress|actor|"
     r"pornstar|porn star|youtuber|streamer|cosplayer|e-?girl|instagram|tiktok|character|characters|"
     r"younger|age slider|de-?aging|deage|petite teen|flat chest(ed)?|lolicon|shotacon|school\w*|jk|seifuku|"
-    r"sailor uniform|gakuran|randoseru|kindergarten|kogal|babysitter|stepdaughter|step-?sister|cub)\b", re.I)
+    r"sailor uniform|gakuran|randoseru|kindergarten|kogal|babysitter|stepdaughter|step-?sister|cub)\b", re.I))
 BLOCK_TAGS = {"celebrity", "real person", "character", "characters", "person", "people", "actress", "actor",
               "influencer", "youtuber", "streamer", "anime character", "game character", "cartoon character",
               "child", "children", "loli", "shota", "minor", "young"}
 
 
-SLAVE_RE = re.compile(r"\b(slave\w*|enslav\w*|hypno\w*|mind ?control|abuse\w*|humiliat\w*|defeat\w*|captur\w*)\b", re.I)
+SLAVE_RE = rules.rule("search", re.compile(r"\b(slave\w*|enslav\w*|hypno\w*|mind ?control|abuse\w*|humiliat\w*|defeat\w*|captur\w*)\b", re.I))
 
 
 class SearchError(ValueError):

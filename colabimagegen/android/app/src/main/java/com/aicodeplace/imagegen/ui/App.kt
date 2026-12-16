@@ -70,6 +70,11 @@ fun App(vm: AppViewModel) {
         SearchScreen(vm, snack)
         return
     }
+    if (vm.showRules) {
+        BackHandler { vm.showRules = false }
+        RulesScreen(vm, snack)
+        return
+    }
     if (vm.showCatalog) {
         BackHandler { vm.showCatalog = false }
         CatalogScreen(vm, snack)

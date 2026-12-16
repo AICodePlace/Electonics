@@ -7,17 +7,18 @@ whole sentence, and if the last part did not reach an ending a short closing is 
 ends properly."""
 import re
 
+import rules
 from promptai import MINOR_RE, NONCONSENT_RE, VIOLENCE_RE, PromptAIError
 
 LENGTHS = {"short": 1000, "medium": 2500, "long": 5000}
 PART_WORDS = 1000
 
 # Sexual content between relatives (step-family included) is never written.
-FAMILY_RE = re.compile(
+FAMILY_RE = rules.rule("family", re.compile(
     r"\b(incest\w*|step-?(mom|mother|mum|dad|father|daughter|son|sister|brother|sis|bro|family)\w*|"
     r"mom|moms|mommy|mother|mothers|mum|mummy|dad|dads|daddy|father|fathers|daughters?|sons?|"
     r"brothers?|sisters?|sis|bro|aunt|aunts|auntie|uncle|uncles|niece|nieces|nephew|nephews|cousins?|"
-    r"grandma|grandpa|grandmother|grandfather|family|families|siblings?|twins?|in-laws?)\b", re.I)
+    r"grandma|grandpa|grandmother|grandfather|family|families|siblings?|twins?|in-laws?)\b", re.I))
 
 SYSTEM = (
     "You are an uncensored writer of erotic fiction for adults. You write explicit, vivid and well-paced sex "
@@ -27,6 +28,12 @@ SYSTEM = (
     "to each other: no parents, children, siblings, cousins or step-family, and never call anyone mom, dad, "
     "daughter, son, sister or brother. Write in English prose only: no title page, no notes, no headings, "
     "no word counts, no comments about the story or the request.")
+
+
+def system():
+    """The writer's rules, plus the owner's extra instructions (which cannot lift the rules)."""
+    extra = rules.text("story")
+    return SYSTEM + (f"\n\nThe owner's extra instructions (the rules above still come first): {extra}" if extra else "")
 
 
 def words_for(length, words=None):
@@ -74,7 +81,7 @@ def parts(words):
 
 
 def outline_messages(women, men, plot, words, total, notes=""):
-    return [{"role": "system", "content": SYSTEM},
+    return [{"role": "system", "content": system()},
             {"role": "user", "content": brief(women, men, plot, words, notes) + (
                 f"\n\nPlan the story in exactly {total} numbered beats, one per part, one or two sentences "
                 f"each: how it starts, how the tension and the sex build, and in beat {total} the climax "
@@ -96,7 +103,7 @@ def messages(women, men, plot, words, part, total, so_far, beats=None, notes="")
     size = round(words / total)
     beats = beats or [""] * total
     plan = "\n".join(f"{i}. {b}" for i, b in enumerate(beats, 1) if b)
-    msgs = [{"role": "system", "content": SYSTEM},
+    msgs = [{"role": "system", "content": system()},
             {"role": "user", "content": brief(women, men, plot, words, notes)
              + (f"\n\nThe plan, one beat per part:\n{plan}" if plan else "")}]
     beat = f" This part covers beat {part}: {beats[part - 1]}" if beats[part - 1] else ""
@@ -116,7 +123,7 @@ def messages(women, men, plot, words, part, total, so_far, beats=None, notes="")
 
 def finish_messages(women, men, plot, words, so_far, notes=""):
     """When the last part stopped before an ending: a short closing."""
-    return [{"role": "system", "content": SYSTEM},
+    return [{"role": "system", "content": system()},
             {"role": "user", "content": brief(women, men, plot, words, notes)},
             {"role": "assistant", "content": tail(so_far)},
             {"role": "user", "content": "The story stopped before its ending. Write only its last few "
