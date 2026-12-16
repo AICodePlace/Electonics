@@ -294,6 +294,7 @@ class Backend:
         t0 = time.time()
         try:
             params = {k: v for k, v in params.items() if v not in (None, "", [])}
+            label = label_text(params) if params.pop("label", False) else None
             video = CATALOG.is_video_model(params.get("model"))
             if video:
                 params["count"] = 1
@@ -323,6 +324,12 @@ class Backend:
                 raise RuntimeError(j.get("error") or "The job was lost (did the GPU restart?).")
             job["progress"] = "downloading"
             job["images"] = [patient(lambda f=f: self.fetch_output(f), "Copying the file").name for f in j["files"]]
+            if label and not video:
+                for name in job["images"]:
+                    try:
+                        stamp(IMAGES / name, label)
+                    except Exception:
+                        traceback.print_exc()
             job.update(status="done", progress="", seed=j.get("seed"), model=j.get("model"))
             what = "Video" if video else f"{len(job['images'])} image{'s' if len(job['images']) != 1 else ''}"
             event("info", "job", f"{what} ready in {time.time() - t0:.0f} s")
@@ -521,6 +528,57 @@ def check_generate(params):
     promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
 
 
+# ------------------------------------------------------------ labels under pictures
+def label_text(params):
+    """'lustify-v9 · creampie-xl 0.8 · detail-tweaker-xl 0.6': what made a picture."""
+    parts = [str(params.get("model") or CATALOG.listing().get("default_model") or "default model")]
+    for x in params.get("loras") or []:
+        if isinstance(x, dict):
+            parts.append(f"{x.get('name')} {float(x.get('weight', 0.8)):g}")
+        elif isinstance(x, (list, tuple)) and x:
+            parts.append(f"{x[0]} {float(x[1]):g}" if len(x) > 1 else str(x[0]))
+        else:
+            parts.append(str(x))
+    return " · ".join(parts)
+
+
+def _font(size):
+    from PIL import ImageFont
+    for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(f, size)
+        except OSError:
+            pass
+    return ImageFont.load_default(size=size)
+
+
+def stamp(path, text):
+    """Adds a black band under the picture with the text in white, wrapped to the width."""
+    from PIL import ImageDraw
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+    w, h = im.size
+    font = _font(max(16, w // 38))
+    pad = font.size // 2
+    probe = ImageDraw.Draw(im)
+    lines, line = [], ""
+    for word in text.split(" "):
+        test = (line + " " + word).strip()
+        if line and probe.textlength(test, font=font) > w - 2 * pad:
+            lines.append(line)
+            line = word
+        else:
+            line = test
+    lines.append(line)
+    step = int(font.size * 1.3)
+    out = Image.new("RGB", (w, h + len(lines) * step + 2 * pad), "black")
+    out.paste(im, (0, 0))
+    d = ImageDraw.Draw(out)
+    for i, ln in enumerate(lines):
+        d.text((pad, h + pad + i * step), ln, fill="white", font=font)
+    out.save(path)
+
+
 # ------------------------------------------------------------ multi generator
 # A list of ideas runs one after another on the server: Prompt AI writes each prompt, then the image is
 # made. It goes on with the app closed; the pictures land in the gallery.
@@ -534,7 +592,8 @@ def _batch_view(b):
 
 @app.post("/api/batch", dependencies=[Depends(auth)])
 def start_batch(body: dict = Body(...)):
-    """{ideas: [text, ...], mode?: sex|bdsm|horror|god, model?: prompt model, count?: images per idea (1-4)}
+    """{ideas: [text, ...], mode?: sex|bdsm|horror|god, model?: prompt model, count?: images per idea (1-4),
+    label?: print the model and LoRAs under each picture}
     -> the batch. Each idea goes to Prompt AI, then its image is made; see GET /api/batch."""
     _need_gpu()
     ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:50]
@@ -551,6 +610,7 @@ def start_batch(body: dict = Body(...)):
     b = BATCHES[bid] = {
         "id": bid, "created": time.time(), "status": "running", "mode": str(body.get("mode") or "god"),
         "count": max(1, min(4, int(body.get("count") or 1))), "prompt_model": name, "cancel": False,
+        "label": bool(body.get("label")),
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }
@@ -613,7 +673,7 @@ def _run_batch(bid):
                 continue
             w, h = SHAPE_SIZES.get(res.get("shape"), SHAPE_SIZES["portrait"])
             params = {"prompt": res["prompt"], "negative_prompt": res.get("negative_prompt"), "model": res["model"],
-                      "loras": res["loras"], "width": w, "height": h, "count": b["count"]}
+                      "loras": res["loras"], "width": w, "height": h, "count": b["count"], "label": b.get("label")}
             check_generate(params)
             it["status"] = "generating"
             gid = B.generate(params)

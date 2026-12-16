@@ -460,12 +460,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     fun updateMultiText(t: String) { multiText = t; prefs.edit().putString("multi_text", t).apply() }
     fun updateMultiCount(n: Int) { multiCount = n; prefs.edit().putInt("multi_count", n).apply() }
+    /** Print the model and LoRAs in a band under each picture. */
+    var multiLabel by mutableStateOf(prefs.getBoolean("multi_label", false))
+        private set
+    fun updateMultiLabel(on: Boolean) { multiLabel = on; prefs.edit().putBoolean("multi_label", on).apply() }
 
     fun startBatch() = action {
         val ideas = splitIdeas(multiText)
         if (ideas.isEmpty()) return@action say("Write one idea per paragraph first.")
         if (state?.isReady != true) return@action say("Start the GPU session first.")
-        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount) }
+        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount, multiLabel) }
         batches = listOf(b) + batches.filter { it.id != b.id }
         say("Started ${ideas.size} ideas: you can close the app, the pictures go to the gallery.")
     }

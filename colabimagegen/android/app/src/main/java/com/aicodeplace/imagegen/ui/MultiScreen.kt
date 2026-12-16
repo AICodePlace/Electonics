@@ -19,6 +19,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +67,14 @@ fun MultiScreen(vm: AppViewModel) {
             Text("Pictures per idea", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (1..4).forEach { n -> FilterChip(vm.multiCount == n, { vm.updateMultiCount(n) }, label = { Text("$n") }) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Print the model and LoRAs", style = MaterialTheme.typography.bodyMedium)
+                    Text("in a band under each picture", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(vm.multiLabel, vm::updateMultiLabel)
             }
             vm.currentPromptModel?.let { m ->
                 Text("Prompt model: ${m.name} (change it on the Prompt tab)", style = MaterialTheme.typography.bodySmall,

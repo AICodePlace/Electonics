@@ -687,8 +687,9 @@ class ApiClient(baseUrl: String, private val key: String) {
             .apply { family?.let { put("family", it) }; category?.let { put("category", it) } }))
 
     // -- multi generator: ideas run one after another on the server
-    fun startBatch(ideas: List<String>, mode: String, model: String?, count: Int) = Batch.parse(request(
+    fun startBatch(ideas: List<String>, mode: String, model: String?, count: Int, label: Boolean = false) = Batch.parse(request(
         "POST", "/api/batch", JSONObject().put("ideas", JSONArray(ideas)).put("mode", mode).put("count", count)
+            .put("label", label)
             .apply { if (model != null) put("model", model) }))
     fun batches(): List<Batch> = request("GET", "/api/batch").optJSONArray("batches")?.let { a ->
         (0 until a.length()).map { Batch.parse(a.getJSONObject(it)) } } ?: emptyList()

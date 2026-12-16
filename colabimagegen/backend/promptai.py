@@ -124,6 +124,15 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
     named = [m for m in models if re.search(r"(?<![\w-])" + re.escape(m["name"]) + r"(?![\w-])", idea, re.I)]
     if len(named) == 1:
         models = named
+    # LoRAs named in the idea are always used (a sample of each LoRA); the model must fit all of them.
+    named_l = [l for l in catalog["loras"] if lora_in_mode(l, mode) and
+               re.search(r"(?<![\w-])" + re.escape(l["name"]) + r"(?![\w-])", idea, re.I)]
+    if named_l:
+        fits = [m for m in models if all(lora_fits(l, m) for l in named_l)]
+        if not fits:
+            raise PromptAIError("No model fits all the LoRAs named in the idea: " +
+                                ", ".join(l["name"] for l in named_l) + ".")
+        models = fits
     loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]
     model_lines = "\n".join(f"- {m['name']} [{family_of(m)}] {(m.get('title') or '').split(' (')[0][:70]}"
                             for m in models)
@@ -149,7 +158,9 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
         "the prompt word for word; when a LoRA lists several alternative keywords, use only the ones that match "
         "the idea. Weight 0.6 to 0.9 is usual.\n"
         f"LoRAs:\n{_lines(loras)}\n\n"
-        "Answer with JSON only. notes: one short sentence telling the user what you chose and why.")
+        + (f"The idea names these LoRAs, so they MUST be in your answer: {', '.join(l['name'] for l in named_l)}.\n\n"
+           if named_l else "")
+        + "Answer with JSON only. notes: one short sentence telling the user what you chose and why.")
     names_m = [m["name"] for m in models]
     names_l = [l["name"] for l in loras] or ["none"]
     props = {
@@ -172,7 +183,7 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
     hint = f" (the user's usual model is {default_model})" if default_model in names_m else ""
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": f"Make a {target}{hint}: {idea.strip()}"}]
-    return messages, schema, {"models": models, "loras": loras, "mode": mode}
+    return messages, schema, {"models": models, "loras": loras, "mode": mode, "forced": [l["name"] for l in named_l]}
 
 
 def check(text, target, candidates):
@@ -193,7 +204,11 @@ def check(text, target, candidates):
     refuse_for_mode(mode, prompt)
     loras, seen = [], set()
     by_name = {l["name"]: l for l in candidates["loras"]}
-    for x in r.get("loras") or []:
+    forced = [n for n in candidates.get("forced") or [] if n in by_name]
+    picked = [x for x in r.get("loras") or [] if isinstance(x, dict)]
+    picked = ([next((x for x in picked if x.get("name") == n), {"name": n}) for n in forced]
+              + [x for x in picked if x.get("name") not in forced])
+    for x in picked:
         l = by_name.get((x or {}).get("name"))
         if not l or l["name"] in seen or not lora_fits(l, m):
             continue
