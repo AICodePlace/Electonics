@@ -119,6 +119,11 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
               and model_in_mode(m, mode)]
     if not models:
         raise PromptAIError("There is no video model on the server." if video else "There is no image model.")
+    # An idea that names a model ("With lustify-v9: ...") gets that model: the small prompt models
+    # otherwise drift to the user's usual one.
+    named = [m for m in models if re.search(r"(?<![\w-])" + re.escape(m["name"]) + r"(?![\w-])", idea, re.I)]
+    if len(named) == 1:
+        models = named
     loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]
     model_lines = "\n".join(f"- {m['name']} [{family_of(m)}] {(m.get('title') or '').split(' (')[0][:70]}"
                             for m in models)
