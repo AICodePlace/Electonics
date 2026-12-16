@@ -22,12 +22,12 @@ def check(women, men, plot):
     if not any(t.strip() for t in texts):
         raise PromptAIError("Describe the characters or the plot first.")
     for t in texts:
-        if MINOR_RE.search(t):
-            raise PromptAIError("Stories are only about adults (21 or older).")
-        if NONCONSENT_RE.search(t):
-            raise PromptAIError("Only consensual stories between adults: rewrite it without that.")
-        if VIOLENCE_RE.search(t):
-            raise PromptAIError("Stories don't mix sex with blood, injury, torture or killing.")
+        if m := MINOR_RE.search(t):
+            raise PromptAIError(f'Stories are only about adults (21 or older): remove "{m.group(0)}".')
+        if m := NONCONSENT_RE.search(t):
+            raise PromptAIError(f'Only consensual stories between adults: remove "{m.group(0)}".')
+        if m := VIOLENCE_RE.search(t):
+            raise PromptAIError(f'Stories don\'t mix sex with blood, injury, torture or killing: remove "{m.group(0)}".')
 
 
 def brief(women, men, plot, words):
