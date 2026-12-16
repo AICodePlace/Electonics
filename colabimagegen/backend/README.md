@@ -101,7 +101,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | DELETE | `/api/images/{name}` | delete an image or video |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
-| POST | `/api/batch` `{ideas: [..], mode?, model?, count?}` | multi generator: each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed) |
+| POST | `/api/batch` `{ideas: [..] (up to 150), mode?, model?, count?, label?}` | multi generator (`label`: print the model and LoRAs under each picture): each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed) |
 | GET | `/api/batch` | the last multi generations with each idea's state, prompt, model and images |
 | POST | `/api/batch/{id}/cancel` | stop after the idea that is running |
 | POST | `/api/downloads/cancel` | drop the queued downloads (the running one finishes) |
@@ -125,6 +125,10 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | POST | `/api/llm/start` · `/api/llm/stop` `{model}` | download (first time in a session) and load a chat model / unload it. Starting an exclusive model unloads the image model and the other chat models; images and videos are refused until it stops |
 | POST | `/api/chat` `{model, messages:[{role,content}], temperature?, max_tokens?}` | start a reply, returns `{job}` |
 | GET | `/api/chat/{job}` | `status`, the `text` so far, `error`, and for Prompt AI the `result` |
+| POST | `/api/story` `{women, men, plot, notes?, length: short\|medium\|long, model?}` | write a story on the server (planned, then in parts); refused words are named in the error |
+| GET | `/api/story` · `/api/story/{id}` | the last 30 stories (list: text cut short) / one story with all its text, `status`, `part` of `parts` |
+| POST · DELETE | `/api/story/{id}/cancel` · `/api/story/{id}` | stop a story / delete it |
+| GET · PUT | `/api/rules` `{lists?: {id: [words]}, texts?: {id: text}}` | the content checks' built-in words (read only) and the owner's words and extra instructions; see [`../docs/CHECKS.md`](../docs/CHECKS.md) |
 | POST | `/api/promptai` `{idea, target: image\|video, model?, mode?: sex\|bdsm\|horror}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused; it uses only LoRAs of the mode (and `any`), sex and BDSM modes refuse blood, torture, killing and non-consent, and horror mode refuses sexual content |
 
 ### Stuck Colab calls

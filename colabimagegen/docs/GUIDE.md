@@ -1,0 +1,227 @@
+# ImageGen: complete guide
+
+ImageGen turns a Google Colab GPU into a private image, video, story and chat studio that you control from
+an Android phone through your own server.
+
+Related docs:
+- [DEPLOY_AND_UPDATE.md](DEPLOY_AND_UPDATE.md): install, update, publish, roll back, sell.
+- [CHECKS.md](CHECKS.md): the content checks, where they live, how to add more.
+- [../DEPLOY_SERVER.md](../DEPLOY_SERVER.md): the first install, step by step, written for an AI agent.
+- [../backend/README.md](../backend/README.md): settings and the full API table.
+
+Addresses and keys in the examples are placeholders: `https://img.example.com` and `xxxxx-xxxxx-…`.
+
+---
+
+## 1. How it fits together
+
+```
+ImageGen app (phone)  ──HTTPS + API key──►  your server: backend (FastAPI, systemd "colabimggen")
+                                              │  runs the `colab` CLI, keeps the gallery, catalog,
+                                              │  stories, rules, tokens; checks every request
+                                              ▼
+                                          Colab VM (T4 / L4 / A100): remote/server.py
+                                              ├─ diffusers: SDXL, Pony, Illustrious, SD 1.5 images
+                                              ├─ Wan 2.2 TI2V-5B: videos
+                                              └─ Ollama: chat models (roleplay, stories, Prompt AI)
+```
+
+| folder | what |
+|---|---|
+| `backend/app.py` | the API, the session manager, Multi runs, stories, the link to the VM |
+| `backend/catalog.py` | models and LoRAs (`catalog.json`), families, categories |
+| `backend/promptai.py` | Prompt AI and most content checks |
+| `backend/story.py` | the story writer |
+| `backend/rules.py` | the owner's extra words and instructions |
+| `backend/search.py`, `civitai.py` | search on civitai.red, Civitai and Hugging Face; Civitai imports |
+| `backend/imggenctl.py` | command-line client for the API |
+| `remote/server.py` | the server on the Colab VM: images, videos, chat models, downloads |
+| `imggen.py` | the Colab driver (start, exec, stop) shared by the backend |
+| `config.json` | the starting catalog and the chat models (`llms`) |
+| `android/` | the app: `core/` (API client, models, tests) and `app/` (Compose UI) |
+
+The server talks to the VM only through `colab exec` calls. The VM never needs a public address.
+
+## 2. The app, tab by tab
+
+The **mode switch** at the top (Sex · BDSM · Horror · God) decides several things:
+- which models and LoRAs are listed: each has a `category`;
+- what Prompt AI writes;
+- the colours: purple, black, dark red, black and gold.
+
+God mode lists everything, and adds the Multi tab.
+
+| tab | what it does |
+|---|---|
+| **GPU** | start or stop a Colab GPU (T4, L4, A100, A100 80 GB, with compute units per hour); auto-stop; download models and LoRAs to the VM ahead of time; the loaded model; **Manage models & LoRAs**; **Rules & keywords**; the Colab sessions on the account |
+| **Create** | prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
+| **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
+| **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video |
+| **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; optional label with the model and LoRAs under each picture |
+| **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
+| **Chat** | roleplay with your own characters on a chat model; save the chat as .txt |
+| **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
+
+Top bar:
+- the magnifier opens **Find models & LoRAs** (civitai.red, Civitai, Hugging Face);
+- the bell opens **Events**;
+- the gear opens the server **Settings**.
+
+## 3. Models, LoRAs and families
+
+Each catalog entry has:
+- a **source**: a Hugging Face repo, a link, `civitai:<version id>` or a civitai.red link;
+- an **arch**: `sdxl`, `sd15` or `wan5b`;
+- a **family**: `sdxl`, `pony`, `illustrious`, `sd15`, `wan5b` or `any`;
+- a **category**: `sex`, `bdsm`, `horror` or `any`;
+- for LoRAs, a **weight** and **keywords** (trigger words).
+
+The app only offers a LoRA with a model of the same family. Family `any` fits every image model.
+
+Ways to add:
+- **In the app:**
+  - GPU → **Manage models & LoRAs** → **Add from Civitai**, which reads the type, base model and keywords;
+  - **Add by hand**, for a link or repo with its kind, family, group and keywords;
+  - the **search** screen.
+- **From a terminal:**
+  ```bash
+  export IMGGEN_URL=https://img.example.com IMGGEN_KEY=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
+  python3 backend/imggenctl.py civitai https://civitai.com/models/12345 --category sex --dry-run
+  python3 backend/imggenctl.py civitai https://civitai.com/models/12345 --category sex
+  python3 backend/imggenctl.py add-lora shibari-xl hf:someone/shibari-xl --arch sdxl --weight 0.8 --trigger "shibari, rope"
+  python3 backend/imggenctl.py set-lora shibari-xl --category bdsm --trigger "shibari, karada, rope"
+  python3 backend/imggenctl.py default lustify-v9
+  ```
+
+**Downloads ahead of time.** On the GPU tab, **Download to the VM**:
+1. choose a group and tick the models and LoRAs;
+2. tap **Download selected**.
+
+They are stored on the VM's disk without being loaded, so the first image with them starts at once.
+They are lost when the session is deleted.
+
+## 4. Prompt AI and the Multi tab
+
+Prompt AI is a small uncensored chat model (Qwen 3.5 9B or 4B) running next to the image model. Given an idea:
+1. it gets only the models and LoRAs of the current mode;
+2. if the idea names a model ("With lustify-v9: …"), that model is used;
+3. if it names LoRAs ("use creampie-xl"), they are always used, and the model is chosen to fit them;
+4. its JSON answer is checked and repaired: real names only, LoRAs that fit, keywords present, weights 0.2–1.2.
+
+**Multi** runs up to 150 ideas in turn on the server, Prompt AI first, then the picture. The app can be closed.
+Example ideas:
+
+```text
+With cyberrealistic-pony, use lingerie-pony: a 30-year-old woman in sexy lingerie at a hotel window
+
+With juggernaut-xl, no LoRAs: a nude 30-year-old brunette on white sheets, soft window light
+
+a redhead, 32, in red latex on a leather sofa, low light, photo
+```
+
+The **label** switch prints the model and LoRAs with weights in a black band under each picture, for
+example `lustify-v9 · creampie-xl 0.8 · detail-tweaker-xl 0.5`.
+
+API example:
+```bash
+H="Authorization: Bearer $IMGGEN_KEY"
+curl -s -X POST "$IMGGEN_URL/api/batch" -H "$H" -H "Content-Type: application/json" \
+     -d '{"ideas": ["a woman in red latex, 30", "With lustify-v9: a nude woman, 28, on a beach"], "mode": "god", "count": 1, "label": true}'
+curl -s "$IMGGEN_URL/api/batch" -H "$H"                     # progress of each idea
+curl -s -X POST "$IMGGEN_URL/api/batch/<id>/cancel" -H "$H"  # stop after the current idea
+```
+
+## 5. Stories
+
+The story writer uses the chat model picked on the Chat tab:
+- **Rocinante 12B** fits a T4;
+- **Cydonia 24B** needs an L4 or bigger.
+
+How a story is made:
+1. **Plan:** one beat per part of about 1,000 words. The last beat is the climax and the ending.
+2. **Write:** each part follows its beat and continues the text so far.
+3. **Trim:** a part cut off by the length limit goes back to its last whole sentence.
+4. **Close:** if the last part stopped early, a short ending is added.
+
+Lengths are Short (~1,000 words), Medium (~2,500) and Long (~5,000). On a T4 a Long story takes 20–40 minutes.
+Stories are kept on the server (last 30), can be read while being written, saved as .txt and deleted.
+
+```bash
+curl -s -X POST "$IMGGEN_URL/api/story" -H "$H" -H "Content-Type: application/json" -d '{
+  "women": "Elena, 32, tall brunette, confident hotel manager",
+  "men": "Marco, 35, the hotel chef, quiet",
+  "plot": "A storm closes the hotel; they share wine in the empty bar.",
+  "notes": "Told by her, first person, slow build, happy ending.",
+  "length": "medium", "model": "rocinante-12b"}'
+curl -s "$IMGGEN_URL/api/story/<id>" -H "$H"        # status, part of parts, text so far
+curl -s -X DELETE "$IMGGEN_URL/api/story/<id>" -H "$H"
+```
+
+## 6. Chat models and the GPU
+
+Chat models are listed in `config.json` → `llms`:
+- `role`: `chat` or `prompt`;
+- `exclusive`: needs the whole GPU;
+- `ctx` and `size_gb`.
+
+An exclusive model (Cydonia, Rocinante) unloads the image model, and images and videos wait until it is
+stopped (Chat tab → **Stop and unload**). Prompt models run next to the image model.
+
+> Before a Multi run, stop the chat models: Prompt AI can't start while one holds the GPU.
+
+## 7. Rules & keywords
+
+GPU tab → **Rules & keywords**:
+- add your own words to every content check;
+- see the built-in words, locked;
+- write extra instructions for each Prompt AI mode and for the story writer.
+
+How it works and how to add built-in checks: [CHECKS.md](CHECKS.md).
+
+## 8. Configuration
+
+| where | what |
+|---|---|
+| `/etc/colabimggen.env` | `IMGGEN_API_KEY`, `IMGGEN_AUTO_STOP_MINUTES`, `IMGGEN_DATA`, `IMGGEN_COLAB_ARGS`, timeouts (see `backend/README.md`) |
+| `~/.local/share/colabimggen/` | gallery, `catalog.json`, `secrets.json`, `settings.json`, `stories.json`, `rules.json` |
+| `config.json` | the first catalog (copied once into `catalog.json`) and the chat models |
+| app → Settings | server address and API key |
+| app → GPU tab | auto-stop (15 min to 4 h, or never), default GPU |
+
+Tokens (Civitai, civitai.red, Hugging Face) are set:
+- in the app (Manage models & LoRAs → Download tokens);
+- or with `imggenctl.py token civitai <value>`.
+
+They are stored only in `secrets.json` on the server, and the API never sends them back.
+
+## 9. Everyday commands
+
+```bash
+export IMGGEN_URL=https://img.example.com IMGGEN_KEY=xxxxx-xxxxx-xxxxx-xxxxx-xxxxx
+python3 backend/imggenctl.py state                    # GPU state, model, auto-stop
+python3 backend/imggenctl.py start L4                 # start a GPU (T4, L4, A100, A100-80)
+python3 backend/imggenctl.py gen "a woman in red latex, 30, photo" -n 2 --model lustify-v9 --lora latex-xl:0.8
+python3 backend/imggenctl.py autostop 240             # minutes, 0 = never
+python3 backend/imggenctl.py stop                     # copy the images, stop and delete the VM
+curl -s "$IMGGEN_URL/api/events" -H "Authorization: Bearer $IMGGEN_KEY"   # what happened
+```
+
+On the server:
+```bash
+journalctl -u colabimggen -f                          # live log
+sudo systemctl restart colabimggen                    # restart (see DEPLOY_AND_UPDATE.md first)
+colab usage                                           # compute-unit balance
+colab sessions                                        # Colab VMs on the account
+```
+
+## 10. Troubleshooting
+
+| symptom | cause and fix |
+|---|---|
+| "Colab refused the session … HTTP 503" | Google has no free GPU of that type. Try T4, or try again later. Out of compute units shows a different message (check with `colab usage`). |
+| Story or Multi error: "… is using the whole GPU" | A chat model is loaded. Stop it on the Chat tab. |
+| Story refused: `remove "…"` | A word matched a content check. Rephrase without it (see [CHECKS.md](CHECKS.md)). |
+| Cydonia very slow or fails on a T4 | It needs about 15 GB plus room for the text. Use Rocinante on a T4, or an L4. |
+| Stuck Colab call | GPU tab → **Cancel stuck call**. The next call usually works. |
+| The app can't connect | Check `curl https://img.example.com/api/health`, the key in Settings, and the HTTPS certificate (`journalctl -u caddy`). |
+| A LoRA doesn't show in Create | It shows only with models of its family, and only in its mode (or God). Check its family and category in Manage models & LoRAs. |

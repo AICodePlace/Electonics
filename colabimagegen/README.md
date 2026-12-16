@@ -4,11 +4,23 @@ This runs photorealistic Stable Diffusion models with LoRAs on a Google Colab GP
 You can type prompts in a terminal menu, or use a web UI that has a password.
 The session stays up, with the model kept loaded, until you stop it.
 
-There is no content filter. SDXL has no safety checker, and the one in SD 1.5 is turned off.
+The models' own safety checkers are off (SDXL has none; SD 1.5's is turned off). The server and app add
+their own content checks (no minors, no non-consent, no sex mixed with gore, no relatives in stories): see
+[`docs/CHECKS.md`](docs/CHECKS.md). The laptop menu below has no such checks.
 You are responsible for what you generate and for following the law and Colab's terms.
 
 **From your phone:** install the backend on your Ubuntu server and use the ImageGen Android app.
 See [`backend/README.md`](backend/README.md).
+
+**Documentation:**
+
+| doc | for |
+|---|---|
+| [`docs/GUIDE.md`](docs/GUIDE.md) | the complete guide: how it fits together, every tab, models and LoRAs, Prompt AI, Multi, stories, chat, configuration, examples |
+| [`docs/DEPLOY_AND_UPDATE.md`](docs/DEPLOY_AND_UPDATE.md) | install, update the server and the GPU code, publish the app, roll back, sell or share the setup |
+| [`docs/CHECKS.md`](docs/CHECKS.md) | the content checks: how they work, where they are, how to add more |
+| [`DEPLOY_SERVER.md`](DEPLOY_SERVER.md) | first install, step by step, for an AI agent |
+| [`backend/README.md`](backend/README.md) | server settings and the API |
 
 ## What you need
 - Linux or macOS. The Colab CLI does not run on Windows; use WSL there.
