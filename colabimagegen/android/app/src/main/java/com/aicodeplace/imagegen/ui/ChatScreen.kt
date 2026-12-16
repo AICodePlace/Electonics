@@ -108,8 +108,8 @@ fun ChatScreen(vm: AppViewModel) {
                         if (it != null) vm.selectCharacter(it.id)
                     }
                 }
-                IconButton({ editing = c }, enabled = c != null && !vm.replying) { Icon(Icons.Outlined.Edit, "Edit character") }
-                IconButton({ editing = Character(name = "") }, enabled = !vm.replying) { Icon(Icons.Outlined.Add, "New character") }
+                SmallAction(Icons.Outlined.Edit, "Edit", c != null && !vm.replying) { editing = c }
+                SmallAction(Icons.Outlined.Add, "New", !vm.replying) { editing = Character(name = "") }
             }
         }
 
@@ -130,21 +130,17 @@ fun ChatScreen(vm: AppViewModel) {
                 Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ vm.regenerate() }, enabled = !vm.replying && vm.chatMessages.lastOrNull()?.role == "assistant") {
-                Icon(Icons.Outlined.Refresh, "Write the reply again")
+        if (m?.isReady != true) Text("Start the chat model (tap its name above) to talk.",
+            Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+            SmallAction(Icons.Outlined.Refresh, "Again",
+                !vm.replying && vm.chatMessages.lastOrNull()?.role == "assistant") { vm.regenerate() }
+            SmallAction(Icons.Outlined.Undo, "Undo", !vm.replying && vm.chatMessages.isNotEmpty()) { vm.undoChat() }
+            SmallAction(Icons.Outlined.Delete, "Start over", !vm.replying && vm.chatMessages.isNotEmpty()) { confirmClear = true }
+            SmallAction(Icons.Outlined.FileDownload, "Save .txt", vm.chatMessages.isNotEmpty()) {
+                exporter.launch(vm.chatFileName())
             }
-            IconButton({ vm.undoChat() }, enabled = !vm.replying && vm.chatMessages.isNotEmpty()) {
-                Icon(Icons.Outlined.Undo, "Take back the last message")
-            }
-            IconButton({ confirmClear = true }, enabled = !vm.replying && vm.chatMessages.isNotEmpty()) {
-                Icon(Icons.Outlined.Delete, "Start the chat over")
-            }
-            IconButton({ exporter.launch(vm.chatFileName()) }, enabled = vm.chatMessages.isNotEmpty()) {
-                Icon(Icons.Outlined.FileDownload, "Save the chat as a text file")
-            }
-            Text(if (m?.isReady == true) "" else "Start the chat model to talk.", Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), maxLines = 5,

@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -95,7 +96,7 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                SectionCard("Download tokens") {
+                SectionCard("Download tokens", icon = Icons.Outlined.Key) {
                     TokenRow("Civitai", vm.tokens["civitai_token"] == true,
                         "Needed for many Civitai downloads.") { tokenFor = "civitai" }
                     TokenRow("civitai.red", vm.tokens["civitai_red_token"] == true,
@@ -106,8 +107,8 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ vm.civitaiPreview = null; civitai = true }, Modifier.weight(1f)) { Text("Add from Civitai") }
-                    OutlinedButton({ byLink = true }, Modifier.weight(1f)) { Text("Add by hand") }
+                    Button({ vm.civitaiPreview = null; civitai = true }, Modifier.weight(1f)) { IconLabel(Icons.Outlined.Add, "Add from Civitai") }
+                    OutlinedButton({ byLink = true }, Modifier.weight(1f)) { IconLabel(Icons.Outlined.Edit, "Add by hand") }
                 }
             }
             if (cat == null) {

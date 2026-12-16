@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -66,17 +67,17 @@ fun StoryScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         GpuNeeded(vm, "stories")
-        SectionCard("New story") {
+        SectionCard("New story", icon = Icons.Outlined.EditNote) {
             Text("All characters are adults (21+) and everything is consensual.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(vm.storyWomen, vm::updateStoryWomen, Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
-                label = { Text("Woman / women") },
+                label = { Text("Woman / women") }, leadingIcon = { Icon(Icons.Outlined.Female, null) },
                 placeholder = { Text("Elena, 32, tall brunette, green eyes, confident hotel manager…") })
             OutlinedTextField(vm.storyMen, vm::updateStoryMen, Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
-                label = { Text("Man / men") },
+                label = { Text("Man / men") }, leadingIcon = { Icon(Icons.Outlined.Male, null) },
                 placeholder = { Text("Marco, 35, broad shoulders, quiet, a chef at the hotel…") })
             OutlinedTextField(vm.storyPlot, vm::updateStoryPlot, Modifier.fillMaxWidth(), minLines = 4, maxLines = 12,
-                label = { Text("Plot") },
+                label = { Text("Plot") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
                 placeholder = { Text("A storm closes the hotel for the night; they share a bottle of wine in the empty bar…") })
             Text("Length (words)", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -91,10 +92,10 @@ fun StoryScreen(vm: AppViewModel) {
             }
             Button({ vm.startStory() }, Modifier.fillMaxWidth(),
                 enabled = s?.isReady == true && filled && running == null && !vm.actionBusy) {
-                Text(if (running != null) "A story is being written" else "Create a ${vm.storyWords}-word story")
+                IconLabel(Icons.Outlined.AutoAwesome, if (running != null) "A story is being written" else "Create a ${vm.storyWords}-word story")
             }
         }
-        if (vm.stories.isNotEmpty()) SectionCard("Stories") {
+        if (vm.stories.isNotEmpty()) SectionCard("Your stories", icon = Icons.Outlined.LibraryBooks) {
             vm.stories.forEach { st -> StoryRow(vm, st) }
         }
     }
@@ -141,10 +142,8 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
             IconButton({ vm.openStory = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
             Text(st.title.ifBlank { "Story" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            IconButton({ exporter.launch(vm.storyFileName(st)) }, enabled = st.text.isNotBlank()) {
-                Icon(Icons.Outlined.FileDownload, "Download the story")
-            }
-            IconButton({ confirmDelete = true }, enabled = !st.isRunning) { Icon(Icons.Outlined.Delete, "Delete") }
+            SmallAction(Icons.Outlined.FileDownload, "Save .txt", st.text.isNotBlank()) { exporter.launch(vm.storyFileName(st)) }
+            SmallAction(Icons.Outlined.Delete, "Delete", !st.isRunning) { confirmDelete = true }
         }
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("${statusText(st)} · ${st.wordCount} words", style = MaterialTheme.typography.bodySmall,
@@ -153,7 +152,7 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
                 LinearProgressIndicator({ progressOf(st) }, Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Writing: you can close the app.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                    TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { Text("Stop") }
+                    TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
             }
         }

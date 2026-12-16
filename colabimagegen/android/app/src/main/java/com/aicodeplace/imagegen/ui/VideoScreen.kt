@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import android.widget.VideoView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -83,7 +84,7 @@ fun VideoScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (s?.state != "starting") {
-                    OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { Text("Go to GPU and start it") }
+                    OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Bolt, "Go to GPU and start it") }
                 }
             }
         }
@@ -91,13 +92,13 @@ fun VideoScreen(vm: AppViewModel) {
             SectionCard { Text("There is no video model on the server yet.") }
         }
 
-        SectionCard("Start image") {
+        SectionCard("Start image", icon = Icons.Outlined.Image) {
             val start = d.startImage
             if (start == null) {
                 Text("None: the video is made from the prompt alone. To animate a picture, open it in the " +
                     "Gallery and tap Animate.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton({ vm.tab = Tab.GALLERY }, Modifier.fillMaxWidth()) { Text("Pick from the Gallery") }
+                OutlinedButton({ vm.tab = Tab.GALLERY }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.PhotoLibrary, "Pick from the Gallery") }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(
@@ -147,7 +148,7 @@ fun VideoScreen(vm: AppViewModel) {
 
         val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {
-            SectionCard("Video LoRAs") {
+            SectionCard("Video LoRAs" + if (d.loras.isEmpty()) "" else " · ${d.loras.size} on", icon = Icons.Outlined.Layers) {
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight
@@ -156,10 +157,10 @@ fun VideoScreen(vm: AppViewModel) {
                             vm.updateVideoDraft(d.copy(loras = if (checked) d.loras + (l.name to l.defaultWeight)
                             else d.loras - l.name))
                         })
-                        Text(l.name, Modifier.weight(1f))
+                        LoraName(l.name, l.triggerWords, on, Modifier.weight(1f))
                         if (on) Text("%.2f".format(w), style = MaterialTheme.typography.labelLarge)
                     }
-                    if (l.triggerWords.isNotEmpty()) LoraKeywords(l.triggerWords, d.prompt) { kw ->
+                    if (on && l.triggerWords.isNotEmpty()) LoraKeywords(l.triggerWords, d.prompt) { kw ->
                         vm.updateVideoDraft(d.copy(prompt = appendKeyword(d.prompt, kw),
                             loras = if (on) d.loras else d.loras + (l.name to l.defaultWeight)))
                     }
@@ -208,7 +209,7 @@ fun VideoScreen(vm: AppViewModel) {
             onClick = { vm.generateVideo() },
             enabled = s?.isReady == true && d.prompt.isNotBlank() && !vm.makingVideo && videoModels.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text(if (vm.makingVideo) "Making the video…" else "Make video", style = MaterialTheme.typography.titleMedium) }
+        ) { IconLabel(Icons.Outlined.Movie, if (vm.makingVideo) "Making the video…" else "Make video", style = MaterialTheme.typography.titleMedium) }
 
         vm.videoJob?.let { j ->
             if (!j.finished) {
@@ -228,7 +229,7 @@ fun VideoScreen(vm: AppViewModel) {
         vm.videoResult?.let { name ->
             VideoPlayer(vm, name, Modifier.fillMaxWidth().aspectRatio(d.shape.width.toFloat() / d.shape.height)
                 .clip(RoundedCornerShape(12.dp)))
-            OutlinedButton({ vm.viewer = listOf(name) to 0 }, Modifier.fillMaxWidth()) { Text("Open (save, share, info)") }
+            OutlinedButton({ vm.viewer = listOf(name) to 0 }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.OpenInFull, "Open (save, share, info)") }
         }
         Spacer(Modifier.height(24.dp).width(1.dp))
     }

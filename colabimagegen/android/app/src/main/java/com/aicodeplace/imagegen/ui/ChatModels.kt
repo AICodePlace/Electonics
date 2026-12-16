@@ -1,5 +1,7 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +28,7 @@ fun GpuNeeded(vm: AppViewModel, what: String) {
         Text(if (s?.state == "starting") "The GPU is still starting." else "The GPU is not running: $what needs it.",
             style = MaterialTheme.typography.bodyMedium)
         if (s?.state != "starting") {
-            OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { Text("Go to GPU and start it") }
+            OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Bolt, "Go to GPU and start it") }
         }
     }
 }
@@ -67,9 +69,9 @@ fun LlmModelCard(vm: AppViewModel, title: String, models: List<LlmModel>, curren
         val gpuOk = vm.state?.isReady == true
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (current.isReady || current.isBusy) {
-                OutlinedButton({ vm.stopLlm(current.name) }, enabled = gpuOk) { Text("Stop and unload") }
+                OutlinedButton({ vm.stopLlm(current.name) }, enabled = gpuOk) { IconLabel(Icons.Outlined.Stop, "Stop and unload") }
             } else {
-                Button({ vm.startLlm(current.name) }, enabled = gpuOk) { Text("Start") }
+                Button({ vm.startLlm(current.name) }, enabled = gpuOk) { IconLabel(Icons.Outlined.PlayArrow, "Start") }
             }
         }
         if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall,

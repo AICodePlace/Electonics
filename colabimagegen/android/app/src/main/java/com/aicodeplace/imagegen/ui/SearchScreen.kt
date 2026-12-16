@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -107,7 +108,7 @@ fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
                     }
                     CategoryChips(group) { group = it }
                     Button({ vm.search() }, Modifier.fillMaxWidth(), enabled = !vm.searching) {
-                        if (vm.searching) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp) else Text("Search")
+                        if (vm.searching) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp) else IconLabel(Icons.Outlined.Search, "Search")
                     }
                     Text("Only what your server can run is listed (SDXL, Pony, Illustrious, SD 1.5, Wan 2.2 5B video " +
                         "LoRAs). Real people, characters, minors and non-consent themes are left out.",
@@ -125,7 +126,7 @@ fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
             if (vm.searchNext != null) {
                 item {
                     OutlinedButton({ vm.search(more = true) }, Modifier.fillMaxWidth(), enabled = !vm.searching) {
-                        Text(if (vm.searching) "Loading…" else "Load more")
+                        IconLabel(Icons.Outlined.ExpandMore, if (vm.searching) "Loading…" else "Load more")
                     }
                 }
             }

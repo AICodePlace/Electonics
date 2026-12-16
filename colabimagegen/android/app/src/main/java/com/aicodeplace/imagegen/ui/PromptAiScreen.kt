@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -80,7 +81,7 @@ fun PromptAiScreen(vm: AppViewModel) {
         Button(
             { vm.writePrompt() }, Modifier.fillMaxWidth().height(56.dp),
             enabled = vm.state?.isReady == true && vm.aiIdea.isNotBlank() && !vm.aiBusy,
-        ) { Text(if (vm.aiBusy) "Writing…" else "Write the prompt", style = MaterialTheme.typography.titleMedium) }
+        ) { IconLabel(Icons.Outlined.Lightbulb, if (vm.aiBusy) "Writing…" else "Write the prompt", style = MaterialTheme.typography.titleMedium) }
         if (vm.aiBusy) {
             Text(vm.aiStatus.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -104,13 +105,13 @@ fun PromptAiScreen(vm: AppViewModel) {
                 } else {
                     Text("No LoRA needed.", style = MaterialTheme.typography.bodySmall)
                 }
-                Button({ vm.applyPrompt(r, open = true) }, Modifier.fillMaxWidth()) { Text("Use it in $rDest") }
+                Button({ vm.applyPrompt(r, open = true) }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Check, "Use it in $rDest") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ clipboard.setText(AnnotatedString(r.prompt)) }, Modifier.weight(1f)) {
-                        Icon(Icons.Outlined.ContentCopy, null); Text("  Copy")
+                        IconLabel(Icons.Outlined.ContentCopy, "Copy")
                     }
                     OutlinedButton({ vm.writePrompt() }, Modifier.weight(1f), enabled = !vm.aiBusy && vm.state?.isReady == true) {
-                        Icon(Icons.Outlined.Refresh, null); Text("  Try again")
+                        IconLabel(Icons.Outlined.Refresh, "Try again")
                     }
                 }
             }
@@ -121,6 +122,6 @@ fun PromptAiScreen(vm: AppViewModel) {
             "Small enough to run beside images and videos. It loads by itself the first time you write a prompt " +
                 "(a few minutes); Stop frees its GPU memory.",
         ) { vm.updateAi(model = it) }
-        TextButton({ vm.updateAi(idea = "") }) { Text("Clear the idea") }
+        TextButton({ vm.updateAi(idea = "") }) { IconLabel(Icons.Outlined.Clear, "Clear the idea") }
     }
 }

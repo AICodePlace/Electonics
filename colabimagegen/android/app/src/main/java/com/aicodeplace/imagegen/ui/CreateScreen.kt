@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +78,7 @@ fun CreateScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 if (s?.state != "starting") {
-                    OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { Text("Go to GPU and start it") }
+                    OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Bolt, "Go to GPU and start it") }
                 }
             }
         }
@@ -115,7 +116,10 @@ fun CreateScreen(vm: AppViewModel) {
 
         val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {
-            SectionCard("${modeLabel(vm.mode)} LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)} models") {
+            SectionCard("${modeLabel(vm.mode)} LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)}" +
+                    if (d.loras.isEmpty()) "" else " · ${d.loras.size} on", icon = Icons.Outlined.Layers) {
+                Text("Tick a LoRA to use it; its keywords then show, tap one to add it to the prompt.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight
@@ -123,10 +127,10 @@ fun CreateScreen(vm: AppViewModel) {
                         Checkbox(on, { checked ->
                             vm.updateDraft(d.copy(loras = if (checked) d.loras + (l.name to l.defaultWeight) else d.loras - l.name))
                         })
-                        Text(l.name, Modifier.weight(1f))
+                        LoraName(l.name, l.triggerWords, on, Modifier.weight(1f))
                         if (on) Text("%.2f".format(w), style = MaterialTheme.typography.labelLarge)
                     }
-                    if (l.triggerWords.isNotEmpty()) LoraKeywords(l.triggerWords, d.prompt) { kw ->
+                    if (on && l.triggerWords.isNotEmpty()) LoraKeywords(l.triggerWords, d.prompt) { kw ->
                         vm.updateDraft(d.copy(prompt = appendKeyword(d.prompt, kw),
                             loras = if (on) d.loras else d.loras + (l.name to l.defaultWeight)))
                     }
@@ -180,7 +184,7 @@ fun CreateScreen(vm: AppViewModel) {
             onClick = { vm.generate() },
             enabled = s?.isReady == true && d.prompt.isNotBlank() && !vm.generating,
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text(if (vm.generating) "Generating…" else "Generate", style = MaterialTheme.typography.titleMedium) }
+        ) { IconLabel(Icons.Outlined.AutoAwesome, if (vm.generating) "Generating…" else "Generate", style = MaterialTheme.typography.titleMedium) }
 
         vm.job?.let { j ->
             if (!j.finished) {

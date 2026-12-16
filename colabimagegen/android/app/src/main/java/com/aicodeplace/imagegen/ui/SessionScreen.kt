@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.background
 import com.aicodeplace.imagegen.core.GpuOption
 import androidx.compose.ui.semantics.Role
@@ -97,7 +98,7 @@ fun SessionScreen(vm: AppViewModel) {
             "ready" -> ReadyActions(vm, s, onStop = { confirmStop = true })
             "starting" -> OutlinedButton(
                 onClick = { confirmStop = true }, modifier = Modifier.fillMaxWidth(), enabled = !vm.actionBusy,
-            ) { Text("Cancel and delete the session") }
+            ) { IconLabel(Icons.Outlined.Cancel, "Cancel and delete the session") }
             "stopping" -> {}
             null -> {}
             else -> StartCard(vm, s)
@@ -108,7 +109,7 @@ fun SessionScreen(vm: AppViewModel) {
         ColabSessionsCard(vm, onDelete = { confirmDelete = it }, onJoin = { confirmJoin = it })
 
         if (s != null) {
-            SectionCard("Models & LoRAs") {
+            SectionCard("Models & LoRAs", icon = Icons.Outlined.Layers) {
                 if (s.isReady) {
                     Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
                         text = { "$it  (${s.models[it] ?: ""})" }) { if (it != s.model) vm.loadModel(it) }
@@ -118,13 +119,13 @@ fun SessionScreen(vm: AppViewModel) {
                 Text("${s.models.size} models · ${s.loras.size} LoRAs, kept on your server",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton(onClick = { vm.openCatalog() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Manage models & LoRAs")
+                    IconLabel(Icons.Outlined.Tune, "Manage models & LoRAs")
                 }
             }
         }
 
         if (s != null) {
-            SectionCard("Auto-stop") {
+            SectionCard("Auto-stop", icon = Icons.Outlined.Timer) {
                 Text("Stop the GPU by itself when no image has been made for:",
                     style = MaterialTheme.typography.bodyMedium)
                 val opts = listOf(0.0, 15.0, 30.0, 60.0, 120.0, 240.0)
@@ -141,7 +142,7 @@ fun SessionScreen(vm: AppViewModel) {
         }
 
         if (s != null && s.state != "off") {
-            TextButton(onClick = { scope.launch { log = "Loading…"; log = vm.fetchLog() } }) { Text("Show server log") }
+            TextButton(onClick = { scope.launch { log = "Loading…"; log = vm.fetchLog() } }) { IconLabel(Icons.Outlined.Description, "Show server log") }
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -258,7 +259,7 @@ private fun StartCard(vm: AppViewModel, s: ServerState) {
     val options = s.gpuOptions.filter { it.id in s.gpus }.ifEmpty { s.gpuOptions }
     // A saved choice the server no longer offers falls back to L4.
     val chosen = options.firstOrNull { it.id == vm.gpu } ?: options.firstOrNull { it.id == "L4" } ?: options.first()
-    SectionCard("Start a GPU") {
+    SectionCard("Start a GPU", icon = Icons.Outlined.Memory) {
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             options.forEach { g -> GpuRow(g, g.id == chosen.id) { vm.gpu = g.id } }
         }
@@ -267,7 +268,7 @@ private fun StartCard(vm: AppViewModel, s: ServerState) {
         Button(
             onClick = { vm.gpu = chosen.id; vm.startSession() }, enabled = !vm.actionBusy,
             modifier = Modifier.fillMaxWidth().height(56.dp),
-        ) { Text("Start ${chosen.label} · ${chosen.cuPerHour} CU/hr", style = MaterialTheme.typography.titleMedium) }
+        ) { IconLabel(Icons.Outlined.PlayArrow, "Start ${chosen.label} · ${chosen.cuPerHour} CU/hr", style = MaterialTheme.typography.titleMedium) }
     }
 }
 
@@ -301,10 +302,10 @@ private fun ReadyActions(vm: AppViewModel, s: ServerState, onStop: () -> Unit) {
     val uri = LocalUriHandler.current
     val clip = LocalClipboardManager.current
     Button(onClick = { vm.tab = Tab.CREATE }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-        Text("Create images", style = MaterialTheme.typography.titleMedium)
+        IconLabel(Icons.Outlined.AutoAwesome, "Create images", style = MaterialTheme.typography.titleMedium)
     }
     s.uiUrl?.let { url ->
-        SectionCard("Web UI") {
+        SectionCard("Web UI", icon = Icons.Outlined.Language) {
             Text("The full web interface, in the browser.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -326,7 +327,7 @@ private fun ReadyActions(vm: AppViewModel, s: ServerState, onStop: () -> Unit) {
     Button(
         onClick = onStop, enabled = !vm.actionBusy, modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-    ) { Text("Stop & delete session") }
+    ) { IconLabel(Icons.Outlined.PowerSettingsNew, "Stop & delete session") }
 }
 
 @Composable
@@ -338,8 +339,8 @@ private fun StuckCard(vm: AppViewModel, s: ServerState) {
             "you can stop it now. If it keeps happening, delete the session below and start a new one.",
             style = MaterialTheme.typography.bodyMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.cancelStuck() }, enabled = !vm.actionBusy) { Text("Cancel stuck call") }
-            OutlinedButton(onClick = { vm.tab = Tab.EVENTS }) { Text("Events") }
+            Button(onClick = { vm.cancelStuck() }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Cancel, "Cancel stuck call") }
+            OutlinedButton(onClick = { vm.tab = Tab.EVENTS }) { IconLabel(Icons.Outlined.Notifications, "Events") }
         }
     }
 }
@@ -384,13 +385,13 @@ private fun ColabSessionsCard(vm: AppViewModel, onDelete: (ColabSession) -> Unit
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (cs.joinable && canJoin) {
                             OutlinedButton(onClick = { onJoin(cs) }, enabled = !vm.actionBusy) {
-                                Text(if (cs.ours) "Reconnect" else "Join")
+                                IconLabel(Icons.Outlined.Link, if (cs.ours) "Reconnect" else "Join")
                             }
                         }
                         OutlinedButton(
                             onClick = { onDelete(cs) }, enabled = !vm.sessionsLoading,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        ) { Text("Delete") }
+                        ) { IconLabel(Icons.Outlined.Delete, "Delete") }
                     }
                 }
             }

@@ -1,5 +1,7 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -55,7 +57,7 @@ fun MultiScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         GpuNeeded(vm, "the multi generator")
-        SectionCard("Multi generator") {
+        SectionCard("Multi generator", icon = Icons.Outlined.DynamicFeed) {
             Text("Write one idea per paragraph, with a blank line between ideas. Each idea goes to Prompt AI, " +
                 "which writes the prompt and picks the model and LoRAs, then the picture is made. It all runs on " +
                 "your server: close the app and come back later, the pictures are in the gallery.",
@@ -82,7 +84,7 @@ fun MultiScreen(vm: AppViewModel) {
             }
             Button({ vm.startBatch() }, Modifier.fillMaxWidth(),
                 enabled = s?.isReady == true && ideas.isNotEmpty() && running == null && !vm.actionBusy) {
-                Text(if (running != null) "A multi generation is running" else "Generate ${ideas.size * vm.multiCount} pictures")
+                IconLabel(Icons.Outlined.AutoAwesome, if (running != null) "A multi generation is running" else "Generate ${ideas.size * vm.multiCount} pictures")
             }
         }
         vm.batches.forEach { b -> BatchCard(vm, b) }
@@ -97,11 +99,11 @@ private fun BatchCard(vm: AppViewModel, b: Batch) {
             LinearProgressIndicator({ b.finished.toFloat() / b.items.size.coerceAtLeast(1) }, Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Running: you can close the app.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                TextButton({ vm.cancelBatch(b.id) }, enabled = !vm.actionBusy) { Text("Cancel the rest") }
+                TextButton({ vm.cancelBatch(b.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Cancel, "Cancel the rest") }
             }
         } else Text(if (b.status == "cancelled") "Cancelled" else "Finished", style = MaterialTheme.typography.bodySmall)
         b.items.forEachIndexed { i, it -> ItemRow(vm, i + 1, it) }
-        OutlinedButton({ vm.tab = Tab.GALLERY; vm.refreshGallery() }, Modifier.fillMaxWidth()) { Text("Open the gallery") }
+        OutlinedButton({ vm.tab = Tab.GALLERY; vm.refreshGallery() }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.PhotoLibrary, "Open the gallery") }
     }
 }
 

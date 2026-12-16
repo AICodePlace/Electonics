@@ -1,5 +1,7 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +49,7 @@ fun DownloadCard(vm: AppViewModel, s: ServerState) {
     }
     var showLoras by remember { mutableStateOf(false) }
 
-    SectionCard("Download to the VM") {
+    SectionCard("Download to the VM", icon = Icons.Outlined.CloudDownload) {
         Text("Put a group's models and LoRAs on the VM's disk now, so they start without a download later. " +
             "They are not loaded on the GPU. Chat and Prompt AI models download when you first use them.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -73,7 +75,7 @@ fun DownloadCard(vm: AppViewModel, s: ServerState) {
                     progress = { (d.doneMb.toFloat() / total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            TextButton({ vm.cancelDownloads() }, enabled = !vm.actionBusy) { Text("Cancel the queued ones") }
+            TextButton({ vm.cancelDownloads() }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Cancel, "Cancel the queued ones") }
         }
 
         Section("Models (${models.size})", models.map { key("models", it) }.filter(pending), selected) { selected = it }
@@ -97,7 +99,7 @@ fun DownloadCard(vm: AppViewModel, s: ServerState) {
         Button(
             onClick = { vm.startDownloads(chosen.map { it.substringBefore('/') to it.substringAfter('/') }) },
             enabled = chosen.isNotEmpty() && !vm.actionBusy, modifier = Modifier.fillMaxWidth(),
-        ) { Text("Download selected") }
+        ) { IconLabel(Icons.Outlined.Download, "Download selected") }
     }
 }
 
