@@ -63,7 +63,7 @@ fun MultiScreen(vm: AppViewModel) {
             OutlinedTextField(vm.multiText, vm::updateMultiText, Modifier.fillMaxWidth(), minLines = 8, maxLines = 20,
                 label = { Text("Ideas") },
                 placeholder = { Text("a redhead in red latex on a leather sofa\n\na zombie bride in a foggy graveyard\n\n…") })
-            Text("${ideas.size} idea${if (ideas.size == 1) "" else "s"} · up to 50", style = MaterialTheme.typography.bodyMedium)
+            Text("${ideas.size} idea${if (ideas.size == 1) "" else "s"} · up to 150", style = MaterialTheme.typography.bodyMedium)
             Text("Pictures per idea", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 (1..4).forEach { n -> FilterChip(vm.multiCount == n, { vm.updateMultiCount(n) }, label = { Text("$n") }) }

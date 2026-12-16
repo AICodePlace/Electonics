@@ -127,7 +127,7 @@ fun SessionScreen(vm: AppViewModel) {
             SectionCard("Auto-stop") {
                 Text("Stop the GPU by itself when no image has been made for:",
                     style = MaterialTheme.typography.bodyMedium)
-                val opts = listOf(0.0, 15.0, 30.0, 60.0, 120.0)
+                val opts = listOf(0.0, 15.0, 30.0, 60.0, 120.0, 240.0)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     opts.forEach { m ->
                         FilterChip(

@@ -596,7 +596,7 @@ def start_batch(body: dict = Body(...)):
     label?: print the model and LoRAs under each picture}
     -> the batch. Each idea goes to Prompt AI, then its image is made; see GET /api/batch."""
     _need_gpu()
-    ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:50]
+    ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:150]
     if not ideas:
         raise HTTPException(400, "Write at least one idea (one per paragraph).")
     llms = {m["name"]: m for m in llm_view()}
