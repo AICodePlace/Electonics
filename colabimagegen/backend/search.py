@@ -13,17 +13,8 @@ import civitai
 import rules
 from promptai import MINOR_RE, NONCONSENT_RE
 
-BLOCK_RE = rules.rule("search", re.compile(
-    r"\b(celeb\w*|celebrity|real person|real people|famous|influencer|onlyfans|leak\w*|actress|actor|"
-    r"pornstar|porn star|youtuber|streamer|cosplayer|e-?girl|instagram|tiktok|character|characters|"
-    r"younger|age slider|de-?aging|deage|petite teen|flat chest(ed)?|lolicon|shotacon|school\w*|jk|seifuku|"
-    r"sailor uniform|gakuran|randoseru|kindergarten|kogal|babysitter|stepdaughter|step-?sister|cub)\b", re.I))
-BLOCK_TAGS = {"celebrity", "real person", "character", "characters", "person", "people", "actress", "actor",
-              "influencer", "youtuber", "streamer", "anime character", "game character", "cartoon character",
-              "child", "children", "loli", "shota", "minor", "young"}
-
-
-SLAVE_RE = rules.rule("search", re.compile(r"\b(slave\w*|enslav\w*|hypno\w*|mind ?control|abuse\w*|humiliat\w*|defeat\w*|captur\w*)\b", re.I))
+# The words and tags are in builtin_rules.py ("search" and SEARCH_TAGS).
+BLOCK_RE = rules.rule("search")
 
 
 class SearchError(ValueError):
@@ -33,7 +24,7 @@ class SearchError(ValueError):
 def blocked(name, tags=()):
     text = " ".join([name or "", *tags])
     return bool(MINOR_RE.search(text) or BLOCK_RE.search(text) or NONCONSENT_RE.search(text) or
-                SLAVE_RE.search(text) or {t.lower() for t in tags} & BLOCK_TAGS)
+                {t.lower() for t in tags} & rules.search_tags())
 
 
 def _thumb(url):

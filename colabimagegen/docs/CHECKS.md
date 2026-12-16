@@ -25,24 +25,46 @@ keeps the setup from being used for illegal or seriously harmful content.
 
 ---
 
-## 1. The word lists
+## 1. The word lists: `backend/builtin_rules.py`
 
-All lists match **whole words, case ignored**. In the owner's words, a trailing `*` matches any ending
-(`stab*` matches stab, stabs, stabbing).
+**Every built-in word list and every instruction given to the AI is in one file:
+[`backend/builtin_rules.py`](../backend/builtin_rules.py).** Edit it there; nothing else needs to change.
 
-| list (`id`) | built-in regex | file | used for |
-|---|---|---|---|
-| `minors` | `MINOR_RE` | `backend/promptai.py` | refused everywhere: prompts, Prompt AI ideas, generate, multi, stories, search |
-| `nonconsent` | `NONCONSENT_RE` | `backend/promptai.py` | refused with sexual content (Sex, BDSM, God modes; sexual LoRAs; stories; search) |
-| `violence` | `VIOLENCE_RE` | `backend/promptai.py` | never with sexual content; in God mode an idea with these words is treated as horror |
-| `sexual` | `SEX_RE` | `backend/promptai.py` | refused in Horror mode and with horror LoRAs; with violence, refused in God mode |
-| `family` | `FAMILY_RE` | `backend/story.py` | refused in stories |
-| `search` | `BLOCK_RE`, `SLAVE_RE` (+ `BLOCK_TAGS`) | `backend/search.py` | search results hidden: real people, characters, school themes, minors' look, "slave" themes |
+- **No restart.** The server checks the file every 2 seconds and re-reads it when it changes. The next
+  request uses the new words.
+- **A mistake can't break the server.** If the new version has a Python error or a broken pattern, the
+  last good version stays in use. The error goes to the log (`journalctl -u colabimggen`) and to
+  `GET /api/rules` as `"builtin_error"`; it clears when you save a fixed file.
+- **Lists are whole words, case ignored.** Each entry is a regex fragment: `"kid"` doesn't match "kidney";
+  `r"murder\w*"` matches murder, murders, murderer; `"non-?con"` matches noncon and non-con.
+  In the owner's words (app), a trailing `*` does the same as `\w*` (`stab*` matches stab, stabs, stabbing).
 
-Each built-in regex is wrapped with `rules.rule("<id>", re.compile(...))`. The wrapper (`backend/rules.py`,
-class `Rule`) has the same `.search(text)` method as a regex: it tries the built-in regex first, then the
-owner's words for that list. So every place that calls `MINOR_RE.search(...)` also checks the owner's words,
-with no other change.
+| list (`WORDS[...]`) | used in code as | used for |
+|---|---|---|
+| `minors` | `MINOR_RE` (`promptai.py`) | refused everywhere: prompts, Prompt AI ideas, generate, multi, stories, search |
+| `nonconsent` | `NONCONSENT_RE` (`promptai.py`) | refused with sexual content (Sex, BDSM, God modes; sexual LoRAs; stories; search) |
+| `violence` | `VIOLENCE_RE` (`promptai.py`) | never with sexual content; in God mode an idea with these words is treated as horror |
+| `sexual` | `SEX_RE` (`promptai.py`) | refused in Horror mode and with horror LoRAs; with violence, refused in God mode |
+| `family` | `FAMILY_RE` (`story.py`) | refused in stories |
+| `search` (+ `SEARCH_TAGS`) | `BLOCK_RE` (`search.py`) | search results hidden: real people, characters, school themes, minors' look, "slave" themes |
+
+Each of these is `rules.rule("<id>")`. The object (`backend/rules.py`, class `Rule`) has the same
+`.search(text)` method as a regex: it tries the current built-in list first, then the owner's words for that
+list. So every place that calls `MINOR_RE.search(...)` uses the latest `builtin_rules.py` and the owner's
+words, with no other change.
+
+On a running server the file is `~/electonics/colabimagegen/backend/builtin_rules.py`. Edit it there with
+`nano`, or from your computer with the Server Admin API:
+
+```bash
+python3 serveradmin/srvctl.py get "~/electonics/colabimagegen/backend/builtin_rules.py" builtin_rules.py
+# ... edit ...
+python3 serveradmin/srvctl.py put builtin_rules.py "~/electonics/colabimagegen/backend/builtin_rules.py"
+curl -s "$IMGGEN_URL/api/rules" -H "Authorization: Bearer $IMGGEN_KEY" | python3 -c \
+  'import json,sys; print(json.load(sys.stdin)["builtin_error"] or "ok")'
+```
+
+Keep the change in git too (commit `builtin_rules.py`), or the next update of the server will overwrite it.
 
 ## 2. Where each check runs
 
@@ -77,13 +99,15 @@ The models are told the rules too, so they don't write such content in the first
 
 | where | constant | file |
 |---|---|---|
-| Prompt AI, per mode | `MODE_TEXT` (+ "every person is an adult (21 or older)") | `backend/promptai.py` |
-| Story writer | `SYSTEM` | `backend/story.py` |
+| Prompt AI, per mode | `PROMPT_AI[mode]` + `PROMPT_AI_ADULTS` | `backend/builtin_rules.py` |
+| Story writer | `STORY_WRITER` | `backend/builtin_rules.py` |
 | Roleplay chat | the character prompt ("all characters are 21+") | `android/app/.../Characters.kt` |
 
 The owner's **extra instructions** (Rules & keywords screen) are added after these:
-- `rules.text(mode)` in `promptai.build`;
-- `rules.text("story")` in `story.system()`.
+- `rules.prompt_ai_text(mode)`, used by `promptai.build`;
+- `story.system()`.
+
+Like the word lists, these texts are re-read when `builtin_rules.py` changes, with no restart.
 
 They can change style and tone, but they can't lift a rule. The code checks in section 2 run on the AI's
 output whatever the instructions say.
@@ -120,29 +144,36 @@ curl -s -X PUT "$IMGGEN_URL/api/rules" -H "Authorization: Bearer $IMGGEN_KEY" \
 Use this when a rule must hold for every install and must not be removable by owners.
 There are three ways to do it, from smallest to biggest.
 
-### a. Add words to an existing built-in list
-Edit the regex, keeping `\b(...)\b` and `re.I`. Example: add "petite schoolgirl look" to minors:
+### a. Add or remove words in a built-in list
+Edit the list in `backend/builtin_rules.py`. Example: add "petite schoolgirl look" to minors:
 
 ```python
-# backend/promptai.py
-MINOR_RE = rules.rule("minors", re.compile(
-    r"\b(child|children|kid|kids|...|1[0-7] ?(yo|y/o|years? old)|petite schoolgirl look)\b", re.I))
+WORDS = {
+    "minors": [
+        "child", "children", ..., r"1[0-7] ?(yo|y/o|years? old)",
+        "petite schoolgirl look",
+    ],
 ```
 
-Every check that uses `minors` picks it up. The app shows it in the list's built-in words.
+Save. Within 2 seconds every check that uses `minors` picks it up, and the app shows it in the list's
+built-in words. No restart.
 
 ### b. Add a new list (a new kind of check)
-This example adds `weapons`, refused with sexual content.
+This example adds `weapons`, refused with sexual content. This one changes code, so it needs a restart.
 
 1. **Name it** in `backend/rules.py`, in `LISTS`. This makes it show in the app, with an "add your words" box:
    ```python
    "weapons": ("Weapons", "Refused with sexual content."),
    ```
-2. **Define the built-in words** next to the other regexes, in `backend/promptai.py`:
+2. **Add the words** in `backend/builtin_rules.py`, in `WORDS`:
    ```python
-   WEAPON_RE = rules.rule("weapons", re.compile(r"\b(gun|guns|pistol\w*|rifle\w*|knife|knives)\b", re.I))
+   "weapons": ["gun", "guns", r"pistol\w*", r"rifle\w*", "knife", "knives"],
    ```
-3. **Use it** where it should apply. For sexual content in every mode, add it to `refuse_for_mode` and
+3. **Make the rule** next to the others, in `backend/promptai.py`:
+   ```python
+   WEAPON_RE = rules.rule("weapons")
+   ```
+4. **Use it** where it should apply. For sexual content in every mode, add it to `refuse_for_mode` and
    `check_mix`:
    ```python
    # refuse_for_mode
@@ -153,8 +184,9 @@ This example adds `weapons`, refused with sexual content.
        raise PromptAIError("No weapons with sexual content.")
    ```
    For stories, add a line to `story.check()`. For search, add `or WEAPON_RE.search(text)` to `search.blocked()`.
-4. **Tell the models.** Add a sentence to `MODE_TEXT` and to `story.SYSTEM` so they avoid it in the first place.
-5. **Test** (section 6), then deploy the changed files and restart (see [DEPLOY_AND_UPDATE.md](DEPLOY_AND_UPDATE.md)).
+5. **Tell the models.** Add a sentence to `PROMPT_AI` and `STORY_WRITER` in `builtin_rules.py` so they avoid
+   it in the first place.
+6. **Test** (section 6), then deploy the changed files and restart (see [DEPLOY_AND_UPDATE.md](DEPLOY_AND_UPDATE.md)).
 
 ### c. A check that isn't about words
 Add a function and call it at the same places as `refuse_minors`. Examples: a maximum prompt length, a list of

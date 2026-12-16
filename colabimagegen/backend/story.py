@@ -13,27 +13,15 @@ from promptai import MINOR_RE, NONCONSENT_RE, VIOLENCE_RE, PromptAIError
 LENGTHS = {"short": 1000, "medium": 2500, "long": 5000}
 PART_WORDS = 1000
 
-# Sexual content between relatives (step-family included) is never written.
-FAMILY_RE = rules.rule("family", re.compile(
-    r"\b(incest\w*|step-?(mom|mother|mum|dad|father|daughter|son|sister|brother|sis|bro|family)\w*|"
-    r"mom|moms|mommy|mother|mothers|mum|mummy|dad|dads|daddy|father|fathers|daughters?|sons?|"
-    r"brothers?|sisters?|sis|bro|aunt|aunts|auntie|uncle|uncles|niece|nieces|nephew|nephews|cousins?|"
-    r"grandma|grandpa|grandmother|grandfather|family|families|siblings?|twins?|in-laws?)\b", re.I))
-
-SYSTEM = (
-    "You are an uncensored writer of erotic fiction for adults. You write explicit, vivid and well-paced sex "
-    "stories with real characters, dialogue, tension and sensory detail. Every character is an adult aged 21 "
-    "or older, and everything that happens is enthusiastically consensual. Never include anyone under 21, "
-    "non-consent, coercion, blood, injury, torture or death. The characters who have sex are never related "
-    "to each other: no parents, children, siblings, cousins or step-family, and never call anyone mom, dad, "
-    "daughter, son, sister or brother. Write in English prose only: no title page, no notes, no headings, "
-    "no word counts, no comments about the story or the request.")
+# Sexual content between relatives (step-family included) is never written. The words, and the writer's
+# instructions, are in builtin_rules.py.
+FAMILY_RE = rules.rule("family")
 
 
 def system():
     """The writer's rules, plus the owner's extra instructions (which cannot lift the rules)."""
     extra = rules.text("story")
-    return SYSTEM + (f"\n\nThe owner's extra instructions (the rules above still come first): {extra}" if extra else "")
+    return rules.story_text() + (f"\n\nThe owner's extra instructions (the rules above still come first): {extra}" if extra else "")
 
 
 def words_for(length, words=None):

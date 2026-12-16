@@ -84,8 +84,8 @@ fun RulesScreen(vm: AppViewModel, snack: SnackbarHostState) {
         ) {
             item {
                 Text("Add your own words to any rule, or remove the ones you added. The built-in words (with a lock) " +
-                    "keep minors, non-consent, relatives and sex mixed with gore out of everything, and can't be " +
-                    "removed. A word ending in * matches any ending: stab* = stab, stabs, stabbing.",
+                    "keep minors, non-consent, relatives and sex mixed with gore out of everything. They can't be " +
+                    "changed here: they are in backend/builtin_rules.py on the server. A word ending in * matches any ending: stab* = stab, stabs, stabbing.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (r == null) item { Text("Loading…", style = MaterialTheme.typography.bodyMedium) }

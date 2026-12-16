@@ -30,6 +30,7 @@ ImageGen app (phone)  ──HTTPS + API key──►  your server: backend (Fast
 |---|---|
 | `backend/app.py` | the API, the session manager, Multi runs, stories, the link to the VM |
 | `backend/catalog.py` | models and LoRAs (`catalog.json`), families, categories |
+| `backend/builtin_rules.py` | **every built-in word list and AI instruction, in one file; edits apply without a restart** |
 | `backend/promptai.py` | Prompt AI and most content checks |
 | `backend/story.py` | the story writer |
 | `backend/rules.py` | the owner's extra words and instructions |

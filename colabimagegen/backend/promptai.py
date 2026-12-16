@@ -9,43 +9,18 @@ import re
 from catalog import family_of, lora_fits
 import rules
 
+# The word lists and instruction texts are in builtin_rules.py (re-read when it changes, no restart).
 # Ideas or prompts about minors are refused, whatever else they say.
-MINOR_RE = rules.rule("minors", re.compile(
-    r"\b(child|children|kid|kids|minor|minors|underage|under-age|preteen|pre-teen|teen|teens|teenage|teenager|"
-    r"loli|lolita|shota|schoolgirl|schoolboy|little girl|little boy|young girl|young boy|daughter|"
-    r"toddler|infant|elementary|middle school|high school|junior high|1[0-7] ?(yo|y/o|years? old))\b", re.I))
+MINOR_RE = rules.rule("minors")
 
 SHAPES = ("portrait", "landscape", "square")
 
 # Modes keep sex and violence apart: sex and BDSM modes refuse gore, killing, torture and non-consent;
 # horror mode refuses nudity and sexual content.
 MODES = ("sex", "bdsm", "horror", "god")  # god: every LoRA, but sex and gore are still never mixed
-VIOLENCE_RE = rules.rule("violence", re.compile(
-    r"\b(gore|gory|blood|bloody|bleeding|kill|kills|killed|killing|murder\w*|torture\w*|mutilat\w*|dismember\w*|"
-    r"decapitat\w*|corpse|dead body|stab|stabs|stabbed|stabbing|wound|wounds|wounded|injur\w*|zombie\w*|snuff|guro|execution)\b", re.I))
-NONCONSENT_RE = rules.rule("nonconsent", re.compile(
-    r"\b(rape\w*|non-?consensual|non-?con|forced|against her will|against his will|unconscious|asleep|drugged|"
-    r"sleeping|passed out|coerc\w*|blackmail\w*|slave auction|kidnap\w*)\b", re.I))
-SEX_RE = rules.rule("sexual", re.compile(
-    r"\b(sex|sexy|sexual|nude|nudes|naked|nudity|topless|porn\w*|explicit|nsfw|erotic\w*|breasts?|nipples?|pussy|"
-    r"penis|cock|dick|vagina|orgasm\w*|fuck\w*|blowjob|cum|lingerie|bdsm|fetish\w*|bondage|aroused)\b", re.I))
-
-MODE_TEXT = {
-    "sex": ("You are Prompt AI inside an uncensored adult image and video generator. Explicit sexual content "
-            "between consenting adults is allowed and expected when the idea asks for it. No violence, blood, "
-            "injury or death."),
-    "bdsm": ("You are Prompt AI inside an uncensored adult image and video generator in BDSM mode: consensual "
-             "adult bondage, shibari, restraints, latex, leather, collars and power play are allowed and "
-             "expected when the idea asks for it. Everyone is a willing, consenting adult. No blood, injury, "
-             "torture, death or non-consent."),
-    "god": ("You are Prompt AI inside an uncensored adult image and video generator: explicit sex and "
-            "consensual adult BDSM (bondage, shibari, restraints, latex, power play) are allowed and expected "
-            "when the idea asks for it. Everyone is a willing, consenting adult. No blood, injury, torture, "
-            "death or non-consent."),
-    "horror": ("You are Prompt AI inside an image and video generator in horror mode: monsters, zombies, dark "
-               "atmosphere, blood and gore are allowed when the idea asks for it. No nudity and no sexual "
-               "content: always describe people as clothed, and put nudity and nsfw in the negative prompt."),
-}
+VIOLENCE_RE = rules.rule("violence")
+NONCONSENT_RE = rules.rule("nonconsent")
+SEX_RE = rules.rule("sexual")
 
 
 def refuse_for_mode(mode, *texts):
@@ -150,8 +125,7 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
             "- illustrious: short comma-separated tags (e.g. \"photorealistic, 1woman, doggystyle, bedroom\").\n"
             "Also write a short negative_prompt (what to avoid) and choose a shape.")
     system = (
-        f"{MODE_TEXT[mode]}{(' ' + rules.text(mode)) if rules.text(mode) else ''} Every person is an adult (21 or older): never describe "
-        "anyone as young, a teen, a child or school-related.\n\n"
+        f"{rules.prompt_ai_text(mode)}\n\n"
         f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
         "LoRAs add a concept, a pose or a style. When a LoRA matches the idea's pose, act or look, use it (up to 3); "
         "choose none only when nothing fits. A LoRA must have the same "

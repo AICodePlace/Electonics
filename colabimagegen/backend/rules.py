@@ -1,15 +1,24 @@
-"""Rules the owner can tune from the app: extra words for each word rule, and extra instructions for Prompt AI
-(per mode) and for the story writer.
+"""The content rules: built-in word lists and AI instructions, plus what the owner tunes from the app.
 
-Each word rule has built-in words (a regex in the code) that cannot be removed: they keep minors, non-consent,
-relatives and sex mixed with gore out of everything the app makes. The owner can only add words to a rule,
-and edit or remove the words they added. Words are matched as whole words, case ignored; a trailing * matches
-any ending ("stab*" -> stab, stabs, stabbing)."""
+Built-in: every word list and instruction text lives in builtin_rules.py (next to this file). It is re-read
+within a few seconds of being saved, with no server restart; if the new version has an error, the last good
+one stays in use and the error is logged and shown by GET /api/rules ("builtin_error").
+
+From the app (DATA/rules.json): the owner can add words to each list and edit or remove the words they
+added, and add extra instructions for Prompt AI (per mode) and for the story writer. Built-in words are
+shown locked there. Owner words are matched as whole words, case ignored; a trailing * matches any ending
+("stab*" -> stab, stabs, stabbing)."""
 import json
+import logging
 import os
 import re
 import threading
+import time
 from pathlib import Path
+
+log = logging.getLogger("rules")
+BUILTIN_FILE = Path(__file__).with_name("builtin_rules.py")
+CHECK_EVERY = 2.0  # seconds between checks of builtin_rules.py
 
 DATA = Path(os.environ.get("IMGGEN_DATA", "~/.local/share/colabimggen")).expanduser()
 FILE = DATA / "rules.json"
@@ -31,6 +40,92 @@ TEXTS = {
 
 _lock = threading.Lock()
 _cache = {"mtime": None, "data": None, "res": {}}
+
+
+_bi_lock = threading.Lock()
+_bi = {"mtime": None, "checked": 0.0, "ns": None, "version": 0, "error": None, "res": {}}
+
+
+def _load_builtin(path):
+    """Run builtin_rules.py and check it; raises with a readable message if anything is wrong."""
+    ns = {"__file__": str(path), "__name__": "builtin_rules"}
+    exec(compile(path.read_text(), str(path), "exec"), ns)
+    words = ns.get("WORDS")
+    if not isinstance(words, dict):
+        raise ValueError("WORDS must be a dict of lists")
+    for k in LISTS:
+        lst = words.get(k)
+        if not isinstance(lst, (list, tuple)) or not lst or not all(isinstance(w, str) and w for w in lst):
+            raise ValueError(f"WORDS[{k!r}] must be a list of non-empty strings")
+        for w in lst:
+            try:
+                re.compile(w)
+            except re.error as e:
+                raise ValueError(f"WORDS[{k!r}]: bad pattern {w!r}: {e}") from None
+    for name in ("PROMPT_AI", "PROMPT_AI_ADULTS", "STORY_WRITER", "SEARCH_TAGS"):
+        if name not in ns:
+            raise ValueError(f"{name} is missing")
+    for m in ("sex", "bdsm", "horror", "god"):
+        if not isinstance(ns["PROMPT_AI"].get(m), str):
+            raise ValueError(f"PROMPT_AI[{m!r}] must be a text")
+    return ns
+
+
+def builtin():
+    """builtin_rules.py's names (WORDS, PROMPT_AI, ...), re-read when the file changes."""
+    with _bi_lock:
+        now = time.monotonic()
+        if _bi["ns"] is not None and now - _bi["checked"] < CHECK_EVERY:
+            return _bi["ns"]
+        _bi["checked"] = now
+        try:
+            mtime = BUILTIN_FILE.stat().st_mtime
+        except OSError as e:
+            mtime = None
+            if _bi["ns"] is None:
+                raise RuntimeError(f"{BUILTIN_FILE} is missing") from e
+        if mtime != _bi["mtime"]:
+            _bi["mtime"] = mtime
+            try:
+                ns = _load_builtin(BUILTIN_FILE)
+            except Exception as e:  # keep the last good rules
+                if _bi["ns"] is None:
+                    raise
+                _bi["error"] = f"{type(e).__name__}: {e}"
+                log.error("builtin_rules.py not reloaded, the last good version stays in use: %s", _bi["error"])
+            else:
+                _bi.update(ns=ns, error=None, res={}, version=_bi["version"] + 1)
+                if _bi["version"] > 1:
+                    log.warning("builtin_rules.py reloaded")
+        return _bi["ns"]
+
+
+def builtin_error():
+    builtin()
+    return _bi["error"]
+
+
+def _builtin_re(name):
+    words = builtin()["WORDS"][name]
+    res = _bi["res"]
+    if name not in res:
+        res[name] = re.compile(r"\b(" + "|".join(words) + r")\b", re.I)
+    return res[name]
+
+
+def prompt_ai_text(mode):
+    """Prompt AI's built-in instructions for a mode, then the owner's extra ones, then the adults rule."""
+    ns = builtin()
+    extra = text(mode)
+    return ns["PROMPT_AI"][mode] + (" " + extra if extra else "") + " " + ns["PROMPT_AI_ADULTS"]
+
+
+def story_text():
+    return builtin()["STORY_WRITER"]
+
+
+def search_tags():
+    return {str(t).lower() for t in builtin()["SEARCH_TAGS"]}
 
 
 def _empty():
@@ -101,37 +196,25 @@ def text(key):
     return load()["texts"].get(key, "")
 
 
-def builtin_words(rx):
-    """The built-in regex as readable words, for the app to show."""
-    p = rx.pattern
-    p = re.sub(r"^\\b\(|\)\\b$", "", p)
-    out, depth, cur = [], 0, ""
-    for ch in p:  # split on the top-level |
-        if ch == "(":
-            depth += 1
-        elif ch == ")":
-            depth -= 1
-        if ch == "|" and depth == 0:
-            out.append(cur)
-            cur = ""
-        else:
-            cur += ch
-    out.append(cur)
+def builtin_words(name):
+    """The built-in list as readable words, for the app to show."""
     nice = []
-    for w in out:
-        w = w.replace(r"\w*", "*").replace("?", "").replace(" ", " ").replace("\\", "")
+    for w in builtin()["WORDS"][name]:
+        w = w.replace(r"\w*", "*").replace("?", "").replace("\\", "")
         nice.append(w)
     return nice
 
 
 class Rule:
-    """A built-in regex plus the owner's extra words, with re.Pattern's search()."""
+    """A built-in word list (from builtin_rules.py) plus the owner's extra words, with re.Pattern's search()."""
 
-    def __init__(self, name, builtin):
-        self.name, self.builtin = name, builtin
+    def __init__(self, name):
+        if name not in LISTS:
+            raise KeyError(name)
+        self.name = name
 
     def search(self, text):
-        m = self.builtin.search(text or "")
+        m = _builtin_re(self.name).search(text or "")
         if m:
             return m
         extra = _extra_re(self.name)
@@ -139,15 +222,11 @@ class Rule:
 
     @property
     def pattern(self):
-        return self.builtin.pattern
+        return _builtin_re(self.name).pattern
 
 
-_RULES = {}
-
-
-def rule(name, builtin):
-    _RULES.setdefault(name, []).append(builtin)
-    return Rule(name, builtin)
+def rule(name):
+    return Rule(name)
 
 
 def view():
@@ -155,8 +234,9 @@ def view():
     instruction texts."""
     data = load()
     return {
-        "lists": [{"id": k, "title": t, "about": a,
-                   "builtin": [w for rx in _RULES.get(k, []) for w in builtin_words(rx)],
+        "lists": [{"id": k, "title": t, "about": a, "builtin": builtin_words(k),
                    "words": data["lists"][k]} for k, (t, a) in LISTS.items()],
         "texts": [{"id": k, "title": t, "text": data["texts"][k]} for k, t in TEXTS.items()],
+        "builtin_file": BUILTIN_FILE.name,
+        "builtin_error": builtin_error(),
     }
