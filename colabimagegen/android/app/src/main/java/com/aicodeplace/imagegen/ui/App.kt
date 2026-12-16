@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Forum
@@ -112,11 +113,14 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.VIDEO, "Video", Icons.Outlined.Movie),
                     Triple(Tab.PROMPT_AI, "Prompt", Icons.Outlined.Lightbulb),
                     Triple(Tab.MULTI, "Multi", Icons.Outlined.DynamicFeed),
+                    Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
-                ).filter { it.first != Tab.MULTI || vm.mode == "god" }.forEach { (t, label, icon) ->
+                ).filter { (it.first != Tab.MULTI || vm.mode == "god") && (it.first != Tab.STORY || vm.mode != "horror") }
+                    .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
+                    val (t, label, icon) = item
                     NavigationBarItem(
-                        selected = vm.tab == t, onClick = { vm.tab = t },
+                        selected = vm.tab == t, onClick = { vm.tab = t }, alwaysShowLabel = labels,
                         icon = { Icon(icon, null) },
                         label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                     )
@@ -133,6 +137,7 @@ fun App(vm: AppViewModel) {
                 Tab.VIDEO -> VideoScreen(vm)
                 Tab.PROMPT_AI -> PromptAiScreen(vm)
                 Tab.MULTI -> MultiScreen(vm)
+                Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
                 Tab.GALLERY -> GalleryScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)

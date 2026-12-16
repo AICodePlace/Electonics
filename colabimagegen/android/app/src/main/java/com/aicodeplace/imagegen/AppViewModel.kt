@@ -16,6 +16,7 @@ import com.aicodeplace.imagegen.core.ApiClient
 import com.aicodeplace.imagegen.core.MODES
 import com.aicodeplace.imagegen.core.SearchItem
 import com.aicodeplace.imagegen.core.Batch
+import com.aicodeplace.imagegen.core.Story
 import com.aicodeplace.imagegen.core.splitIdeas
 import com.aicodeplace.imagegen.core.SearchVersion
 import com.aicodeplace.imagegen.core.modeLabel
@@ -46,7 +47,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, CHAT, GALLERY, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, GALLERY, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -148,6 +149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mode = m
         prefs.edit().putString("mode", m).apply()
         if (m != "god" && tab == Tab.MULTI) tab = Tab.SESSION  // the multi generator is a God mode tab
+        if (m == "horror" && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
     }
 
     var draft by mutableStateOf(Draft.fromJson(prefs.getString("draft", null)))
@@ -475,6 +477,70 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun refreshBatches() {
         runCatching { call { it.batches() } }.onSuccess { batches = it }
+    }
+
+    // -- stories: the chat model writes a sex story on the server, in parts; the app can be closed
+    var storyWomen by mutableStateOf(prefs.getString("story_women", "") ?: "")
+        private set
+    var storyMen by mutableStateOf(prefs.getString("story_men", "") ?: "")
+        private set
+    var storyPlot by mutableStateOf(prefs.getString("story_plot", "") ?: "")
+        private set
+    var storyWords by mutableStateOf(prefs.getInt("story_words", 1000))
+        private set
+    var stories by mutableStateOf<List<Story>>(emptyList())
+        private set
+    /** The story open in full (its whole text), or null for the list. */
+    var openStory by mutableStateOf<Story?>(null)
+    fun updateStoryWomen(t: String) { storyWomen = t; prefs.edit().putString("story_women", t).apply() }
+    fun updateStoryMen(t: String) { storyMen = t; prefs.edit().putString("story_men", t).apply() }
+    fun updateStoryPlot(t: String) { storyPlot = t; prefs.edit().putString("story_plot", t).apply() }
+    fun updateStoryWords(n: Int) { storyWords = n; prefs.edit().putInt("story_words", n).apply() }
+
+    fun startStory() = action {
+        if (storyWomen.isBlank() && storyMen.isBlank() && storyPlot.isBlank())
+            return@action say("Describe the characters and the plot first.")
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        val st = call { it.startStory(storyWomen, storyMen, storyPlot, storyWords, currentChatModel?.name) }
+        stories = listOf(st) + stories.filter { it.id != st.id }
+        openStory = st
+        say("Writing the story with ${st.model}: you can close the app and come back.")
+    }
+
+    fun cancelStory(id: String) = action { call { it.cancelStory(id) }; refreshStories() }
+
+    fun deleteStory(id: String) = action {
+        call { it.deleteStory(id) }
+        if (openStory?.id == id) openStory = null
+        refreshStories()
+    }
+
+    fun showStory(id: String) = action { openStory = call { it.story(id) } }
+
+    /** The list, and the open story's full text while it is being written. */
+    suspend fun refreshStories() {
+        runCatching { call { it.stories() } }.onSuccess { stories = it }
+        val o = openStory ?: return
+        if (o.isRunning || stories.firstOrNull { it.id == o.id }?.status != o.status)
+            runCatching { call { it.story(o.id) } }.onSuccess { if (openStory?.id == it.id) openStory = it }
+    }
+
+    fun storyFileName(st: Story): String =
+        (st.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(50).ifEmpty { "Story" }) + ".txt"
+
+    /** Write the story to the file the user picked (Downloads or anywhere on the phone). */
+    fun exportStory(context: android.content.Context, uri: android.net.Uri, st: Story) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(st.asText().toByteArray()) }
+                        ?: throw IOException("Can't write that file")
+                }
+                say("Story saved")
+            } catch (e: Exception) {
+                say("Saving failed: ${e.message}")
+            }
+        }
     }
 
     // -- search Civitai, civitai.red and Hugging Face

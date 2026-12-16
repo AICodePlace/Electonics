@@ -92,6 +92,35 @@ data class Batch(val id: String, val created: Double, val status: String, val co
     }
 }
 
+/** A story the chat model writes on the server: waiting, starting (the model), writing, done, error or
+ *  cancelled. The list gives only the start of the text; story(id) gives it all. */
+data class Story(val id: String, val created: Double, val status: String, val title: String, val women: String,
+                 val men: String, val plot: String, val words: Int, val model: String, val part: Int,
+                 val parts: Int, val progress: String, val text: String, val error: String?) {
+    val isRunning get() = status in setOf("waiting", "starting", "writing")
+    val wordCount get() = text.split(Regex("\\s+")).count { it.isNotBlank() }
+
+    /** The story as a .txt file: title, the characters and plot, then the text. */
+    fun asText(): String = buildString {
+        append(title).append("\n\n")
+        if (women.isNotBlank()) append("Woman / women: ").append(women.trim()).append('\n')
+        if (men.isNotBlank()) append("Man / men: ").append(men.trim()).append('\n')
+        if (plot.isNotBlank()) append("Plot: ").append(plot.trim()).append('\n')
+        append('\n').append(text.trim()).append('\n')
+    }
+
+    companion object {
+        val WORDS = listOf(500, 1000, 2000, 3000, 4000, 5000)
+        fun parse(o: JSONObject) = Story(
+            id = o.optString("id"), created = o.optDouble("created"), status = o.optString("status"),
+            title = o.optString("title"), women = o.optString("women"), men = o.optString("men"),
+            plot = o.optString("plot"), words = o.optInt("words"), model = o.optString("model"),
+            part = o.optInt("part"), parts = o.optInt("parts", 1), progress = o.optString("progress"),
+            text = o.optString("text"), error = o.str("error"),
+        )
+    }
+}
+
 /** The ideas in a multi-generator text: paragraphs separated by a blank line. */
 fun splitIdeas(text: String): List<String> =
     text.replace("\r", "").split(Regex("\n\\s*\n")).map { it.trim().replace(Regex("\\s*\n\\s*"), " ") }.filter { it.isNotEmpty() }
@@ -664,6 +693,16 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun batches(): List<Batch> = request("GET", "/api/batch").optJSONArray("batches")?.let { a ->
         (0 until a.length()).map { Batch.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun cancelBatch(id: String) { request("POST", "/api/batch/${enc(id)}/cancel", JSONObject()) }
+
+    // -- stories: written on the server by a chat model
+    fun startStory(women: String, men: String, plot: String, words: Int, model: String?) = Story.parse(request(
+        "POST", "/api/story", JSONObject().put("women", women).put("men", men).put("plot", plot).put("words", words)
+            .apply { if (model != null) put("model", model) }))
+    fun stories(): List<Story> = request("GET", "/api/story").optJSONArray("stories")?.let { a ->
+        (0 until a.length()).map { Story.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun story(id: String) = Story.parse(request("GET", "/api/story/${enc(id)}"))
+    fun cancelStory(id: String) { request("POST", "/api/story/${enc(id)}/cancel", JSONObject()) }
+    fun deleteStory(id: String) { request("DELETE", "/api/story/${enc(id)}") }
 
     fun updateLora(name: String, weight: Double? = null, triggerWords: List<String>? = null, category: String? = null) =
         CatalogEntry.parse("loras", request("POST", "/api/catalog/loras/${enc(name)}", JSONObject().apply {

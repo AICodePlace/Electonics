@@ -35,6 +35,7 @@ import civitai  # noqa: E402
 from catalog import Catalog, Secrets  # noqa: E402
 import promptai  # noqa: E402
 import search  # noqa: E402
+import story  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -382,8 +383,9 @@ class Backend:
         if any(j["status"] in ("queued", "running") for j in self.jobs.values()) or \
                 any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()) or \
                 any(d.get("state") in ("queued", "downloading") for d in (self.remote.get("downloads") or {}).values()) or \
-                any(b["status"] == "running" for b in BATCHES.values()):
-            return 0  # chat and pre-downloads count as work too
+                any(b["status"] == "running" for b in BATCHES.values()) or \
+                any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()):
+            return 0  # chat, stories and pre-downloads count as work too
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
 
@@ -627,6 +629,175 @@ def _run_batch(bid):
     done = sum(i["status"] == "done" for i in b["items"])
     b["status"] = "cancelled" if b["cancel"] else "done"
     event("info", "job", f"Multi generator finished: {done} of {len(b['items'])} ideas made")
+
+
+# ------------------------------------------------------------ story writer
+# The chat model writes an erotic story (consenting adults only) in parts of ~1000 words; it goes on with the
+# app closed. Finished stories are kept on disk, the last 30.
+STORIES_FILE = DATA / "stories.json"
+STORIES_LOCK = threading.Lock()
+
+
+def _load_stories():
+    try:
+        out = json.loads(STORIES_FILE.read_text())
+    except Exception:
+        return {}
+    for s in out.values():  # a story cut off by a restart
+        if s["status"] in ("waiting", "starting", "writing"):
+            s.update(status="error", error="The server restarted while writing.")
+    return out
+
+
+STORIES = _load_stories()
+
+
+def _save_stories():
+    with STORIES_LOCK:
+        keep = sorted(STORIES.values(), key=lambda s: -s["created"])[:30]
+        for s in list(STORIES):
+            if STORIES[s] not in keep:
+                STORIES.pop(s, None)
+        STORIES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = STORIES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({s["id"]: _story_view(s) for s in keep}))
+        tmp.replace(STORIES_FILE)
+
+
+def _story_view(s, text=True):
+    v = {k: x for k, x in s.items() if k != "cancel"}
+    if not text:
+        v["text"] = (s.get("text") or "")[:300]
+    return v
+
+
+@app.post("/api/story", dependencies=[Depends(auth)])
+def start_story(body: dict = Body(...)):
+    """{women, men, plot, words: 500-5000, model?: a chat model} -> the story. It is written in parts; follow
+    GET /api/story/{id}. Starts the chat model if it is off (that frees the GPU of the image model)."""
+    _need_gpu()
+    women, men, plot = (str(body.get(k) or "") for k in ("women", "men", "plot"))
+    try:
+        story.check(women, men, plot)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    words = max(300, min(5000, int(body.get("words") or 1000)))
+    llms = {m["name"]: m for m in llm_view() if m["role"] == "chat"}
+    name = body.get("model")
+    if name not in llms:
+        name = next((n for n, m in llms.items() if m["state"] == "ready"), None) or next(iter(llms), None)
+    if not name:
+        raise HTTPException(400, "There is no chat model on the server.")
+    excl = (B.remote.get("llm") or {}).get("exclusive")
+    if excl and excl != name:
+        raise HTTPException(409, f"{excl} is using the whole GPU: pick it, or stop it in the Chat tab first.")
+    if any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()):
+        raise HTTPException(409, "A story is already being written: wait for it or cancel it.")
+    sid = uuid.uuid4().hex[:10]
+    s = STORIES[sid] = {
+        "id": sid, "created": time.time(), "status": "waiting", "title": story.title_of(plot, women, men),
+        "women": women, "men": men, "plot": plot, "words": words, "model": name, "part": 0,
+        "parts": story.parts(words), "progress": "", "text": "", "error": None, "cancel": False,
+    }
+    B.last_activity = time.time()
+    threading.Thread(target=_run_story, args=(sid,), daemon=True).start()
+    event("info", "chat", f"Story started: {words} words with {name}")
+    return _story_view(s)
+
+
+@app.get("/api/story", dependencies=[Depends(auth)])
+def list_stories():
+    """The last stories, newest first; text is cut to its start (GET /api/story/{id} has it all)."""
+    return {"stories": [_story_view(s, text=False) for s in sorted(STORIES.values(), key=lambda s: -s["created"])]}
+
+
+@app.get("/api/story/{sid}", dependencies=[Depends(auth)])
+def get_story(sid: str):
+    """{id, status: waiting|starting|writing|done|error|cancelled, part, parts, progress, text, ...}"""
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    return _story_view(s)
+
+
+@app.post("/api/story/{sid}/cancel", dependencies=[Depends(auth)])
+def cancel_story(sid: str):
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    s["cancel"] = True
+    return _story_view(s)
+
+
+@app.delete("/api/story/{sid}", dependencies=[Depends(auth)])
+def delete_story(sid: str):
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    if s["status"] in ("waiting", "starting", "writing"):
+        raise HTTPException(409, "Cancel the story first.")
+    STORIES.pop(sid, None)
+    _save_stories()
+    return {"ok": True}
+
+
+def _llm_state(name):
+    return next((m for m in llm_view() if m["name"] == name), {}).get("state", "off")
+
+
+def _run_story(sid):
+    s = STORIES[sid]
+    try:
+        name = s["model"]
+        if _llm_state(name) != "ready":
+            s.update(status="starting", progress=f"starting {name}")
+            _llm_mark(name, "starting")
+            r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
+            if r.get("detail"):
+                raise RuntimeError(r["detail"])
+            end = time.time() + 30 * 60
+            while time.time() < end and not s["cancel"]:
+                m = next((m for m in llm_view() if m["name"] == name), {})
+                if m.get("state") == "ready":
+                    break
+                if m.get("state") == "error":
+                    raise RuntimeError(m.get("error") or f"{name} did not start.")
+                s["progress"] = m.get("progress") or f"starting {name}"
+                B.last_activity = time.time()
+                time.sleep(3)
+            else:
+                if not s["cancel"]:
+                    raise RuntimeError(f"{name} did not start in 30 minutes.")
+        done = ""
+        for part in range(1, s["parts"] + 1):
+            if s["cancel"]:
+                break
+            if B.state != "ready":
+                raise RuntimeError("The GPU session stopped.")
+            s.update(status="writing", part=part, progress=f"writing part {part} of {s['parts']}")
+            msgs = story.messages(s["women"], s["men"], s["plot"], s["words"], part, s["parts"], done)
+            size = round(s["words"] / s["parts"])
+            cj = _start_chat(name, msgs, {"temperature": 0.85, "num_predict": int(size * 1.9) + 200,
+                                          "repeat_penalty": 1.08})["job"]
+            while True:
+                j = CHAT_JOBS.get(cj) or {}
+                piece = story.clean(j.get("text") or "")
+                s["text"] = (done + "\n\n" + piece).strip() if piece else done
+                if j.get("status") in ("done", "error") or s["cancel"]:
+                    break
+                time.sleep(2)
+            if j.get("status") == "error":
+                raise RuntimeError(j.get("error") or "The chat model failed.")
+            done = s["text"]
+        s.update(status="cancelled" if s["cancel"] else "done", progress="")
+        event("info", "chat", f"Story {'cancelled' if s['cancel'] else 'finished'}: "
+                              f"{len(s['text'].split())} words")
+    except Exception as e:
+        traceback.print_exc()
+        s.update(status="error", progress="", error=str(e)[:300])
+        event("error", "chat", f"Story failed: {e}")
+    finally:
+        _save_stories()
 
 
 @app.get("/api/jobs", dependencies=[Depends(auth)])
