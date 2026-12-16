@@ -610,7 +610,7 @@ def start_batch(body: dict = Body(...)):
     b = BATCHES[bid] = {
         "id": bid, "created": time.time(), "status": "running", "mode": str(body.get("mode") or "god"),
         "count": max(1, min(4, int(body.get("count") or 1))), "prompt_model": name, "cancel": False,
-        "label": bool(body.get("label")),
+        "label": bool(body.get("label", True)),  # on unless the app turns it off
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }

@@ -461,7 +461,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateMultiText(t: String) { multiText = t; prefs.edit().putString("multi_text", t).apply() }
     fun updateMultiCount(n: Int) { multiCount = n; prefs.edit().putInt("multi_count", n).apply() }
     /** Print the model and LoRAs in a band under each picture. */
-    var multiLabel by mutableStateOf(prefs.getBoolean("multi_label", false))
+    var multiLabel by mutableStateOf(prefs.getBoolean("multi_label", true))
         private set
     fun updateMultiLabel(on: Boolean) { multiLabel = on; prefs.edit().putBoolean("multi_label", on).apply() }
 
