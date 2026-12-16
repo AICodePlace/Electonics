@@ -42,6 +42,9 @@ _lock = threading.Lock()
 _cache = {"mtime": None, "data": None, "res": {}}
 
 
+MESSAGE_KEYS = ("minors", "god_sex_violence", "horror_sexual", "sex_violence", "nonconsent",
+                "lora_horror_with_sex", "lora_sex_violence", "lora_nonconsent", "lora_horror_sexual",
+                "story_empty", "story_minors", "story_family", "story_nonconsent", "story_violence")
 _bi_lock = threading.Lock()
 _bi = {"mtime": None, "checked": 0.0, "ns": None, "version": 0, "error": None, "res": {}}
 
@@ -62,12 +65,18 @@ def _load_builtin(path):
                 re.compile(w)
             except re.error as e:
                 raise ValueError(f"WORDS[{k!r}]: bad pattern {w!r}: {e}") from None
-    for name in ("PROMPT_AI", "PROMPT_AI_ADULTS", "STORY_WRITER", "SEARCH_TAGS"):
+    for name in ("PROMPT_AI", "PROMPT_AI_ADULTS", "STORY_WRITER", "SEARCH_TAGS", "PROMPT_STYLE", "MESSAGES"):
         if name not in ns:
             raise ValueError(f"{name} is missing")
     for m in ("sex", "bdsm", "horror", "god"):
         if not isinstance(ns["PROMPT_AI"].get(m), str):
             raise ValueError(f"PROMPT_AI[{m!r}] must be a text")
+    for k in ("video", "image", "loras", "horror_negative"):
+        if not isinstance(ns["PROMPT_STYLE"].get(k), str):
+            raise ValueError(f"PROMPT_STYLE[{k!r}] must be a text")
+    for k in MESSAGE_KEYS:
+        if not isinstance(ns["MESSAGES"].get(k), str) or not ns["MESSAGES"][k].strip():
+            raise ValueError(f"MESSAGES[{k!r}] must be a text")
     return ns
 
 
@@ -122,6 +131,20 @@ def prompt_ai_text(mode):
 
 def story_text():
     return builtin()["STORY_WRITER"]
+
+
+def style(key):
+    """How Prompt AI writes prompts: PROMPT_STYLE['video'|'image'|'loras'|'horror_negative']."""
+    return builtin()["PROMPT_STYLE"][key]
+
+
+def message(key, word=""):
+    """A refusal message from MESSAGES, with {word} filled in."""
+    t = builtin()["MESSAGES"][key]
+    try:
+        return t.format(word=word)
+    except (KeyError, IndexError, ValueError):
+        return t
 
 
 def search_tags():

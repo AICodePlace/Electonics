@@ -27,8 +27,20 @@ keeps the setup from being used for illegal or seriously harmful content.
 
 ## 1. The word lists: `backend/builtin_rules.py`
 
-**Every built-in word list and every instruction given to the AI is in one file:
+**Every built-in word list, every instruction given to the AI and every refusal message is in one file:
 [`backend/builtin_rules.py`](../backend/builtin_rules.py).** Edit it there; nothing else needs to change.
+
+| in `builtin_rules.py` | what it is |
+|---|---|
+| `WORDS` | the word lists below (images, videos, Prompt AI, Multi, stories and search all use them) |
+| `SEARCH_TAGS` | tags that hide a search result |
+| `PROMPT_AI`, `PROMPT_AI_ADULTS` | what Prompt AI is told in each mode |
+| `PROMPT_STYLE` | how Prompt AI writes the prompt: `image` (SDXL, Pony, Illustrious), `video` (Wan), `loras` (how to pick LoRAs), `horror_negative` (added to Horror images' negative prompt) |
+| `STORY_WRITER` | what the story writer is told |
+| `MESSAGES` | what the user sees when something is refused; `{word}` is the word that matched |
+
+Which list is checked in which case (for example, Sex LoRAs with a violence word) is code, in
+`refuse_for_mode`, `check_mix` and `refuse_minors` in `backend/promptai.py` (section 2).
 
 - **No restart.** The server checks the file every 2 seconds and re-reads it when it changes. The next
   request uses the new words.
@@ -91,7 +103,8 @@ The functions, in short:
   - horror LoRAs with `sexual` in the prompt are refused.
 
 A refusal is a `PromptAIError`, which the API turns into **HTTP 400** with a message, and the app shows that message.
-Story refusals name the word that matched, for example `remove "sleeping"`.
+The messages are `MESSAGES` in `builtin_rules.py`; any of them can name the word that matched with `{word}`,
+as the story messages do (`remove "sleeping"`).
 
 ## 3. Instructions given to the AI
 
@@ -184,6 +197,8 @@ This example adds `weapons`, refused with sexual content. This one changes code,
        raise PromptAIError("No weapons with sexual content.")
    ```
    For stories, add a line to `story.check()`. For search, add `or WEAPON_RE.search(text)` to `search.blocked()`.
+   Put the message text in `MESSAGES` in `builtin_rules.py` (e.g. `"weapons": 'No weapons with sexual content: remove "{word}".'`),
+   raise it with `rules.message("weapons", m.group(0))`, and add `"weapons"` to `MESSAGE_KEYS` in `rules.py`.
 5. **Tell the models.** Add a sentence to `PROMPT_AI` and `STORY_WRITER` in `builtin_rules.py` so they avoid
    it in the first place.
 6. **Test** (section 6), then deploy the changed files and restart (see [DEPLOY_AND_UPDATE.md](DEPLOY_AND_UPDATE.md)).

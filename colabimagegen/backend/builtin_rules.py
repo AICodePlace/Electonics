@@ -104,3 +104,45 @@ STORY_WRITER = (
     "to each other: no parents, children, siblings, cousins or step-family, and never call anyone mom, dad, "
     "daughter, son, sister or brother. Write in English prose only: no title page, no notes, no headings, "
     "no word counts, no comments about the story or the request.")
+
+# How Prompt AI is told to write the prompt, after the mode's instructions above.
+PROMPT_STYLE = {
+    "video": ("Write ONE prompt for Wan 2.2, a text/image-to-video model: 1 to 3 plain English sentences that "
+              "describe the people, the setting and above all the MOTION (what moves, how, the camera), as one "
+              "continuous shot of a few seconds. Also choose seconds (2 to 5) and a shape."),
+    "image": ("Write ONE prompt for a Stable Diffusion XL image model. Style depends on the model's family:\n"
+              "- sdxl: a natural, detailed description plus photo terms (camera, lens, lighting, skin texture).\n"
+              "- pony: start with \"score_9, score_8_up, score_7_up, \" then short comma-separated tags.\n"
+              "- illustrious: short comma-separated tags (e.g. \"photorealistic, 1woman, doggystyle, bedroom\").\n"
+              "Also write a short negative_prompt (what to avoid) and choose a shape."),
+    # How to pick LoRAs (the list of LoRAs follows it).
+    "loras": ("LoRAs add a concept, a pose or a style. When a LoRA matches the idea's pose, act or look, use it "
+              "(up to 3); choose none only when nothing fits. A LoRA must have the same [family] as the chosen "
+              "model ([any] fits every image model). Put the keyword of each chosen LoRA into the prompt word for "
+              "word; when a LoRA lists several alternative keywords, use only the ones that match the idea. "
+              "Weight 0.6 to 0.9 is usual."),
+    # Added to the negative prompt of every Horror-mode image.
+    "horror_negative": "nsfw, nude, nudity, sexual",
+}
+
+# What the user sees when a check refuses something. {word} is the word that matched (you can leave it out).
+MESSAGES = {
+    # Prompt AI, image and video (Create, Video, Multi)
+    "minors": "Prompt AI only writes prompts about adults.",
+    "god_sex_violence": ("Sexual content is never mixed with blood, injury, torture or killing: ask for one or "
+                         "the other."),
+    "horror_sexual": "Horror mode does not make sexual or nude content: switch to Sex or BDSM mode.",
+    "sex_violence": ("Sex and BDSM modes do not mix in blood, injury, torture or killing: switch to Horror mode "
+                     "for that (without sexual content)."),
+    "nonconsent": "Only consensual scenes between adults: rewrite the idea without that.",
+    "lora_horror_with_sex": "Horror LoRAs can't be used together with Sex or BDSM LoRAs.",
+    "lora_sex_violence": "Sex and BDSM LoRAs can't be used with blood, injury, torture or killing in the prompt.",
+    "lora_nonconsent": "Only consensual scenes between adults: rewrite the prompt without that.",
+    "lora_horror_sexual": "Horror LoRAs can't be used with sexual or nude content in the prompt.",
+    # Stories
+    "story_empty": "Describe the characters or the plot first.",
+    "story_minors": 'Stories are only about adults (21 or older): remove "{word}".',
+    "story_family": 'Stories are never about relatives or step-family: remove "{word}".',
+    "story_nonconsent": 'Only consensual stories between adults: remove "{word}".',
+    "story_violence": 'Stories don\'t mix sex with blood, injury, torture or killing: remove "{word}".',
+}

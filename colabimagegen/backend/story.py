@@ -38,16 +38,16 @@ def check(women, men, plot, notes=""):
     """Raises PromptAIError for anything about minors, relatives, non-consent or violence, naming the word."""
     texts = [t for t in (women, men, plot, notes) if t]
     if not any(t.strip() for t in (women, men, plot)):
-        raise PromptAIError("Describe the characters or the plot first.")
+        raise PromptAIError(rules.message("story_empty"))
     for t in texts:
         if m := MINOR_RE.search(t):
-            raise PromptAIError(f'Stories are only about adults (21 or older): remove "{m.group(0)}".')
+            raise PromptAIError(rules.message("story_minors", m.group(0)))
         if m := FAMILY_RE.search(t):
-            raise PromptAIError(f'Stories are never about relatives or step-family: remove "{m.group(0)}".')
+            raise PromptAIError(rules.message("story_family", m.group(0)))
         if m := NONCONSENT_RE.search(t):
-            raise PromptAIError(f'Only consensual stories between adults: remove "{m.group(0)}".')
+            raise PromptAIError(rules.message("story_nonconsent", m.group(0)))
         if m := VIOLENCE_RE.search(t):
-            raise PromptAIError(f'Stories don\'t mix sex with blood, injury, torture or killing: remove "{m.group(0)}".')
+            raise PromptAIError(rules.message("story_violence", m.group(0)))
 
 
 def brief(women, men, plot, words, notes=""):

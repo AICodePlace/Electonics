@@ -28,15 +28,13 @@ def refuse_for_mode(mode, *texts):
         if not t:
             continue
         if mode == "god" and SEX_RE.search(t) and VIOLENCE_RE.search(t):
-            raise PromptAIError("Sexual content is never mixed with blood, injury, torture or killing: "
-                                "ask for one or the other.")
-        if mode == "horror" and SEX_RE.search(t):
-            raise PromptAIError("Horror mode does not make sexual or nude content: switch to Sex or BDSM mode.")
-        if mode in ("sex", "bdsm") and VIOLENCE_RE.search(t):
-            raise PromptAIError("Sex and BDSM modes do not mix in blood, injury, torture or killing: "
-                                "switch to Horror mode for that (without sexual content).")
-        if mode in ("sex", "bdsm", "god") and NONCONSENT_RE.search(t):
-            raise PromptAIError("Only consensual scenes between adults: rewrite the idea without that.")
+            raise PromptAIError(rules.message("god_sex_violence", VIOLENCE_RE.search(t).group(0)))
+        if mode == "horror" and (m := SEX_RE.search(t)):
+            raise PromptAIError(rules.message("horror_sexual", m.group(0)))
+        if mode in ("sex", "bdsm") and (m := VIOLENCE_RE.search(t)):
+            raise PromptAIError(rules.message("sex_violence", m.group(0)))
+        if mode in ("sex", "bdsm", "god") and (m := NONCONSENT_RE.search(t)):
+            raise PromptAIError(rules.message("nonconsent", m.group(0)))
 
 
 def lora_in_mode(lora, mode):
@@ -55,13 +53,13 @@ def check_mix(prompt, categories):
     cats = set(categories)
     sexual = bool(cats & {"sex", "bdsm"})
     if sexual and "horror" in cats:
-        raise PromptAIError("Horror LoRAs can't be used together with Sex or BDSM LoRAs.")
-    if sexual and VIOLENCE_RE.search(prompt or ""):
-        raise PromptAIError("Sex and BDSM LoRAs can't be used with blood, injury, torture or killing in the prompt.")
-    if sexual and NONCONSENT_RE.search(prompt or ""):
-        raise PromptAIError("Only consensual scenes between adults: rewrite the prompt without that.")
-    if "horror" in cats and SEX_RE.search(prompt or ""):
-        raise PromptAIError("Horror LoRAs can't be used with sexual or nude content in the prompt.")
+        raise PromptAIError(rules.message("lora_horror_with_sex"))
+    if sexual and (m := VIOLENCE_RE.search(prompt or "")):
+        raise PromptAIError(rules.message("lora_sex_violence", m.group(0)))
+    if sexual and (m := NONCONSENT_RE.search(prompt or "")):
+        raise PromptAIError(rules.message("lora_nonconsent", m.group(0)))
+    if "horror" in cats and (m := SEX_RE.search(prompt or "")):
+        raise PromptAIError(rules.message("lora_horror_sexual", m.group(0)))
 
 
 class PromptAIError(ValueError):
@@ -70,8 +68,8 @@ class PromptAIError(ValueError):
 
 def refuse_minors(*texts):
     for t in texts:
-        if t and MINOR_RE.search(t):
-            raise PromptAIError("Prompt AI only writes prompts about adults.")
+        if t and (m := MINOR_RE.search(t)):
+            raise PromptAIError(rules.message("minors", m.group(0)))
 
 
 def _lines(entries):
@@ -112,26 +110,11 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
     loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]
     model_lines = "\n".join(f"- {m['name']} [{family_of(m)}] {(m.get('title') or '').split(' (')[0][:70]}"
                             for m in models)
-    if video:
-        style = (
-            "Write ONE prompt for Wan 2.2, a text/image-to-video model: 1 to 3 plain English sentences that "
-            "describe the people, the setting and above all the MOTION (what moves, how, the camera), as one "
-            "continuous shot of a few seconds. Also choose seconds (2 to 5) and a shape.")
-    else:
-        style = (
-            "Write ONE prompt for a Stable Diffusion XL image model. Style depends on the model's family:\n"
-            "- sdxl: a natural, detailed description plus photo terms (camera, lens, lighting, skin texture).\n"
-            "- pony: start with \"score_9, score_8_up, score_7_up, \" then short comma-separated tags.\n"
-            "- illustrious: short comma-separated tags (e.g. \"photorealistic, 1woman, doggystyle, bedroom\").\n"
-            "Also write a short negative_prompt (what to avoid) and choose a shape.")
+    style = rules.style("video" if video else "image")
     system = (
         f"{rules.prompt_ai_text(mode)}\n\n"
         f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
-        "LoRAs add a concept, a pose or a style. When a LoRA matches the idea's pose, act or look, use it (up to 3); "
-        "choose none only when nothing fits. A LoRA must have the same "
-        "[family] as the chosen model ([any] fits every image model). Put the keyword of each chosen LoRA into "
-        "the prompt word for word; when a LoRA lists several alternative keywords, use only the ones that match "
-        "the idea. Weight 0.6 to 0.9 is usual.\n"
+        f"{rules.style('loras')}\n"
         f"LoRAs:\n{_lines(loras)}\n\n"
         + (f"The idea names these LoRAs, so they MUST be in your answer: {', '.join(l['name'] for l in named_l)}.\n\n"
            if named_l else "")
@@ -203,7 +186,7 @@ def check(text, target, candidates):
     shape = r.get("shape") if r.get("shape") in SHAPES else "portrait"
     neg = str(r.get("negative_prompt") or "").strip()
     if mode == "horror" and target == "image" and "nsfw" not in neg.lower():
-        neg = (neg + ", " if neg else "") + "nsfw, nude, nudity, sexual"
+        neg = (neg + ", " if neg else "") + rules.style("horror_negative")
     out = {"target": target, "model": model, "loras": loras, "prompt": prompt,
            "negative_prompt": neg or None,
            "shape": shape, "notes": str(r.get("notes") or "").strip()}
