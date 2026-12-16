@@ -60,6 +60,7 @@ fun StoryScreen(vm: AppViewModel) {
     val s = vm.state
     val running = vm.stories.firstOrNull { it.isRunning }
     val chat = vm.currentChatModel
+    var deleting by remember { mutableStateOf<Story?>(null) }
     val filled = vm.storyWomen.isNotBlank() || vm.storyMen.isNotBlank() || vm.storyPlot.isNotBlank()
 
     Column(
@@ -79,11 +80,19 @@ fun StoryScreen(vm: AppViewModel) {
             OutlinedTextField(vm.storyPlot, vm::updateStoryPlot, Modifier.fillMaxWidth(), minLines = 4, maxLines = 12,
                 label = { Text("Plot") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
                 placeholder = { Text("A storm closes the hotel for the night; they share a bottle of wine in the empty bar…") })
-            Text("Length (words)", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(vm.storyNotes, vm::updateStoryNotes, Modifier.fillMaxWidth(), minLines = 2, maxLines = 8,
+                label = { Text("Extra instructions (optional)") }, leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                placeholder = { Text("Told by her, in first person. Slow build, lots of dialogue, a happy ending…") })
+            Text("Length", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Story.WORDS.forEach { n ->
-                    FilterChip(vm.storyWords == n, { vm.updateStoryWords(n) }, label = { Text("$n") })
+                Story.LENGTHS.forEach { (id, label, words) ->
+                    FilterChip(vm.storyLength == id, { vm.updateStoryLength(id) }, label = { Text(label) })
                 }
+            }
+            Story.LENGTHS.firstOrNull { it.first == vm.storyLength }?.let { (_, _, words) ->
+                Text("About ${"%,d".format(words)} words. Longer stories take longer: a Long one can take 20–40 " +
+                    "minutes on a T4.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             chat?.let { m ->
                 Text("Writer: ${m.name}" + (if (m.isReady) " (ready)" else " (starts by itself; change it on the Chat tab)") +
@@ -92,19 +101,29 @@ fun StoryScreen(vm: AppViewModel) {
             }
             Button({ vm.startStory() }, Modifier.fillMaxWidth(),
                 enabled = s?.isReady == true && filled && running == null && !vm.actionBusy) {
-                IconLabel(Icons.Outlined.AutoAwesome, if (running != null) "A story is being written" else "Create a ${vm.storyWords}-word story")
+                IconLabel(Icons.Outlined.AutoAwesome, if (running != null) "A story is being written" else "Create the story")
             }
         }
         if (vm.stories.isNotEmpty()) SectionCard("Your stories", icon = Icons.Outlined.LibraryBooks) {
-            vm.stories.forEach { st -> StoryRow(vm, st) }
+            vm.stories.forEach { st -> StoryRow(vm, st) { deleting = st } }
         }
+    }
+    deleting?.let { st ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete this story?") },
+            text = { Text("\"${st.title}\" is removed from the server. Save it first if you want to keep it.") },
+            confirmButton = { TextButton({ deleting = null; vm.deleteStory(st.id) }) { Text("Delete") } },
+            dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
+        )
     }
 }
 
 @Composable
-private fun StoryRow(vm: AppViewModel, st: Story) {
+private fun StoryRow(vm: AppViewModel, st: Story, onDelete: () -> Unit) {
     val time = SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date((st.created * 1000).toLong()))
-    Column(Modifier.fillMaxWidth().clickable { vm.showStory(st.id) }.padding(vertical = 6.dp),
+    Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.weight(1f).clickable { vm.showStory(st.id) }.padding(vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(st.title.ifBlank { "Story" }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
@@ -115,6 +134,8 @@ private fun StoryRow(vm: AppViewModel, st: Story) {
         })
         if (st.isRunning) LinearProgressIndicator({ progressOf(st) }, Modifier.fillMaxWidth())
     }
+    SmallAction(Icons.Outlined.Delete, "Delete", !st.isRunning, onDelete)
+    }
 }
 
 private fun progressOf(st: Story) =
@@ -123,8 +144,9 @@ private fun progressOf(st: Story) =
 private fun statusText(st: Story) = when (st.status) {
     "waiting" -> "waiting"
     "starting" -> st.progress.ifBlank { "starting ${st.model}" }
-    "writing" -> "writing part ${st.part} of ${st.parts}"
-    "done" -> "${st.words} words asked · ${st.model}"
+    "writing" -> if (st.part == 0 || st.progress.startsWith("writing the")) st.progress.ifBlank { "writing" }
+        else "writing part ${st.part} of ${st.parts}"
+    "done" -> (Story.LENGTHS.firstOrNull { it.first == st.length }?.second ?: "${st.words} words asked") + " · ${st.model}"
     "cancelled" -> "cancelled"
     else -> "failed: ${st.error ?: ""}"
 }

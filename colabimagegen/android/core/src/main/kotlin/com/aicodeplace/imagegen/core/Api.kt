@@ -96,7 +96,8 @@ data class Batch(val id: String, val created: Double, val status: String, val co
  *  cancelled. The list gives only the start of the text; story(id) gives it all. */
 data class Story(val id: String, val created: Double, val status: String, val title: String, val women: String,
                  val men: String, val plot: String, val words: Int, val model: String, val part: Int,
-                 val parts: Int, val progress: String, val text: String, val error: String?) {
+                 val parts: Int, val progress: String, val text: String, val error: String?,
+                 val notes: String = "", val length: String? = null) {
     val isRunning get() = status in setOf("waiting", "starting", "writing")
     val wordCount get() = text.split(Regex("\\s+")).count { it.isNotBlank() }
 
@@ -106,17 +107,20 @@ data class Story(val id: String, val created: Double, val status: String, val ti
         if (women.isNotBlank()) append("Woman / women: ").append(women.trim()).append('\n')
         if (men.isNotBlank()) append("Man / men: ").append(men.trim()).append('\n')
         if (plot.isNotBlank()) append("Plot: ").append(plot.trim()).append('\n')
+        if (notes.isNotBlank()) append("Instructions: ").append(notes.trim()).append('\n')
         append('\n').append(text.trim()).append('\n')
     }
 
     companion object {
-        val WORDS = listOf(500, 1000, 2000, 3000, 4000, 5000)
+        /** Story lengths: id, label, about how many words. */
+        val LENGTHS = listOf(Triple("short", "Short", 1000), Triple("medium", "Medium", 2500), Triple("long", "Long", 5000))
         fun parse(o: JSONObject) = Story(
             id = o.optString("id"), created = o.optDouble("created"), status = o.optString("status"),
             title = o.optString("title"), women = o.optString("women"), men = o.optString("men"),
             plot = o.optString("plot"), words = o.optInt("words"), model = o.optString("model"),
             part = o.optInt("part"), parts = o.optInt("parts", 1), progress = o.optString("progress"),
-            text = o.optString("text"), error = o.str("error"),
+            text = o.optString("text"), error = o.str("error"), notes = o.optString("notes"),
+            length = o.str("length"),
         )
     }
 }
@@ -696,8 +700,9 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun cancelBatch(id: String) { request("POST", "/api/batch/${enc(id)}/cancel", JSONObject()) }
 
     // -- stories: written on the server by a chat model
-    fun startStory(women: String, men: String, plot: String, words: Int, model: String?) = Story.parse(request(
-        "POST", "/api/story", JSONObject().put("women", women).put("men", men).put("plot", plot).put("words", words)
+    fun startStory(women: String, men: String, plot: String, notes: String, length: String, model: String?) = Story.parse(request(
+        "POST", "/api/story", JSONObject().put("women", women).put("men", men).put("plot", plot).put("notes", notes)
+            .put("length", length)
             .apply { if (model != null) put("model", model) }))
     fun stories(): List<Story> = request("GET", "/api/story").optJSONArray("stories")?.let { a ->
         (0 until a.length()).map { Story.parse(a.getJSONObject(it)) } } ?: emptyList()

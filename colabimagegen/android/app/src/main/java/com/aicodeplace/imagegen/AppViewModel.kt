@@ -490,7 +490,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var storyPlot by mutableStateOf(prefs.getString("story_plot", "") ?: "")
         private set
-    var storyWords by mutableStateOf(prefs.getInt("story_words", 1000))
+    var storyNotes by mutableStateOf(prefs.getString("story_notes", "") ?: "")
+        private set
+    var storyLength by mutableStateOf(prefs.getString("story_length", "medium") ?: "medium")
         private set
     var stories by mutableStateOf<List<Story>>(emptyList())
         private set
@@ -499,13 +501,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateStoryWomen(t: String) { storyWomen = t; prefs.edit().putString("story_women", t).apply() }
     fun updateStoryMen(t: String) { storyMen = t; prefs.edit().putString("story_men", t).apply() }
     fun updateStoryPlot(t: String) { storyPlot = t; prefs.edit().putString("story_plot", t).apply() }
-    fun updateStoryWords(n: Int) { storyWords = n; prefs.edit().putInt("story_words", n).apply() }
+    fun updateStoryNotes(t: String) { storyNotes = t; prefs.edit().putString("story_notes", t).apply() }
+    fun updateStoryLength(l: String) { storyLength = l; prefs.edit().putString("story_length", l).apply() }
 
     fun startStory() = action {
         if (storyWomen.isBlank() && storyMen.isBlank() && storyPlot.isBlank())
             return@action say("Describe the characters and the plot first.")
         if (state?.isReady != true) return@action say("Start the GPU session first.")
-        val st = call { it.startStory(storyWomen, storyMen, storyPlot, storyWords, currentChatModel?.name) }
+        val st = call { it.startStory(storyWomen, storyMen, storyPlot, storyNotes, storyLength, currentChatModel?.name) }
         stories = listOf(st) + stories.filter { it.id != st.id }
         openStory = st
         say("Writing the story with ${st.model}: you can close the app and come back.")

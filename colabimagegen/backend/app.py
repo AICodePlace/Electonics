@@ -733,15 +733,17 @@ def _story_view(s, text=True):
 
 @app.post("/api/story", dependencies=[Depends(auth)])
 def start_story(body: dict = Body(...)):
-    """{women, men, plot, words: 500-5000, model?: a chat model} -> the story. It is written in parts; follow
+    """{women, men, plot, notes?: extra instructions, length: short|medium|long (or words), model?: a chat
+    model} -> the story. It is planned, then written in parts; follow
     GET /api/story/{id}. Starts the chat model if it is off (that frees the GPU of the image model)."""
     _need_gpu()
-    women, men, plot = (str(body.get(k) or "") for k in ("women", "men", "plot"))
+    women, men, plot, notes = (str(body.get(k) or "") for k in ("women", "men", "plot", "notes"))
     try:
-        story.check(women, men, plot)
+        story.check(women, men, plot, notes)
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
-    words = max(300, min(5000, int(body.get("words") or 1000)))
+    length = body.get("length") if body.get("length") in story.LENGTHS else None
+    words = story.words_for(length, body.get("words"))
     llms = {m["name"]: m for m in llm_view() if m["role"] == "chat"}
     name = body.get("model")
     if name not in llms:
@@ -756,7 +758,8 @@ def start_story(body: dict = Body(...)):
     sid = uuid.uuid4().hex[:10]
     s = STORIES[sid] = {
         "id": sid, "created": time.time(), "status": "waiting", "title": story.title_of(plot, women, men),
-        "women": women, "men": men, "plot": plot, "words": words, "model": name, "part": 0,
+        "women": women, "men": men, "plot": plot, "notes": notes, "length": length, "words": words,
+        "model": name, "part": 0,
         "parts": story.parts(words), "progress": "", "text": "", "error": None, "cancel": False,
     }
     B.last_activity = time.time()
@@ -828,27 +831,50 @@ def _run_story(sid):
             else:
                 if not s["cancel"]:
                     raise RuntimeError(f"{name} did not start in 30 minutes.")
-        done = ""
+        args = (s["women"], s["men"], s["plot"], s["words"])
+        notes = s.get("notes") or ""
+
+        def write(msgs, max_tokens, prefix):
+            """One chat call; the story text grows live as prefix + the new text."""
+            cj = _start_chat(name, msgs, {"temperature": 0.85, "num_predict": max_tokens,
+                                          "repeat_penalty": 1.08})["job"]
+            while True:
+                j = CHAT_JOBS.get(cj) or {}
+                piece = story.clean(j.get("text") or "")
+                if prefix is not None:
+                    s["text"] = (prefix + "\n\n" + piece).strip() if piece else prefix
+                if j.get("status") in ("done", "error") or s["cancel"]:
+                    break
+                time.sleep(2)
+            if j.get("status") == "error":
+                raise RuntimeError(j.get("error") or "The chat model failed.")
+            return story.clean(j.get("text") or "")
+
+        beats = None
+        if s["parts"] > 1 and not s["cancel"]:
+            s.update(status="writing", progress="planning the story")
+            beats = story.parse_outline(write(story.outline_messages(*args, s["parts"], notes), 500, None),
+                                        s["parts"])
+            s["outline"] = beats
+        done, cut = "", False
+        size = round(s["words"] / s["parts"])
         for part in range(1, s["parts"] + 1):
             if s["cancel"]:
                 break
             if B.state != "ready":
                 raise RuntimeError("The GPU session stopped.")
             s.update(status="writing", part=part, progress=f"writing part {part} of {s['parts']}")
-            msgs = story.messages(s["women"], s["men"], s["plot"], s["words"], part, s["parts"], done)
-            size = round(s["words"] / s["parts"])
-            cj = _start_chat(name, msgs, {"temperature": 0.85, "num_predict": int(size * 1.9) + 200,
-                                          "repeat_penalty": 1.08})["job"]
-            while True:
-                j = CHAT_JOBS.get(cj) or {}
-                piece = story.clean(j.get("text") or "")
-                s["text"] = (done + "\n\n" + piece).strip() if piece else done
-                if j.get("status") in ("done", "error") or s["cancel"]:
-                    break
-                time.sleep(2)
-            if j.get("status") == "error":
-                raise RuntimeError(j.get("error") or "The chat model failed.")
-            done = s["text"]
+            piece = write(story.messages(*args, part, s["parts"], done, beats, notes), int(size * 1.7) + 300, done)
+            kept = story.whole_sentences(piece)
+            cut = not story.ends_cleanly(piece)  # stopped mid-sentence by the token limit
+            done = (done + "\n\n" + kept).strip()
+            s["text"] = done
+        if not s["cancel"] and done and cut:
+            s["progress"] = "writing the ending"
+            piece = write(story.finish_messages(*args, done, notes), 450, done)
+            glue = "\n\n" if story.ends_cleanly(done) else " "  # a sentence left open goes on
+            done = (done + glue + story.whole_sentences(piece)).strip()
+            s["text"] = done
         s.update(status="cancelled" if s["cancel"] else "done", progress="")
         event("info", "chat", f"Story {'cancelled' if s['cancel'] else 'finished'}: "
                               f"{len(s['text'].split())} words")
