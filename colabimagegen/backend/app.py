@@ -37,6 +37,7 @@ import promptai  # noqa: E402
 import search  # noqa: E402
 import story  # noqa: E402
 import favs  # noqa: E402
+import jsonstore  # noqa: E402
 import rules  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
@@ -738,6 +739,8 @@ def _load_stories():
             s.update(status="error", error="The server restarted while writing.")
         if s.get("cover_status") == "making":
             s["cover_status"] = "failed: the server restarted"
+        if (s.get("illus_status") or "").startswith(("choosing", "making")):
+            s["illus_status"] = "failed: the server restarted"
     return out
 
 
@@ -775,6 +778,10 @@ def start_story(body: dict = Body(...)):
         story.check(women, men, plot, notes)
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
+    return _story_view(_create_story(women, men, plot, notes, body))
+
+
+def _create_story(women, men, plot, notes, body, **extra):
     length = body.get("length") if body.get("length") in story.LENGTHS else None
     words = story.words_for(length, body.get("words"))
     name = _story_writer(body.get("model"))
@@ -785,10 +792,102 @@ def start_story(body: dict = Body(...)):
         "model": name, "part": 0,
         "parts": story.parts(words), "progress": "", "text": "", "error": None, "cancel": False,
     }
+    s.update(extra)
     B.last_activity = time.time()
     threading.Thread(target=_run_story, args=(sid,), daemon=True).start()
     event("info", "chat", f"Story started: {words} words with {name}")
+    return s
+
+
+@app.post("/api/story/{sid}/next", dependencies=[Depends(auth)])
+def next_chapter(sid: str, body: dict = Body(default={})):
+    """{length?, notes?: what should happen in this part, model?} -> a new story: the next part, with the same
+    characters, written knowing how the previous part ended. Titled "… — Part N"; kept if the previous was."""
+    _need_gpu()
+    prev = STORIES.get(sid)
+    if not prev:
+        raise HTTPException(404, "Unknown story.")
+    if prev["status"] in story.RUNNING:
+        raise HTTPException(409, "This story is still being written.")
+    if not (prev.get("text") or "").strip():
+        raise HTTPException(400, "This story has no text yet: there is nothing to follow.")
+    notes = str(body.get("notes") or "")
+    try:
+        story.check(prev["women"], prev["men"], prev["plot"], notes)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    n = int(prev.get("part_no") or 1) + 1
+    end = " ".join((prev.get("text") or "").split()[-300:])
+    s = _create_story(prev["women"], prev["men"], prev["plot"], notes,
+                      {**body, "model": body.get("model") or prev.get("model")},
+                      title=story.chapter_title(prev.get("title"), n), series=prev.get("series") or prev["id"],
+                      part_no=n, context=end, kept=bool(prev.get("kept")))
+    if not prev.get("series"):
+        prev.update(series=prev["id"], part_no=1)
+        _save_stories()
     return _story_view(s)
+
+
+def _prompt_model():
+    return next((m["name"] for m in llm_view() if m["role"] == "prompt"), None)
+
+
+@app.post("/api/story/{sid}/illustrate", dependencies=[Depends(auth)])
+def illustrate_story(sid: str, body: dict = Body(default={})):
+    """{count?: 4-8} -> the story; Prompt AI picks moments of the story, then a Multi run makes a picture of
+    each (every check applies). `illustrations` [{p: paragraph, image}] fill in when it is done."""
+    _need_gpu()
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    if s["status"] in story.RUNNING:
+        raise HTTPException(409, "This story is still being written.")
+    if not story.paragraphs(s.get("text") or ""):
+        raise HTTPException(400, "This story has no text to illustrate.")
+    if (s.get("illus_status") or "").startswith(("choosing", "making")):
+        raise HTTPException(409, "The pictures are already being made.")
+    if any(b["status"] == "running" for b in BATCHES.values()):
+        raise HTTPException(409, "A multi generation is already running: wait for it or cancel it.")
+    if not _prompt_model():
+        raise HTTPException(400, "There is no prompt model on the server.")
+    try:
+        count = max(4, min(8, int(body.get("count") or 6)))
+    except (TypeError, ValueError):
+        count = 6
+    s["illus_status"] = "choosing the scenes"
+    threading.Thread(target=_run_illustrate, args=(sid, count), daemon=True).start()
+    event("info", "job", f"Story illustrations started: {count} pictures")
+    return _story_view(s)
+
+
+def _run_illustrate(sid, count):
+    s = STORIES[sid]
+    try:
+        paras = story.paragraphs(s["text"])
+        cj = _start_chat(_prompt_model(), story.scenes_messages(s.get("women") or "", s.get("men") or "",
+                                                                s["text"], count),
+                         {"temperature": 0.4, "num_predict": 900})["job"]
+        j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
+        if j["status"] == "error":
+            raise RuntimeError(j.get("error") or "Prompt AI failed")
+        scenes = story.parse_scenes(j.get("text") or "", len(paras), count)
+        if not scenes:
+            raise RuntimeError("Prompt AI did not pick any scenes; try again")
+        cast = "; ".join(x for x in (s.get("women"), s.get("men")) if x)[:500]
+        ideas = [f"{sc['scene']}. Characters: {cast}. All adults aged 21 or older, consensual, no text or letters."
+                 for sc in scenes]
+        s["illus_status"] = "making the pictures"
+        b = _new_batch(ideas, "sex", 1, False, None)
+        while b.get("status") == "running":
+            time.sleep(3)
+        pics = [{"p": sc["p"], "image": it["images"][0]} for sc, it in zip(scenes, b["items"])
+                if it.get("status") == "done" and it.get("images")]
+        if not pics:
+            raise RuntimeError("no picture was made")
+        s.update(illustrations=sorted(pics, key=lambda x: x["p"]), illus_status=None)
+    except Exception as e:
+        s["illus_status"] = "failed: " + str(getattr(e, "detail", None) or e)[:200]
+    _save_stories()
 
 
 def _story_writer(name):
@@ -948,7 +1047,7 @@ def _run_story(sid, more=None):
                 if not s["cancel"]:
                     raise RuntimeError(f"{name} did not start in 30 minutes.")
         args = (s["women"], s["men"], s["plot"], s["words"])
-        notes = s.get("notes") or ""
+        notes = story.with_previous(s.get("notes") or "", s.get("context") or "")
 
         def write(msgs, max_tokens, prefix, glue="\n\n"):
             """One chat call; the story text grows live as prefix + the new text."""
@@ -1783,6 +1882,115 @@ _meta_cache = {}
 
 FAVS = favs.Favs(DATA / "favorites.json")
 
+# Starter prompt templates ({slot}s are filled in the apps; a {character} slot takes one from the Cast).
+_LIGHT = ["golden hour", "soft window light", "neon night", "candlelight", "overcast daylight"]
+_CAMERA = ["35mm photo", "close-up portrait", "full body shot", "cinematic wide shot"]
+TEMPLATE_SEED = [
+    {"name": "Portrait", "kind": "image", "mode": "any",
+     "prompt": "{character}, {outfit}, in {place}, {light}, {camera}, photorealistic, sharp focus",
+     "slots": {"outfit": ["a black evening dress", "a white shirt", "lingerie", "a leather jacket"],
+               "place": ["a hotel room", "a rooftop bar", "a beach", "a library"], "light": _LIGHT, "camera": _CAMERA}},
+    {"name": "Couple", "kind": "image", "mode": "sex",
+     "prompt": "{character} and {partner}, adults, {action}, in {place}, {light}, {camera}, photorealistic",
+     "slots": {"partner": ["a tall man in his thirties", "a woman in her thirties"],
+               "action": ["embracing", "kissing", "dancing close"],
+               "place": ["a candlelit bedroom", "a hotel suite", "a beach at sunset"], "light": _LIGHT, "camera": _CAMERA}},
+    {"name": "Leather and lace", "kind": "image", "mode": "bdsm",
+     "prompt": "{character}, consenting adult, {outfit}, in {place}, {light}, {camera}, photorealistic",
+     "slots": {"outfit": ["black leather harness", "a latex corset", "lace and cuffs"],
+               "place": ["a dark studio", "a red-lit room"], "light": ["dramatic rim light", "red neon", "candlelight"],
+               "camera": _CAMERA}},
+    {"name": "Haunted place", "kind": "image", "mode": "horror",
+     "prompt": "{place}, {thing}, {light}, eerie atmosphere, {camera}, photorealistic",
+     "slots": {"place": ["an abandoned hospital corridor", "a foggy forest", "an old church"],
+               "thing": ["a shadow at the end", "a flickering lamp", "an open door"],
+               "light": ["moonlight", "flashlight beam", "green fog"], "camera": _CAMERA}},
+    {"name": "Slow scene", "kind": "video", "mode": "any",
+     "prompt": "{character} {action} in {place}, {light}, slow camera {move}",
+     "slots": {"action": ["turns and smiles", "walks toward the camera", "lets her hair down"],
+               "place": ["a sunlit room", "a city street at night", "a beach"], "light": _LIGHT,
+               "move": ["push-in", "orbit", "pan"]}},
+]
+PRESET_SEED = [
+    {"name": "Her point of view", "text": "Write in the first person, from her point of view."},
+    {"name": "Slow build", "text": "A slow build: plenty of tension and flirting before anything happens."},
+    {"name": "Lots of dialogue", "text": "Lots of dialogue; let the characters talk."},
+]
+CAST = jsonstore.JsonList(DATA / "characters.json")
+TEMPLATES = jsonstore.JsonList(DATA / "templates.json", seed=TEMPLATE_SEED)
+PRESETS = jsonstore.JsonList(DATA / "presets.json", seed=PRESET_SEED)
+
+
+def _clean_template(t):
+    name = " ".join(str(t.get("name") or "").split())[:60]
+    prompt = str(t.get("prompt") or "").strip()[:2000]
+    if not name or not prompt:
+        raise HTTPException(400, "A template needs a name and a prompt.")
+    for txt in [prompt] + [str(v) for vs in (t.get("slots") or {}).values() for v in (vs or [])]:
+        if m := story.MINOR_RE.search(txt):
+            raise HTTPException(400, f'Templates are for adults only ("{m.group(0)}").')
+    slots = {k: [str(v)[:200] for v in ((t.get("slots") or {}).get(k) or [])][:30] for k in story.slots_of(prompt)}
+    out = {"name": name, "prompt": prompt, "slots": slots,
+           "kind": t.get("kind") if t.get("kind") in ("image", "video") else "image",
+           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "horror", "god", "any") else "any"}
+    for k in ("negative", "model", "size", "shape"):
+        if t.get(k):
+            out[k] = str(t[k])[:1000]
+    if isinstance(t.get("loras"), dict):
+        out["loras"] = {str(k): float(v) for k, v in t["loras"].items()}
+    if t.get("id"):
+        out["id"] = str(t["id"])
+    return out
+
+
+def _clean_character(c):
+    try:
+        c = story.validate_character(c)
+        story.check(story.character_text(c), "", "")
+    except (ValueError, promptai.PromptAIError) as e:
+        raise HTTPException(400, str(e))
+    return c
+
+
+def _clean_preset(p):
+    name = " ".join(str(p.get("name") or "").split())[:60]
+    text = str(p.get("text") or "").strip()[:2000]
+    if not name or not text:
+        raise HTTPException(400, "A preset needs a name and its instructions.")
+    try:
+        story.check(text, "", "")
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    return {"name": name, "text": text, **({"id": str(p["id"])} if p.get("id") else {})}
+
+
+def _crud(path, store, clean, what):
+    """GET /api/<path> -> {<path>: [...]}; POST adds a record (or replaces the one with its id); DELETE /<id>."""
+    def _list():
+        return {path: store.list()}
+
+    def _save(body: dict = Body(...)):
+        item = clean(body)
+        if item.get("id") and not store.get(item["id"]):
+            raise HTTPException(404, f"Unknown {what}.")
+        return store.upsert(item)
+
+    def _delete(iid: str):
+        if not store.delete(iid):
+            raise HTTPException(404, f"Unknown {what}.")
+        return {"ok": True}
+
+    app.add_api_route(f"/api/{path}", _list, methods=["GET"], dependencies=[Depends(auth)], name=f"list_{path}")
+    app.add_api_route(f"/api/{path}", _save, methods=["POST"], dependencies=[Depends(auth)], name=f"save_{path}")
+    app.add_api_route(f"/api/{path}/{{iid}}", _delete, methods=["DELETE"], dependencies=[Depends(auth)],
+                      name=f"delete_{path}")
+
+
+_crud("characters", CAST, _clean_character, "character")
+_crud("templates", TEMPLATES, _clean_template, "template")
+_crud("presets", PRESETS, _clean_preset, "preset")
+
+
 
 def image_meta(p: Path):
     key = (p.name, p.stat().st_mtime)
@@ -1881,9 +2089,12 @@ def delete_image(name: str):
 def _delete_image_files(name):
     p = image_path(name)
     FAVS.discard(name)
-    covers = [s for s in STORIES.values() if s.get("cover") == name]
-    for s in covers:  # a story whose cover this was shows none
-        s["cover"] = None
+    covers = [s for s in STORIES.values()
+              if s.get("cover") == name or any(i.get("image") == name for i in s.get("illustrations") or [])]
+    for s in covers:  # a story whose cover (or illustration) this was shows none
+        if s.get("cover") == name:
+            s["cover"] = None
+        s["illustrations"] = [i for i in s.get("illustrations") or [] if i.get("image") != name] or None
     if covers:
         _save_stories()
     p.unlink()
