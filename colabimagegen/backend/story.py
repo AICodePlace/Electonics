@@ -197,6 +197,12 @@ def patch(s, body):
             s["prev_text"], s["text"], s["edited"] = s.get("text") or "", new, time.time()
         if "bookmark" not in body and s.get("bookmark") is not None:
             _clamp_bookmark(s, s["bookmark"])
+    if body.get("restore"):
+        if not s.get("prev_text"):
+            raise ValueError("There is no previous version to restore.")
+        s["text"], s["prev_text"], s["edited"] = s["prev_text"], s.get("text") or "", time.time()
+        if "bookmark" not in body and s.get("bookmark") is not None:
+            _clamp_bookmark(s, s["bookmark"])
     if "kept" in body:
         s["kept"] = bool(body["kept"])
     if "bookmark" in body:
@@ -204,8 +210,24 @@ def patch(s, body):
     return s
 
 
-def prune(stories, limit=30):
-    """The records to keep on disk: every kept story, plus the newest `limit` of the others."""
+def prune(stories, limit=None):
+    """The records to keep on disk: every kept story, plus the newest `limit` of the others (None: all)."""
+    if limit is None:
+        return list(stories)
     kept = [s for s in stories if s.get("kept")]
     rest = sorted((s for s in stories if not s.get("kept")), key=lambda s: -s.get("created", 0))[:limit]
     return kept + rest
+
+
+def cover_idea(s):
+    """The Multi idea for a story's cover picture: the characters and the plot, never the story text."""
+    parts = ["A cover picture for an erotic story, all adults aged 21 or older, consensual, no text or letters."]
+    if (s.get("title") or "").strip():
+        parts.append("Title mood: " + s["title"].strip())
+    if (s.get("women") or "").strip():
+        parts.append("Woman / women (adults, 21+): " + " ".join(s["women"].split()))
+    if (s.get("men") or "").strip():
+        parts.append("Man / men (adults, 21+): " + " ".join(s["men"].split()))
+    if (s.get("plot") or "").strip():
+        parts.append("Scene from the plot: " + " ".join(s["plot"].split())[:600])
+    return " ".join(parts)

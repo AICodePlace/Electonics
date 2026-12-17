@@ -46,11 +46,44 @@ class Patch(unittest.TestCase):
                 story.patch(rec(status=st), {"title": "x"})
 
 
+class Restore(unittest.TestCase):
+    def test_restore_swaps(self):
+        s = story.patch(rec(), {"text": "new"})
+        story.patch(s, {"restore": True})
+        self.assertEqual(s["text"], "p1\n\np2\n\np3")
+        self.assertEqual(s["prev_text"], "new")
+        story.patch(s, {"restore": True})
+        self.assertEqual(s["text"], "new")
+
+    def test_restore_without_previous_refused(self):
+        with self.assertRaises(ValueError):
+            story.patch(rec(), {"restore": True})
+
+    def test_restore_clamps_bookmark(self):
+        s = story.patch(rec(), {"text": "one"})
+        story.patch(s, {"bookmark": 0})
+        s["prev_text"] = "a"
+        s["bookmark"] = 5
+        story.patch(s, {"restore": True})
+        self.assertEqual(s["bookmark"], 0)
+
+
+class CoverIdea(unittest.TestCase):
+    def test_uses_characters_and_plot(self):
+        idea = story.cover_idea({"title": "T", "women": "Ana, 30", "men": "Leo, 33", "plot": "storm"})
+        for part in ("Ana, 30", "Leo, 33", "storm", "21"):
+            self.assertIn(part, idea)
+
+
 class Prune(unittest.TestCase):
+    def test_no_limit_keeps_all(self):
+        recs = [{"id": f"u{i}", "created": i, "kept": False} for i in range(100)]
+        self.assertEqual(len(story.prune(recs, None)), 100)
+
     def test_kept_never_pruned(self):
         recs = [{"id": f"u{i}", "created": i, "kept": False} for i in range(40)]
         recs += [{"id": f"k{i}", "created": -i, "kept": True} for i in range(3)]
-        out = story.prune(recs)
+        out = story.prune(recs, 30)
         ids = {r["id"] for r in out}
         self.assertEqual(len(out), 33)
         self.assertTrue({"k0", "k1", "k2"} <= ids)
