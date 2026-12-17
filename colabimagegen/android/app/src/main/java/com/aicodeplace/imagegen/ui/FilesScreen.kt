@@ -19,15 +19,18 @@ import com.aicodeplace.imagegen.Tab
 @Composable
 fun FilesScreen(vm: AppViewModel) {
     val stories = vm.mode != "horror"  // no sex stories in horror mode
-    val view = if (stories && vm.tab == Tab.LIBRARY) Tab.LIBRARY else Tab.GALLERY
+    val view = if (vm.tab == Tab.CAST) Tab.CAST else if (stories && vm.tab == Tab.LIBRARY) Tab.LIBRARY else Tab.GALLERY
     Column(Modifier.fillMaxSize()) {
-        if (stories && !(view == Tab.LIBRARY && vm.libraryStory != null)) {
+        if (!(view == Tab.LIBRARY && vm.libraryStory != null)) {
+            val views = listOfNotNull(Tab.GALLERY to "Gallery", if (stories) Tab.LIBRARY to "Stories" else null, Tab.CAST to "Cast")
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                listOf(Tab.GALLERY to "Gallery", Tab.LIBRARY to "Stories").forEachIndexed { i, (t, label) ->
-                    SegmentedButton(view == t, { vm.openFilesView(t) }, SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                views.forEachIndexed { i, (t, label) ->
+                    SegmentedButton(view == t, { vm.openFilesView(t) }, SegmentedButtonDefaults.itemShape(i, views.size)) { Text(label) }
                 }
             }
         }
-        Box(Modifier.weight(1f)) { if (view == Tab.GALLERY) GalleryScreen(vm) else LibraryScreen(vm) }
+        Box(Modifier.weight(1f)) {
+            when (view) { Tab.GALLERY -> GalleryScreen(vm); Tab.CAST -> CastScreen(vm); else -> LibraryScreen(vm) }
+        }
     }
 }

@@ -126,7 +126,7 @@ fun App(vm: AppViewModel) {
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
-                        selected = vm.tab == t || (t == Tab.GALLERY && vm.tab == Tab.LIBRARY),
+                        selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST)),
                         onClick = { if (t == Tab.GALLERY) vm.openFiles() else vm.tab = t }, alwaysShowLabel = labels,
                         icon = { Icon(icon, null) },
                         label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
@@ -146,7 +146,7 @@ fun App(vm: AppViewModel) {
                 Tab.MULTI -> MultiScreen(vm)
                 Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
-                Tab.GALLERY, Tab.LIBRARY -> FilesScreen(vm)
+                Tab.GALLERY, Tab.LIBRARY, Tab.CAST -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }
         }

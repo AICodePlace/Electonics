@@ -283,4 +283,29 @@ class ApiTest {
         assertTrue(ImageInfo.parse(JSONObject("""{"name":"a.png","time":1,"meta":{},"fav":true}""")).fav)
         assertFalse(ImageInfo.parse(JSONObject("""{"name":"a.png","time":1,"meta":{}}""")).fav)
     }
+
+    @Test
+    fun storySeriesAndIllustrations() {
+        val st = Story.parse(JSONObject("""{"id":"a","status":"done","text":"x","series":"s1","part_no":2,
+            "illustrations":[{"p":1,"image":"i.png"},{"p":"bad"}],"illus_status":"making the pictures"}"""))
+        assertEquals("s1", st.series)
+        assertEquals(2, st.partNo)
+        assertEquals(listOf(Illustration(1, "i.png")), st.illustrations)
+        assertEquals("making the pictures", st.illusStatus)
+        assertTrue(Story.parse(JSONObject("""{"id":"b","status":"done","text":"x"}""")).illustrations.isEmpty())
+    }
+
+    @Test
+    fun castAndTemplates() {
+        val c = CastMember.parse(JSONObject("""{"id":"c1","name":"Elena","gender":"woman","age":32,"looks":"tall","personality":"","style":"red dresses"}"""))
+        assertEquals("Elena, 32, woman: tall; wears red dresses", c.text)
+        assertEquals(32, c.toJson().getInt("age"))
+        assertEquals("Elena, 32 in a bar", fillTemplate("{character} in {place}, {light}", mapOf("character" to "Elena, 32", "place" to "a bar")))
+        assertEquals("photo, sharp", fillTemplate("photo, {a}, {b}, sharp", emptyMap()))
+        assertEquals(listOf("a", "b"), templateSlots("x {a} y {b} {a}"))
+        val t = PromptTemplate.parse(JSONObject("""{"id":"t","name":"P","kind":"video","mode":"any","prompt":"{x}","slots":{"x":["1","2"]},"loras":{"l":0.5}}"""))
+        assertEquals(listOf("1", "2"), t.slots["x"])
+        assertEquals(0.5, t.loras["l"]!!, 0.0)
+        assertEquals("video", t.kind)
+    }
 }

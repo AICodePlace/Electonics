@@ -17,6 +17,9 @@ import com.aicodeplace.imagegen.core.MODES
 import com.aicodeplace.imagegen.core.SearchItem
 import com.aicodeplace.imagegen.core.Batch
 import com.aicodeplace.imagegen.core.Story
+import com.aicodeplace.imagegen.core.CastMember
+import com.aicodeplace.imagegen.core.PromptTemplate
+import com.aicodeplace.imagegen.core.StoryPreset
 import com.aicodeplace.imagegen.core.splitIdeas
 import com.aicodeplace.imagegen.core.SearchVersion
 import com.aicodeplace.imagegen.core.modeLabel
@@ -47,7 +50,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, GALLERY, LIBRARY, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, GALLERY, LIBRARY, CAST, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -557,9 +560,71 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // -- the Files tab: Gallery or Stories, whichever was open last
     fun openFiles() {
-        tab = if (mode != "horror" && prefs.getString("files_view", "GALLERY") == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
+        val v = prefs.getString("files_view", "GALLERY")
+        tab = if (v == "CAST") Tab.CAST else if (mode != "horror" && v == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
+        if (tab == Tab.CAST) loadExtras()
     }
-    fun openFilesView(t: Tab) { tab = t; prefs.edit().putString("files_view", t.name).apply() }
+    fun openFilesView(t: Tab) { tab = t; prefs.edit().putString("files_view", t.name).apply(); if (t == Tab.CAST) loadExtras() }
+
+    // -- the Cast, prompt templates and story presets (on the server, shared with the web app); null until loaded
+    var cast by mutableStateOf<List<CastMember>?>(null)
+        private set
+    var templates by mutableStateOf<List<PromptTemplate>?>(null)
+        private set
+    var presets by mutableStateOf<List<StoryPreset>?>(null)
+        private set
+
+    fun loadExtras(force: Boolean = false) = viewModelScope.launch {
+        if (client == null || (!force && cast != null && templates != null && presets != null)) return@launch
+        try {
+            cast = call { it.cast() }; templates = call { it.templates() }; presets = call { it.presets() }
+        } catch (e: Exception) { say(errorText(e)) }
+    }
+    private suspend fun reloadExtras() {
+        cast = call { it.cast() }; templates = call { it.templates() }; presets = call { it.presets() }
+    }
+    fun saveCastMember(c: CastMember, done: () -> Unit = {}) = action {
+        call { it.saveCastMember(c) }; reloadExtras(); say(if (c.id != null) "Character saved" else "Added to the Cast"); done()
+    }
+    fun deleteCastMember(id: String) = action { call { it.deleteCastMember(id) }; reloadExtras(); say("Character deleted") }
+    fun saveTemplate(t: PromptTemplate, done: () -> Unit = {}) = action { call { it.saveTemplate(t) }; reloadExtras(); say("Template saved"); done() }
+    fun deleteTemplate(id: String) = action { call { it.deleteTemplate(id) }; reloadExtras(); say("Template deleted") }
+    fun savePreset(name: String, text: String, done: () -> Unit = {}) = action {
+        call { it.savePreset(name, text) }; reloadExtras(); say("Preset saved"); done()
+    }
+    fun deletePreset(id: String) = action { call { it.deletePreset(id) }; reloadExtras(); say("Preset deleted") }
+
+    /** A filled-in template into Create (with its model, LoRAs, negative and shape when it has them). */
+    fun useTemplateForImage(prompt: String, t: PromptTemplate) = updateDraft(draft.copy(prompt = prompt,
+        negative = t.negative ?: draft.negative, model = t.model ?: draft.model, loras = t.loras.ifEmpty { draft.loras },
+        size = SizePreset.entries.firstOrNull { it.name == t.size } ?: draft.size))
+    fun useTemplateForVideo(prompt: String, t: PromptTemplate) = updateVideoDraft(videoDraft.copy(prompt = prompt,
+        negative = t.negative ?: videoDraft.negative, model = t.model ?: videoDraft.model, loras = t.loras.ifEmpty { videoDraft.loras },
+        shape = VideoShape.entries.firstOrNull { it.name == t.shape } ?: videoDraft.shape))
+
+    /** Viewer → Story tab, with the plot started from the picture's prompt. */
+    fun storyFromPicture(prompt: String) {
+        updateStoryPlot("Inspired by this picture: " + prompt.trim())
+        viewer = null; openStory = null; tab = Tab.STORY
+        say("The plot starts from the picture: add the characters and write the story.")
+    }
+
+    /** The next part, as a new story with the same characters (it knows how this part ended). */
+    fun nextChapter(id: String, length: String, notes: String) = action {
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        val st = call { it.nextChapter(id, length, notes) }
+        stories = listOf(st) + stories.filter { it.id != st.id }
+        if (libraryStory != null) libraryStory = st else openStory = st
+        watch(WatchItem("story", st.id, st.title))
+        say("Writing ${st.title}: you can close the app and come back.")
+    }
+
+    /** Pictures for 4–8 moments of the story, shown between its paragraphs. */
+    fun illustrate(id: String, count: Int) = action {
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        putStory(call { it.illustrate(id, count) }, open = false)
+        say("Choosing the scenes, then making the pictures: they appear in the story when ready.")
+    }
 
     // -- the Library: kept stories, edited, exported and bookmarked
     /** The story open in the Library tab, or null for the Library list. */
@@ -630,7 +695,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         libraryStory?.let { o ->
             val listed = stories.firstOrNull { it.id == o.id }
-            if (o.isRunning || o.coverStatus == "making" || listed?.status != o.status || listed?.coverStatus != o.coverStatus)
+            if (o.isRunning || o.coverStatus == "making" || o.illustrating || listed?.status != o.status
+                || listed?.coverStatus != o.coverStatus || listed?.illusStatus != o.illusStatus)
                 runCatching { call { it.story(o.id) } }.onSuccess { if (libraryStory?.id == it.id) libraryStory = it }
         }
     }

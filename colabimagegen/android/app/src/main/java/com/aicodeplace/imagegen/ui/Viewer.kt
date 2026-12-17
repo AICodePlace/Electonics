@@ -69,6 +69,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
     val pager = rememberPagerState(initialPage = start.coerceIn(0, (names.size - 1).coerceAtLeast(0))) { names.size }
     var zoomed by remember { mutableStateOf(false) }
     var showInfo by remember { mutableStateOf(false) }
+    var saveTpl by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val current = names.getOrNull(pager.currentPage)
@@ -176,6 +177,11 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                                 ).forEach {
                                     Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                                 }
+                                Row(Modifier.padding(top = 8.dp)) {
+                                    TextButton({ showInfo = false; saveTpl = true }) { Text("Save as template") }
+                                    if (!isVideoName(current) && info.prompt.isNotBlank())
+                                        TextButton({ showInfo = false; vm.storyFromPicture(info.prompt) }) { Text("Write a story") }
+                                }
                             }
                         }
                     }
@@ -185,6 +191,10 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                 },
                 dismissButton = { TextButton({ showInfo = false }) { Text("Close") } },
             )
+        }
+        if (saveTpl && current != null) vm.info(current)?.let { info ->
+            SaveTemplateDialog(vm, com.aicodeplace.imagegen.core.PromptTemplate(null, "", if (isVideoName(current)) "video" else "image",
+                vm.mode, info.prompt, negative = info.negativePrompt, model = info.model, loras = info.loras.toMap())) { saveTpl = false }
         }
         if (confirmDelete && current != null) {
             AlertDialog(

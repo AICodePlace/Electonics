@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -274,6 +276,7 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                     IconLabel(Icons.Outlined.AddPhotoAlternate, if (st.cover != null) "New cover" else "Make cover")
                 }
             }
+            if (!st.isRunning && paras.isNotEmpty()) StoryExtras(vm, st)
             if (!st.isRunning && paras.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(st.bookmark?.let { "Bookmark: ${it + 1} of ${paras.size}" } ?: "No bookmark yet",
                     Modifier.weight(1f), style = small, color = muted)
@@ -311,10 +314,21 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                 itemsIndexed(paras) { i, p ->
                     val marked = i == st.bookmark
                     val size = SIZES[vm.readSize]
-                    Text(p, Modifier.fillMaxWidth()
-                        .background(if (marked) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                        color = pageFg, fontSize = size.sp, lineHeight = (size * SPACINGS[vm.readSpacing].second).sp)
+                    Column {
+                        Text(p, Modifier.fillMaxWidth()
+                            .background(if (marked) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = pageFg, fontSize = size.sp, lineHeight = (size * SPACINGS[vm.readSpacing].second).sp)
+                        st.illustrations.filter { it.p == i }.forEach { ill ->
+                            vm.client?.let { c ->
+                                AsyncImage(model = c.imageUrl(ill.image), imageLoader = vm.imageLoader, contentDescription = "Picture",
+                                    contentScale = ContentScale.FillWidth,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { vm.viewer = st.illustrations.map { it.image } to st.illustrations.indexOf(ill) })
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -365,4 +379,61 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
             }
         },
     )
+}
+
+/** Next chapter (a new story that follows this one) and Illustrate (pictures between the paragraphs). */
+@Composable
+private fun StoryExtras(vm: AppViewModel, st: Story) {
+    val ready = vm.state?.isReady == true
+    val small = MaterialTheme.typography.bodySmall
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var next by remember { mutableStateOf(false) }
+    var len by remember { mutableStateOf("medium") }
+    var notes by remember { mutableStateOf("") }
+    var illus by remember { mutableStateOf(false) }
+    var count by remember { mutableStateOf(6) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(st.partNo?.let { "Part $it of a series." } ?: "Write what happens next as a new story.", Modifier.weight(1f), style = small, color = muted)
+        TextButton({ next = true }, enabled = ready && !vm.actionBusy && vm.stories.none { it.isRunning }) {
+            IconLabel(Icons.AutoMirrored.Outlined.PlaylistAdd, "Next chapter")
+        }
+    }
+    val failed = st.illusStatus?.startsWith("failed") == true
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(when {
+            st.illustrating -> st.illusStatus!!.replaceFirstChar { it.uppercase() } + "…"
+            failed -> "Pictures ${st.illusStatus}"
+            st.illustrations.isNotEmpty() -> "${st.illustrations.size} picture${if (st.illustrations.size == 1) "" else "s"} in the story"
+            ready -> "Pictures for the story's best moments."
+            else -> "Start the GPU session to illustrate."
+        }, Modifier.weight(1f), style = small, color = if (failed) MaterialTheme.colorScheme.error else muted)
+        TextButton({ illus = true }, enabled = ready && !vm.actionBusy && !st.illustrating) {
+            IconLabel(Icons.Outlined.Collections, if (st.illustrations.isNotEmpty()) "Redo" else "Illustrate")
+        }
+    }
+    if (next) AlertDialog({ next = false }, title = { Text("Next chapter") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("A new story with the same characters; the AI knows how this part ended." +
+                    if (st.kept) " It is kept in Files → Stories too." else "", style = small, color = muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Story.LENGTHS.forEach { (id, label, _) -> FilterChip(len == id, { len = id }, label = { Text(label) }) }
+                }
+                OutlinedTextField(notes, { notes = it }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("What should happen (optional)") })
+            }
+        },
+        confirmButton = { TextButton({ next = false; vm.nextChapter(st.id, len, notes) }) { Text("Write it") } },
+        dismissButton = { TextButton({ next = false }) { Text("Cancel") } })
+    if (illus) AlertDialog({ illus = false }, title = { Text("Illustrate the story") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Prompt AI picks moments of the story, then a Multi run makes one picture each (every check applies). " +
+                    "They show between the paragraphs and are in the Gallery too.", style = small, color = muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (4..8).forEach { n -> FilterChip(count == n, { count = n }, label = { Text("$n") }) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ illus = false; vm.illustrate(st.id, count) }) { Text("Make them") } },
+        dismissButton = { TextButton({ illus = false }) { Text("Cancel") } })
 }

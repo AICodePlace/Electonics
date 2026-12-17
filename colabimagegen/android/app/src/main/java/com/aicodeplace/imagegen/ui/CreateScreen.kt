@@ -83,6 +83,8 @@ fun CreateScreen(vm: AppViewModel) {
             }
         }
 
+        TemplatesButton(vm, "image", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "image", vm.mode, d.prompt,
+            negative = d.negative, model = d.model, loras = d.loras, size = d.size.name)) { p, t -> vm.useTemplateForImage(p, t) }
         OutlinedTextField(
             d.prompt, { vm.updateDraft(d.copy(prompt = it)) }, Modifier.fillMaxWidth(),
             label = { Text("Prompt") }, minLines = 4,

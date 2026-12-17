@@ -62,6 +62,7 @@ fun MultiScreen(vm: AppViewModel) {
                 "which writes the prompt and picks the model and LoRAs, then the picture is made. It all runs on " +
                 "your server: close the app and come back later, the pictures are in the gallery.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            TemplatesButton(vm, "image") { p, _ -> vm.updateMultiText((if (vm.multiText.isBlank()) "" else vm.multiText.trim() + "\n\n") + p) }
             OutlinedTextField(vm.multiText, vm::updateMultiText, Modifier.fillMaxWidth(), minLines = 8, maxLines = 20,
                 label = { Text("Ideas") },
                 placeholder = { Text("a redhead in red latex on a leather sofa\n\na zombie bride in a foggy graveyard\n\n…") })

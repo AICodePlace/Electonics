@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import com.aicodeplace.imagegen.Tab
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -74,15 +76,18 @@ fun StoryScreen(vm: AppViewModel) {
             OutlinedTextField(vm.storyWomen, vm::updateStoryWomen, Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
                 label = { Text("Woman / women") }, leadingIcon = { Icon(Icons.Outlined.Female, null) },
                 placeholder = { Text("Elena, 32, tall brunette, green eyes, confident hotel manager…") })
+            Row(Modifier.fillMaxWidth()) { Spacer(Modifier.weight(1f)); CastPickerButton(vm, "woman", vm.storyWomen, vm::updateStoryWomen) }
             OutlinedTextField(vm.storyMen, vm::updateStoryMen, Modifier.fillMaxWidth(), minLines = 3, maxLines = 8,
                 label = { Text("Man / men") }, leadingIcon = { Icon(Icons.Outlined.Male, null) },
                 placeholder = { Text("Marco, 35, broad shoulders, quiet, a chef at the hotel…") })
+            Row(Modifier.fillMaxWidth()) { Spacer(Modifier.weight(1f)); CastPickerButton(vm, "man", vm.storyMen, vm::updateStoryMen) }
             OutlinedTextField(vm.storyPlot, vm::updateStoryPlot, Modifier.fillMaxWidth(), minLines = 4, maxLines = 12,
                 label = { Text("Plot") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
                 placeholder = { Text("A storm closes the hotel for the night; they share a bottle of wine in the empty bar…") })
             OutlinedTextField(vm.storyNotes, vm::updateStoryNotes, Modifier.fillMaxWidth(), minLines = 2, maxLines = 8,
                 label = { Text("Extra instructions (optional)") }, leadingIcon = { Icon(Icons.Outlined.Tune, null) },
                 placeholder = { Text("Told by her, in first person. Slow build, lots of dialogue, a happy ending…") })
+            PresetRow(vm, vm.storyNotes, vm::updateStoryNotes)
             Text("Length", style = MaterialTheme.typography.bodySmall)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Story.LENGTHS.forEach { (id, label, words) ->
@@ -105,7 +110,14 @@ fun StoryScreen(vm: AppViewModel) {
             }
         }
         if (vm.stories.isNotEmpty()) SectionCard("Your stories", icon = Icons.Outlined.LibraryBooks) {
-            vm.stories.forEach { st -> StoryRow(vm, st) { deleting = st } }
+            // Kept stories live in Files → Stories; this list is the new and unsorted ones.
+            val kept = vm.stories.count { it.kept }
+            if (kept > 0) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$kept kept ${if (kept == 1) "story is" else "stories are"} in Files → Stories.", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton({ vm.openFilesView(Tab.LIBRARY) }) { Text("Open") }
+            }
+            vm.stories.filter { !it.kept }.forEach { st -> StoryRow(vm, st) { deleting = st } }
         }
     }
     deleting?.let { st ->

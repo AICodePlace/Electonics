@@ -101,7 +101,12 @@ data class Story(val id: String, val created: Double, val status: String, val ti
                  /** In the Library (never removed by the server); the bookmarked paragraph; when last edited. */
                  val kept: Boolean = false, val bookmark: Int? = null, val edited: Double? = null,
                  /** The cover picture (a gallery name); "making" or "failed: …"; an edit that can be restored. */
-                 val cover: String? = null, val coverStatus: String? = null, val hasPrevious: Boolean = false) {
+                 val cover: String? = null, val coverStatus: String? = null, val hasPrevious: Boolean = false,
+                 /** Next chapters share a series (the first part's id); part 1, 2, … */
+                 val series: String? = null, val partNo: Int? = null,
+                 /** Pictures between the paragraphs; "choosing the scenes" / "making the pictures" / "failed: …". */
+                 val illustrations: List<Illustration> = emptyList(), val illusStatus: String? = null) {
+    val illustrating get() = illusStatus?.let { it.startsWith("choosing") || it.startsWith("making") } == true
     val isRunning get() = status in setOf("waiting", "starting", "writing")
     /** The paragraphs, as the server counts them for bookmarks (split on blank lines). */
     val paragraphs: List<String> get() = text.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -135,8 +140,83 @@ data class Story(val id: String, val created: Double, val status: String, val ti
             bookmark = if (o.has("bookmark") && !o.isNull("bookmark")) o.optInt("bookmark") else null,
             edited = if (o.has("edited") && !o.isNull("edited")) o.optDouble("edited") else null,
             cover = o.str("cover"), coverStatus = o.str("cover_status"), hasPrevious = !o.str("prev_text").isNullOrEmpty(),
+            series = o.str("series"), partNo = if (o.has("part_no") && !o.isNull("part_no")) o.optInt("part_no") else null,
+            illustrations = o.optJSONArray("illustrations")?.let { a ->
+                (0 until a.length()).mapNotNull { i ->
+                    a.optJSONObject(i)?.let { x ->
+                        val p = x.opt("p")
+                        if (p is Number && x.optString("image").isNotEmpty()) Illustration(p.toInt(), x.optString("image")) else null
+                    }
+                }
+            } ?: emptyList(),
+            illusStatus = o.str("illus_status"),
         )
     }
+}
+
+/** A picture shown after paragraph [p] of a story. */
+data class Illustration(val p: Int, val image: String)
+
+/** A Cast character (21 or older), kept on the server. */
+data class CastMember(val id: String?, val name: String, val gender: String, val age: Int,
+                      val looks: String = "", val personality: String = "", val style: String = "") {
+    /** "Elena, 32, woman: tall; confident; wears …", as the server's story.character_text. */
+    val text: String get() {
+        val rest = listOf(looks, personality, if (style.isNotBlank()) "wears $style" else "").filter { it.isNotBlank() }.joinToString("; ")
+        return "$name, $age, $gender" + if (rest.isNotEmpty()) ": $rest" else ""
+    }
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("gender", gender).put("age", age)
+        .put("looks", looks).put("personality", personality).put("style", style).also { if (id != null) it.put("id", id) }
+
+    companion object {
+        fun parse(o: JSONObject) = CastMember(o.str("id"), o.optString("name"), o.optString("gender", "woman"),
+            o.optInt("age", 30), o.optString("looks"), o.optString("personality"), o.optString("style"))
+    }
+}
+
+/** A prompt template: {slot}s filled from short lists; a {character} slot takes someone from the Cast. */
+data class PromptTemplate(val id: String?, val name: String, val kind: String, val mode: String, val prompt: String,
+                          val slots: Map<String, List<String>> = emptyMap(), val negative: String? = null,
+                          val model: String? = null, val loras: Map<String, Double> = emptyMap(),
+                          val size: String? = null, val shape: String? = null) {
+    fun toJson(): JSONObject = JSONObject().put("name", name).put("kind", kind).put("mode", mode).put("prompt", prompt)
+        .put("slots", JSONObject(slots.mapValues { JSONArray(it.value) }))
+        .also { o ->
+            if (id != null) o.put("id", id)
+            negative?.let { o.put("negative", it) }; model?.let { o.put("model", it) }
+            size?.let { o.put("size", it) }; shape?.let { o.put("shape", it) }
+            if (loras.isNotEmpty()) o.put("loras", JSONObject(loras))
+        }
+
+    companion object {
+        fun parse(o: JSONObject): PromptTemplate {
+            val sl = o.optJSONObject("slots")
+            val lo = o.optJSONObject("loras")
+            return PromptTemplate(o.str("id"), o.optString("name"), o.optString("kind", "image"), o.optString("mode", "any"),
+                o.optString("prompt"),
+                sl?.keys()?.asSequence()?.associateWith { k -> sl.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList() } ?: emptyMap(),
+                o.str("negative"), o.str("model"),
+                lo?.keys()?.asSequence()?.associateWith { lo.optDouble(it) } ?: emptyMap(), o.str("size"), o.str("shape"))
+        }
+    }
+}
+
+/** Saved story instructions (Extra instructions). */
+data class StoryPreset(val id: String?, val name: String, val text: String) {
+    companion object { fun parse(o: JSONObject) = StoryPreset(o.str("id"), o.optString("name"), o.optString("text")) }
+}
+
+/** The {slot} names of a template, in order, once each. */
+fun templateSlots(prompt: String): List<String> = Regex("\\{(\\w+)\\}").findAll(prompt).map { it.groupValues[1] }.distinct().toList()
+
+/** Same as the server's story.fill_template: an empty slot disappears with its comma. */
+fun fillTemplate(prompt: String, values: Map<String, String>): String {
+    var t = Regex("\\{(\\w+)\\}").replace(prompt) { (values[it.groupValues[1]] ?: "").trim() }
+    t = Regex("\\s*,(\\s*,)+").replace(t, ",")
+    t = Regex("\\s+(in|at|with|on|wearing)\\s*(,|$)").replace(t) { it.groupValues[2] }
+    t = Regex("\\s+,").replace(t, ",")
+    t = Regex("^\\s*,\\s*|\\s*,\\s*$").replace(t, "")
+    return Regex("\\s{2,}").replace(t, " ").trim()
 }
 
 /** A word rule: built-in words (locked) and the owner's own words, which can be added and removed. */
@@ -821,6 +901,19 @@ class ApiClient(baseUrl: String, private val key: String) {
     /** Several gallery items at once: (deleted, failed) names. */
     fun favorite(name: String, on: Boolean) { request("POST", "/api/images/${enc(name)}/favorite", JSONObject().put("on", on)) }
     fun makeCover(id: String) = Story.parse(request("POST", "/api/story/${enc(id)}/cover", JSONObject()))
+    fun nextChapter(id: String, length: String, notes: String) =
+        Story.parse(request("POST", "/api/story/${enc(id)}/next", JSONObject().put("length", length).put("notes", notes)))
+    fun illustrate(id: String, count: Int) = Story.parse(request("POST", "/api/story/${enc(id)}/illustrate", JSONObject().put("count", count)))
+    private fun list(path: String) = request("GET", "/api/$path").optJSONArray(path)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    fun cast() = list("characters").map(CastMember::parse)
+    fun saveCastMember(c: CastMember) = CastMember.parse(request("POST", "/api/characters", c.toJson()))
+    fun deleteCastMember(id: String) { request("DELETE", "/api/characters/${enc(id)}") }
+    fun templates() = list("templates").map(PromptTemplate::parse)
+    fun saveTemplate(t: PromptTemplate) = PromptTemplate.parse(request("POST", "/api/templates", t.toJson()))
+    fun deleteTemplate(id: String) { request("DELETE", "/api/templates/${enc(id)}") }
+    fun presets() = list("presets").map(StoryPreset::parse)
+    fun savePreset(name: String, text: String) = StoryPreset.parse(request("POST", "/api/presets", JSONObject().put("name", name).put("text", text)))
+    fun deletePreset(id: String) { request("DELETE", "/api/presets/${enc(id)}") }
     fun deleteImages(names: List<String>): Pair<List<String>, List<String>> {
         val r = request("POST", "/api/images/delete", JSONObject().put("names", JSONArray(names)))
         fun list(k: String) = r.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()

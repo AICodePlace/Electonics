@@ -116,6 +116,8 @@ fun VideoScreen(vm: AppViewModel) {
             }
         }
 
+        TemplatesButton(vm, "video", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "video", vm.mode, d.prompt,
+            negative = d.negative, model = d.model, loras = d.loras, shape = d.shape.name)) { p, t -> vm.useTemplateForVideo(p, t) }
         OutlinedTextField(
             d.prompt, { vm.updateVideoDraft(d.copy(prompt = it)) }, Modifier.fillMaxWidth(),
             label = { Text(if (d.startImage != null) "Motion" else "Prompt") }, minLines = 3,
