@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -64,7 +65,7 @@ fun GalleryScreen(vm: AppViewModel) {
         Modifier.fillMaxSize()) {
         if (items.isEmpty() && !vm.galleryLoading) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text("No images yet. Pull down to refresh.", textAlign = TextAlign.Center,
+                Text(when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -73,10 +74,17 @@ fun GalleryScreen(vm: AppViewModel) {
             contentPadding = PaddingValues(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("all" to "All", "image" to "Photos", "video" to "Videos").forEach { (k, l) ->
+                        FilterChip(vm.galleryKind == k, { stop(); vm.setGalleryKindTo(k) }, label = { Text(l) })
+                    }
+                }
+            }
             if (items.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (selecting) "${picked.size} selected" else "${vm.galleryTotal} images and videos, kept on your server",
+                        Text(if (selecting) "${picked.size} selected" else "${vm.galleryTotal} " + when (vm.galleryKind) { "image" -> "photos"; "video" -> "videos"; else -> "photos and videos" },
                             Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (selecting) {

@@ -45,7 +45,7 @@ interface S {
   client: ApiClient | null; page: Page; tab: Tab; state: ServerState | null; connError: string | null; actionBusy: boolean;
   gpu: string; mode: string; messages: { id: number; text: string }[];
   draft: Draft; job: Job | null; results: string[];
-  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; infoCache: Record<string, ImageInfo>;
+  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number;
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
@@ -71,7 +71,7 @@ export const useApp = create<S>(() => ({
   tab: "SESSION", state: null, connError: null, actionBusy: false,
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
-  gallery: [], galleryTotal: 0, galleryLoading: false, infoCache: {}, viewer: null,
+  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), infoCache: {}, viewer: null,
   events: [], unseenProblems: 0, lastEventId: -1,
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
@@ -527,6 +527,8 @@ export const A = {
   openViewer(names: string[], index: number) { set({ viewer: { names, index } }); },
   closeViewer() { set({ viewer: null }); },
   refreshGallery() { loadGallery(true); },
+  /** All, only photos or only videos. */
+  setGalleryKind(kind: string) { if (kind === get().galleryKind) return; set({ galleryKind: kind, gallery: [], galleryTotal: 0 }); save("gallery_kind", kind); loadGallery(true); },
   loadMoreGallery() { const s = get(); if (!s.galleryLoading && s.gallery.length < s.galleryTotal) loadGallery(false); },
   deleteImage(name: string) {
     action(async () => {
@@ -652,7 +654,9 @@ function resumeJobs() {
 function loadGallery(reset: boolean) {
   if (!get().client) return;
   set({ galleryLoading: true });
-  call((c) => c.images(reset ? 0 : get().gallery.length, 60)).then((p) => {
+  const kind = get().galleryKind;
+  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind)).then((p) => {
+    if (get().galleryKind !== kind) return;  // the filter changed meanwhile
     const cache = { ...get().infoCache };
     p.images.forEach((i) => { cache[i.name] = i; });
     set({ infoCache: cache, gallery: reset ? p.images : [...get().gallery, ...p.images], galleryTotal: p.total });

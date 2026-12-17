@@ -1128,6 +1128,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun info(name: String): ImageInfo? = infoCache[name]
 
     fun refreshGallery() = loadGallery(reset = true)
+
+    /** All, only photos ("image") or only videos ("video"). */
+    var galleryKind by mutableStateOf(prefs.getString("gallery_kind", "all") ?: "all")
+        private set
+    fun setGalleryKindTo(kind: String) {
+        if (kind == galleryKind) return
+        galleryKind = kind
+        prefs.edit().putString("gallery_kind", kind).apply()
+        gallery = emptyList(); galleryTotal = 0
+        loadGallery(reset = true)
+    }
     fun loadMoreGallery() { if (!galleryLoading && gallery.size < galleryTotal) loadGallery(reset = false) }
 
     private fun loadGallery(reset: Boolean) {
@@ -1135,7 +1146,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         galleryLoading = true
         viewModelScope.launch {
             try {
-                val page = call { it.images(if (reset) 0 else gallery.size, 60) }
+                val kind = galleryKind
+                val page = call { it.images(if (reset) 0 else gallery.size, 60, kind) }
+                if (kind != galleryKind) return@launch  // the filter changed meanwhile
                 page.images.forEach { infoCache[it.name] = it }
                 gallery = if (reset) page.images else gallery + page.images
                 galleryTotal = page.total

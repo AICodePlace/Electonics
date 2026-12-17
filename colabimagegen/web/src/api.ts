@@ -409,8 +409,9 @@ export class ApiClient {
   cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 
-  images = async (offset = 0, limit = 100) => {
-    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}`);
+  /** kind: all | image | video. */
+  images = async (offset = 0, limit = 100, kind = "all") => {
+    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}`);
     return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
   };
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };

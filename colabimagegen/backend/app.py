@@ -1766,8 +1766,10 @@ def image_path(name):
 
 
 @app.get("/api/images", dependencies=[Depends(auth)])
-def images(offset: int = 0, limit: int = 100):
-    files = sorted([*IMAGES.glob("*.png"), *IMAGES.glob("*.mp4")], key=lambda p: p.stat().st_mtime, reverse=True)
+def images(offset: int = 0, limit: int = 100, kind: str = "all"):
+    """Newest first; kind: all | image | video."""
+    globs = {"image": ["*.png"], "video": ["*.mp4"]}.get(kind, ["*.png", "*.mp4"])
+    files = sorted([p for g in globs for p in IMAGES.glob(g)], key=lambda p: p.stat().st_mtime, reverse=True)
     page = files[offset:offset + limit]
     return {"total": len(files),
             "images": [{"name": p.name, "time": int(p.stat().st_mtime), "meta": image_meta(p)} for p in page]}

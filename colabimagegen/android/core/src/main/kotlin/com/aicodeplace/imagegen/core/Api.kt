@@ -801,8 +801,9 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun setAutoStop(minutes: Double) =
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))
 
-    fun images(offset: Int = 0, limit: Int = 100): ImagePage {
-        val o = request("GET", "/api/images?offset=$offset&limit=$limit")
+    /** kind: all | image | video. */
+    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all"): ImagePage {
+        val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}")
         val a = o.getJSONArray("images")
         return ImagePage(o.optInt("total"), (0 until a.length()).map { ImageInfo.parse(a.getJSONObject(it)) })
     }

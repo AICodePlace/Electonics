@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Check, CheckSquare, PlayCircle, RefreshCw, Trash2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName } from "../api";
-import { Btn, Dialog, IconBtn, Spinner, Thumb } from "./common";
+import { Btn, Chip, Chips, Dialog, IconBtn, Spinner, Thumb } from "./common";
 
 export function GalleryScreen() {
   const items = useApp((x) => x.gallery);
   const total = useApp((x) => x.galleryTotal);
   const loading = useApp((x) => x.galleryLoading);
+  const kind = useApp((x) => x.galleryKind);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = end.current;
@@ -26,7 +27,9 @@ export function GalleryScreen() {
   return (
     <div className="page wide">
       <div className="row nowrap">
-        <span className="label muted grow">{items.length ? `${total} images and videos, kept on your server` : loading ? "" : "No images yet."}</span>
+        <Chips>{([["all", "All"], ["image", "Photos"], ["video", "Videos"]] as const).map(([k, l]) =>
+          <Chip key={k} on={kind === k} onClick={() => { setSelecting(false); setPicked(new Set()); A.setGalleryKind(k); }}>{l}</Chip>)}</Chips>
+        <span className="label muted grow">{items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : "photos and videos"}` : loading ? "" : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : "No images yet."}</span>
         {selecting ? <>
           <span className="label">{picked.size} selected</span>
           <Btn kind="text" icon={Trash2} disabled={!picked.size || busy} onClick={() => setConfirm(true)}>Delete</Btn>
