@@ -53,7 +53,7 @@ function LibraryReader({ s }: { s: Story }) {
 
   const goTo = (i: number) => {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-p="${i}"]`);
-    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - scroller.current.offsetTop - 8;
+    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - 8;  // offsetTop: from the scroller (position: relative)
   };
   // Opens at the bookmark, once.
   useEffect(() => { if (s.bookmark != null) requestAnimationFrame(() => goTo(s.bookmark!)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
