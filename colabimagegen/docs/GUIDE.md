@@ -62,7 +62,7 @@ God mode lists everything, and adds the Multi tab.
 | **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
 | **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video |
 | **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; optional label with the model and LoRAs under each picture |
-| **Library** | stories you kept: read, rename and edit them, export .txt or .md, bookmark where you are, Continue |
+| **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
 | **Chat** | roleplay with your own characters on a chat model; save the chat as .txt |
 | **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
@@ -151,11 +151,11 @@ How a story is made:
 Lengths are Short (~1,000 words), Medium (~2,500) and Long (~5,000). On a T4 a Long story takes 20–40 minutes.
 Stories are kept on the server (last 30), can be read while being written, saved as .txt and deleted.
 
-**Library.** In a story's reader tap **Keep**: the story moves into the **Library** tab and is never removed
-by the server (only stories not kept count toward the last 30). In the Library you can rename it and edit its
+**Files → Stories.** In a story's reader tap **Keep**: the story is saved in **Files → Stories** and is never removed
+by the server (only stories not kept count toward the last 30). There you can rename it and edit its
 text (**Edit**; the server keeps the previous text), export it as .txt or .md, and tap **Bookmark here** to save
 the paragraph you are at: next time the story opens there, on the phone and on the web alike (**Resume** jumps
-back to it). **Delete** removes the story, or only takes it out of the Library.
+back to it). **Delete** removes the story, or only takes it out of Files → Stories.
 
 **Gallery: delete several.** Tap the select icon above the grid (on the phone, or long-press a picture), tick
 the pictures and videos, then **Delete**.

@@ -30,6 +30,7 @@ h1, h2, h3 { margin: 0; }
 .mode-switch { display: flex; margin: 4px 16px 6px; padding: 3px; border-radius: 999px; background: var(--surface-variant); max-width: 928px; width: calc(100% - 32px); align-self: center; }
 .mode-switch button { flex: 1; border: 0; background: transparent; padding: 7px 0; border-radius: 999px; font-weight: 600; color: var(--on-surface-variant); cursor: pointer; }
 .mode-switch button.on { background: var(--primary); color: var(--on-primary); }
+.files-switch { margin-top: 10px; max-width: 420px; }
 .content { flex: 1; overflow-y: auto; overflow-x: hidden; }
 .page { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .page.wide { max-width: 1200px; }

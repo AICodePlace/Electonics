@@ -138,13 +138,15 @@ export const currentCharacter = (s: S = get()) => s.characters.find((c) => c.id 
 
 // ------------------------------------------------------------ settings and polling
 export const A = {
-  setTab(t: Tab) { set({ tab: t }); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); if (t === "LIBRARY") A.refreshStories(); },
+  /** The Files tab: back to Gallery or Stories, whichever was open last. */
+  openFiles() { A.setTab(get().mode !== "horror" && load<string>("files_view", "GALLERY") === "LIBRARY" ? "LIBRARY" : "GALLERY"); },
+  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY") save("files_view", t); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
   selectMode(m: string) {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
     save("mode", m);
     const tab = get().tab;
-    set({ mode: m, tab: (m !== "god" && tab === "MULTI") || (m === "horror" && (tab === "STORY" || tab === "LIBRARY")) ? "SESSION" : tab });
+    set({ mode: m, tab: (m !== "god" && tab === "MULTI") || (m === "horror" && tab === "STORY") ? "SESSION" : m === "horror" && tab === "LIBRARY" ? "GALLERY" : tab });
   },
 
   connect(url: string, key: string, remember: boolean) {

@@ -73,10 +73,10 @@ fun LibraryScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        SectionCard("Library", icon = Icons.Outlined.CollectionsBookmark) {
+        SectionCard("Your kept stories", icon = Icons.Outlined.CollectionsBookmark) {
             if (all.isEmpty()) {
                 Text("No stories here yet. Open a story on the Story tab and tap Keep: kept stories stay on the " +
-                    "server for good, and you can edit and bookmark them here.",
+                    "server for good, and you can read, edit and bookmark them here.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
@@ -199,11 +199,11 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this story?") },
         text = { Text("\"${st.title}\" is removed from the server. Export it first if you want a copy. Or only take " +
-            "it out of the Library: it then goes back to the Story tab's list.") },
+            "it out of Files → Stories: it then goes back to the Story tab's list.") },
         confirmButton = { TextButton({ confirmDelete = false; vm.deleteStory(st.id) }) { Text("Delete") } },
         dismissButton = {
             Row {
-                TextButton({ confirmDelete = false; vm.patchStory(st.id, kept = false, done = "Removed from the Library"); vm.libraryStory = null }) {
+                TextButton({ confirmDelete = false; vm.patchStory(st.id, kept = false, done = "Removed from Files → Stories"); vm.libraryStory = null }) {
                     Text("Only remove")
                 }
                 TextButton({ confirmDelete = false }) { Text("Cancel") }

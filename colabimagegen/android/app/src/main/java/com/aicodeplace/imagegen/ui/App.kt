@@ -19,7 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
-import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Movie
@@ -121,14 +121,13 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.MULTI, "Multi", Icons.Outlined.DynamicFeed),
                     Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
-                    Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
-                    Triple(Tab.LIBRARY, "Library", Icons.Outlined.CollectionsBookmark),
-                ).filter { (it.first != Tab.MULTI || vm.mode == "god") &&
-                    ((it.first != Tab.STORY && it.first != Tab.LIBRARY) || vm.mode != "horror") }
+                    Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
+                ).filter { (it.first != Tab.MULTI || vm.mode == "god") && (it.first != Tab.STORY || vm.mode != "horror") }
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
-                        selected = vm.tab == t, onClick = { vm.tab = t }, alwaysShowLabel = labels,
+                        selected = vm.tab == t || (t == Tab.GALLERY && vm.tab == Tab.LIBRARY),
+                        onClick = { if (t == Tab.GALLERY) vm.openFiles() else vm.tab = t }, alwaysShowLabel = labels,
                         icon = { Icon(icon, null) },
                         label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                     )
@@ -147,8 +146,7 @@ fun App(vm: AppViewModel) {
                 Tab.MULTI -> MultiScreen(vm)
                 Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
-                Tab.GALLERY -> GalleryScreen(vm)
-                Tab.LIBRARY -> LibraryScreen(vm)
+                Tab.GALLERY, Tab.LIBRARY -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }
         }

@@ -23,9 +23,9 @@ export function LibraryScreen() {
   const any = st.stories.some((s) => s.kept);
   return (
     <div className="page">
-      <Card title="Library" icon={LibraryBig}>
+      <Card title="Your kept stories" icon={LibraryBig}>
         {any ? <Field label="Find by title" value={query} onChange={setQuery} placeholder="Title…" />
-          : <p className="small muted">No stories here yet. Open a story on the Story tab and tap Keep: kept stories stay on the server for good, and you can edit and bookmark them here.</p>}
+          : <p className="small muted">No stories here yet. Open a story on the Story tab and tap Keep: kept stories stay on the server for good, and you can read, edit and bookmark them here.</p>}
         {kept.map((s) => (
           <div key={s.id} className="row nowrap" style={{ cursor: "pointer", padding: "6px 0" }} onClick={() => A.showLibraryStory(s.id)}>
             <div className="grow col">
@@ -122,9 +122,9 @@ function LibraryReader({ s }: { s: Story }) {
       {confirm && (
         <Dialog title="Delete this story?" onClose={() => setConfirm(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirm(false)}>Cancel</Btn>
-          <Btn kind="text" onClick={() => { setConfirm(false); A.patchStory(s.id, { kept: false }, "Removed from the Library"); A.closeLibraryStory(); }}>Only remove from Library</Btn>
+          <Btn kind="text" onClick={() => { setConfirm(false); A.patchStory(s.id, { kept: false }, "Removed from Files → Stories"); A.closeLibraryStory(); }}>Only remove from Stories</Btn>
           <Btn kind="danger" onClick={() => { setConfirm(false); A.deleteStory(s.id); }}>Delete</Btn>
-        </>}><p className="body">"{s.title}" is removed from the server. Export it first if you want to keep a copy. Or only take it out of the Library: it then goes back to the Story tab's list.</p></Dialog>
+        </>}><p className="body">"{s.title}" is removed from the server. Export it first if you want to keep a copy. Or only take it out of Files → Stories: it then goes back to the Story tab's list.</p></Dialog>
       )}
     </div>
   );

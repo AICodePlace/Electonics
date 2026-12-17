@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Bell, BookOpen, Film, Images, Layers, LibraryBig, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
+import { Bell, BookOpen, Film, FolderOpen, Layers, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel } from "../api";
 import { IconBtn } from "./common";
@@ -11,8 +11,7 @@ import { PromptAiScreen } from "./PromptAiScreen";
 import { MultiScreen } from "./MultiScreen";
 import { StoryScreen } from "./StoryScreen";
 import { ChatScreen } from "./ChatScreen";
-import { GalleryScreen } from "./GalleryScreen";
-import { LibraryScreen } from "./LibraryScreen";
+import { FilesScreen } from "./FilesScreen";
 import { EventsScreen } from "./EventsScreen";
 import { CatalogScreen } from "./CatalogScreen";
 import { SearchScreen } from "./SearchScreen";
@@ -21,8 +20,7 @@ import { Viewer } from "./Viewer";
 
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["VIDEO", "Video", Film], ["PROMPT_AI", "Prompt", Lightbulb],
-  ["MULTI", "Multi", Layers], ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["GALLERY", "Gallery", Images],
-  ["LIBRARY", "Library", LibraryBig],
+  ["MULTI", "Multi", Layers], ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["GALLERY", "Files", FolderOpen],
 ];
 
 export function App() {
@@ -52,7 +50,7 @@ export function App() {
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
 
-  const items = NAV.filter(([t]) => (t !== "MULTI" || mode === "god") && ((t !== "STORY" && t !== "LIBRARY") || mode !== "horror"));
+  const items = NAV.filter(([t]) => (t !== "MULTI" || mode === "god") && (t !== "STORY" || mode !== "horror"));
   return (
     <div className="app">
       <header className="topbar">
@@ -77,13 +75,12 @@ export function App() {
         {tab === "MULTI" && <MultiScreen />}
         {tab === "STORY" && <StoryScreen />}
         {tab === "CHAT" && <ChatScreen />}
-        {tab === "GALLERY" && <GalleryScreen />}
-        {tab === "LIBRARY" && <LibraryScreen />}
+        {(tab === "GALLERY" || tab === "LIBRARY") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (
-          <button key={t} className={tab === t ? "on" : ""} onClick={() => A.setTab(t)} title={label}>
+          <button key={t} className={tab === t || (t === "GALLERY" && tab === "LIBRARY") ? "on" : ""} onClick={() => (t === "GALLERY" ? A.openFiles() : A.setTab(t))} title={label}>
             <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
           </button>
         ))}

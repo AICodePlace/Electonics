@@ -94,8 +94,8 @@ function StoryReader({ s }: { s: Story }) {
         </>}
         <ContinueRow s={s} />
         {!storyRunning(s) && !!s.text.trim() && (
-          <div className="row nowrap"><span className="small grow muted">{s.kept ? "In your Library: read, edit and bookmark it there." : "Keep it in your Library to edit, bookmark and keep it for good."}</span>
-            <Btn kind="text" icon={s.kept ? BookmarkCheck : LibraryBig} disabled={busy} onClick={() => A.patchStory(s.id, { kept: !s.kept }, s.kept ? "Removed from the Library" : "Kept in the Library")}>{s.kept ? "In Library" : "Keep"}</Btn></div>
+          <div className="row nowrap"><span className="small grow muted">{s.kept ? "Saved in Files → Stories: read, edit and bookmark it there." : "Keep it in Files → Stories to edit, bookmark and keep it for good."}</span>
+            <Btn kind="text" icon={s.kept ? BookmarkCheck : LibraryBig} disabled={busy} onClick={() => A.patchStory(s.id, { kept: !s.kept }, s.kept ? "Removed from Files → Stories" : "Saved to Files → Stories")}>{s.kept ? "Saved" : "Keep"}</Btn></div>
         )}
       </div>
       <div className="story-text">{s.text || (storyRunning(s) ? "The story appears here as it is written…" : "")}</div>

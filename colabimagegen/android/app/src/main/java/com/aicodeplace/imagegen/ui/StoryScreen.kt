@@ -179,13 +179,13 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
             }
             ContinueRow(vm, st)
             if (!st.isRunning && st.text.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (st.kept) "In your Library: read, edit and bookmark it there."
-                    else "Keep it in your Library to edit, bookmark and keep it for good.", Modifier.weight(1f),
+                Text(if (st.kept) "Saved in Files → Stories: read, edit and bookmark it there."
+                    else "Keep it in Files → Stories to edit, bookmark and keep it for good.", Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton({ vm.patchStory(st.id, kept = !st.kept, done = if (st.kept) "Removed from the Library" else "Kept in the Library") },
+                TextButton({ vm.patchStory(st.id, kept = !st.kept, done = if (st.kept) "Removed from Files → Stories" else "Saved to Files → Stories") },
                     enabled = !vm.actionBusy) {
                     IconLabel(if (st.kept) Icons.Outlined.BookmarkAdded else Icons.Outlined.CollectionsBookmark,
-                        if (st.kept) "In Library" else "Keep")
+                        if (st.kept) "Saved" else "Keep")
                 }
             }
         }

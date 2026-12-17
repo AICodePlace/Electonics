@@ -149,7 +149,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mode = m
         prefs.edit().putString("mode", m).apply()
         if (m != "god" && tab == Tab.MULTI) tab = Tab.SESSION  // the multi generator is a God mode tab
-        if (m == "horror" && (tab == Tab.STORY || tab == Tab.LIBRARY)) tab = Tab.SESSION  // sex stories: not in horror mode
+        if (m == "horror" && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
+        if (m == "horror" && tab == Tab.LIBRARY) tab = Tab.GALLERY
     }
 
     var draft by mutableStateOf(Draft.fromJson(prefs.getString("draft", null)))
@@ -545,6 +546,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showStory(id: String) = action { openStory = call { it.story(id) } }
+
+    // -- the Files tab: Gallery or Stories, whichever was open last
+    fun openFiles() {
+        tab = if (mode != "horror" && prefs.getString("files_view", "GALLERY") == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
+    }
+    fun openFilesView(t: Tab) { tab = t; prefs.edit().putString("files_view", t.name).apply() }
 
     // -- the Library: kept stories, edited, exported and bookmarked
     /** The story open in the Library tab, or null for the Library list. */
