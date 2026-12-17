@@ -47,7 +47,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, GALLERY, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, GALLERY, LIBRARY, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -149,7 +149,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mode = m
         prefs.edit().putString("mode", m).apply()
         if (m != "god" && tab == Tab.MULTI) tab = Tab.SESSION  // the multi generator is a God mode tab
-        if (m == "horror" && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
+        if (m == "horror" && (tab == Tab.STORY || tab == Tab.LIBRARY)) tab = Tab.SESSION  // sex stories: not in horror mode
     }
 
     var draft by mutableStateOf(Draft.fromJson(prefs.getString("draft", null)))
@@ -531,8 +531,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun continueStory(id: String, length: String, notes: String) = action {
         if (state?.isReady != true) return@action say("Start the GPU session first.")
         val st = call { it.continueStory(id, length, notes, currentChatModel?.name) }
-        stories = stories.map { if (it.id == st.id) st else it }
-        openStory = st
+        putStory(st, open = true)
         say("Continuing the story with ${st.model}: you can close the app and come back.")
     }
 
@@ -541,28 +540,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteStory(id: String) = action {
         call { it.deleteStory(id) }
         if (openStory?.id == id) openStory = null
+        if (libraryStory?.id == id) libraryStory = null
         refreshStories()
     }
 
     fun showStory(id: String) = action { openStory = call { it.story(id) } }
 
+    // -- the Library: kept stories, edited, exported and bookmarked
+    /** The story open in the Library tab, or null for the Library list. */
+    var libraryStory by mutableStateOf<Story?>(null)
+    fun showLibraryStory(id: String) = action { libraryStory = call { it.story(id) } }
+
+    /** Rename, edit or keep in the Library; the server keeps the previous text on an edit. */
+    fun patchStory(id: String, title: String? = null, text: String? = null, kept: Boolean? = null, done: String? = null) =
+        action {
+            putStory(call { it.patchStory(id, title = title, text = text, kept = kept) }, open = false)
+            done?.let { say(it) }
+        }
+
+    /** Saved quietly (never blocks the reader); null removes the bookmark. */
+    fun bookmarkStory(id: String, paragraph: Int?) = viewModelScope.launch {
+        try {
+            putStory(call { it.patchStory(id, bookmark = paragraph ?: org.json.JSONObject.NULL) }, open = false)
+            say(if (paragraph == null) "Bookmark removed" else "Bookmarked")
+        } catch (e: Exception) { say(errorText(e)) }
+    }
+
+    /** A changed story into the list and into whichever reader shows it (or, with open, the Story tab's). */
+    private fun putStory(st: Story, open: Boolean) {
+        stories = if (stories.any { it.id == st.id }) stories.map { if (it.id == st.id) st else it } else listOf(st) + stories
+        if (libraryStory?.id == st.id) libraryStory = st
+        if (openStory?.id == st.id || (open && libraryStory?.id != st.id)) openStory = st
+    }
+
     /** The list, and the open story's full text while it is being written. */
     suspend fun refreshStories() {
         runCatching { call { it.stories() } }.onSuccess { stories = it }
-        val o = openStory ?: return
-        if (o.isRunning || stories.firstOrNull { it.id == o.id }?.status != o.status)
-            runCatching { call { it.story(o.id) } }.onSuccess { if (openStory?.id == it.id) openStory = it }
+        openStory?.let { o ->
+            if (o.isRunning || stories.firstOrNull { it.id == o.id }?.status != o.status)
+                runCatching { call { it.story(o.id) } }.onSuccess { if (openStory?.id == it.id) openStory = it }
+        }
+        libraryStory?.let { o ->
+            if (o.isRunning || stories.firstOrNull { it.id == o.id }?.status != o.status)
+                runCatching { call { it.story(o.id) } }.onSuccess { if (libraryStory?.id == it.id) libraryStory = it }
+        }
     }
 
-    fun storyFileName(st: Story): String =
-        (st.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(50).ifEmpty { "Story" }) + ".txt"
+    fun storyFileName(st: Story, ext: String = "txt"): String =
+        (st.title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(50).ifEmpty { "Story" }) + "." + ext
 
     /** Write the story to the file the user picked (Downloads or anywhere on the phone). */
-    fun exportStory(context: android.content.Context, uri: android.net.Uri, st: Story) {
+    fun exportStory(context: android.content.Context, uri: android.net.Uri, st: Story, markdown: Boolean = false) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(st.asText().toByteArray()) }
+                    context.contentResolver.openOutputStream(uri)?.use { it.write((if (markdown) st.asMarkdown() else st.asText()).toByteArray()) }
                         ?: throw IOException("Can't write that file")
                 }
                 say("Story saved")
@@ -1127,6 +1159,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (left.isEmpty()) null else left to i.coerceAtMost(left.size - 1)
         }
         say("Deleted")
+    }
+
+    /** Several gallery items at once (the grid's Select mode). */
+    fun deleteImages(names: List<String>) = action {
+        val (deleted, failed) = call { it.deleteImages(names) }
+        val gone = deleted.toSet()
+        gallery = gallery.filter { it.name !in gone }
+        galleryTotal = (galleryTotal - gone.size).coerceAtLeast(0)
+        results = results.filter { it !in gone }
+        if (videoResult in gone) videoResult = null
+        if (videoDraft.startImage in gone) updateVideoDraft(videoDraft.copy(startImage = null))
+        say(if (failed.isEmpty()) "Deleted ${deleted.size}" else "Deleted ${deleted.size}; ${failed.size} could not be deleted")
     }
 
     fun saveToPhone(name: String) = action {

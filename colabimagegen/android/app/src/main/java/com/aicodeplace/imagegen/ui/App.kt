@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Movie
@@ -121,7 +122,9 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.GALLERY, "Gallery", Icons.Outlined.PhotoLibrary),
-                ).filter { (it.first != Tab.MULTI || vm.mode == "god") && (it.first != Tab.STORY || vm.mode != "horror") }
+                    Triple(Tab.LIBRARY, "Library", Icons.Outlined.CollectionsBookmark),
+                ).filter { (it.first != Tab.MULTI || vm.mode == "god") &&
+                    ((it.first != Tab.STORY && it.first != Tab.LIBRARY) || vm.mode != "horror") }
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
@@ -145,6 +148,7 @@ fun App(vm: AppViewModel) {
                 Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
                 Tab.GALLERY -> GalleryScreen(vm)
+                Tab.LIBRARY -> LibraryScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }
         }

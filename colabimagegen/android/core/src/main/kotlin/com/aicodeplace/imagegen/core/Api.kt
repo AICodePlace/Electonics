@@ -97,8 +97,15 @@ data class Batch(val id: String, val created: Double, val status: String, val co
 data class Story(val id: String, val created: Double, val status: String, val title: String, val women: String,
                  val men: String, val plot: String, val words: Int, val model: String, val part: Int,
                  val parts: Int, val progress: String, val text: String, val error: String?,
-                 val notes: String = "", val length: String? = null) {
+                 val notes: String = "", val length: String? = null,
+                 /** In the Library (never removed by the server); the bookmarked paragraph; when last edited. */
+                 val kept: Boolean = false, val bookmark: Int? = null, val edited: Double? = null) {
     val isRunning get() = status in setOf("waiting", "starting", "writing")
+    /** The paragraphs, as the server counts them for bookmarks (split on blank lines). */
+    val paragraphs: List<String> get() = text.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+
+    /** The story as Markdown: "# title", then the paragraphs. */
+    fun asMarkdown(): String = "# ${title.ifBlank { "Story" }}\n\n" + paragraphs.joinToString("\n\n") + "\n"
     val wordCount get() = text.split(Regex("\\s+")).count { it.isNotBlank() }
 
     /** The story as a .txt file: title, the characters and plot, then the text. */
@@ -122,7 +129,9 @@ data class Story(val id: String, val created: Double, val status: String, val ti
             plot = o.optString("plot"), words = o.optInt("words"), model = o.optString("model"),
             part = o.optInt("part"), parts = o.optInt("parts", 1), progress = o.optString("progress"),
             text = o.optString("text"), error = o.str("error"), notes = o.optString("notes"),
-            length = o.str("length"),
+            length = o.str("length"), kept = o.optBoolean("kept", false),
+            bookmark = if (o.has("bookmark") && !o.isNull("bookmark")) o.optInt("bookmark") else null,
+            edited = if (o.has("edited") && !o.isNull("edited")) o.optDouble("edited") else null,
         )
     }
 }
@@ -734,6 +743,14 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun continueStory(id: String, length: String, notes: String, model: String?) = Story.parse(request(
         "POST", "/api/story/${enc(id)}/continue", JSONObject().put("length", length).put("notes", notes)
             .apply { if (model != null) put("model", model) }))
+    /** Rename, edit, keep in the Library or bookmark. Pass only what changes; bookmark = JSONObject.NULL clears it. */
+    fun patchStory(id: String, title: String? = null, text: String? = null, kept: Boolean? = null,
+                   bookmark: Any? = null) = Story.parse(request("POST", "/api/story/${enc(id)}", JSONObject().apply {  // PATCH: HttpURLConnection cannot
+        title?.let { put("title", it) }
+        text?.let { put("text", it) }
+        kept?.let { put("kept", it) }
+        bookmark?.let { put("bookmark", it) }
+    }))
     fun cancelStory(id: String) { request("POST", "/api/story/${enc(id)}/cancel", JSONObject()) }
     fun deleteStory(id: String) { request("DELETE", "/api/story/${enc(id)}") }
 
@@ -793,6 +810,12 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun imageUrl(name: String) = "$base/api/images/${enc(name)}"
     fun thumbUrl(name: String) = "$base/api/images/${enc(name)}/thumb"
     fun deleteImage(name: String) { request("DELETE", "/api/images/${enc(name)}") }
+    /** Several gallery items at once: (deleted, failed) names. */
+    fun deleteImages(names: List<String>): Pair<List<String>, List<String>> {
+        val r = request("POST", "/api/images/delete", JSONObject().put("names", JSONArray(names)))
+        fun list(k: String) = r.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
+        return list("deleted") to list("failed")
+    }
     fun downloadImage(name: String): ByteArray = open("GET", "/api/images/${enc(name)}", null, true) { it.readBytes() }
 
     private fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true,

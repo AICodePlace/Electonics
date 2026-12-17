@@ -138,10 +138,10 @@ private fun StoryRow(vm: AppViewModel, st: Story, onDelete: () -> Unit) {
     }
 }
 
-private fun progressOf(st: Story) =
+internal fun progressOf(st: Story) =
     if (st.status != "writing") 0.02f else ((st.part - 1).toFloat() / st.parts.coerceAtLeast(1)).coerceAtLeast(0.02f)
 
-private fun statusText(st: Story) = when (st.status) {
+internal fun statusText(st: Story) = when (st.status) {
     "waiting" -> "waiting"
     "starting" -> st.progress.ifBlank { "starting ${st.model}" }
     "writing" -> if (st.part == 0 || st.progress.startsWith("writing the")) st.progress.ifBlank { "writing" }
@@ -159,11 +159,6 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
         if (uri != null) vm.exportStory(context, uri, st)
     }
     var confirmDelete by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
-    var moreLength by remember { mutableStateOf("medium") }
-    var moreNotes by remember { mutableStateOf("") }
-    val ready = vm.state?.isReady == true
-    val otherRunning = vm.stories.any { it.id != st.id && it.isRunning }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ vm.openStory = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
@@ -182,14 +177,15 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
                     TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
             }
-            if (!st.isRunning && st.text.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (ready) "Did it stop too early? The AI can go on from where it ends."
-                        else "Start the GPU session to continue this story.", Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TextButton({ more = true }, enabled = ready && !otherRunning && !vm.actionBusy) {
-                        IconLabel(Icons.Outlined.EditNote, "Continue")
-                    }
+            ContinueRow(vm, st)
+            if (!st.isRunning && st.text.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (st.kept) "In your Library: read, edit and bookmark it there."
+                    else "Keep it in your Library to edit, bookmark and keep it for good.", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton({ vm.patchStory(st.id, kept = !st.kept, done = if (st.kept) "Removed from the Library" else "Kept in the Library") },
+                    enabled = !vm.actionBusy) {
+                    IconLabel(if (st.kept) Icons.Outlined.BookmarkAdded else Icons.Outlined.CollectionsBookmark,
+                        if (st.kept) "In Library" else "Keep")
                 }
             }
         }
@@ -197,6 +193,32 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
             Text(st.text.ifBlank { if (st.isRunning) "The story appears here as it is written…" else "" },
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete this story?") },
+        text = { Text("It is removed from the server. Save it first if you want to keep it.") },
+        confirmButton = { TextButton({ confirmDelete = false; vm.deleteStory(st.id) }) { Text("Delete") } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+    )
+}
+
+/** "Did it stop too early?" + Continue: the AI goes on from where the text stops (Story tab and Library). */
+@Composable
+internal fun ContinueRow(vm: AppViewModel, st: Story) {
+    if (st.isRunning || st.text.isBlank()) return
+    var more by remember { mutableStateOf(false) }
+    var moreLength by remember { mutableStateOf("medium") }
+    var moreNotes by remember { mutableStateOf("") }
+    val ready = vm.state?.isReady == true
+    val otherRunning = vm.stories.any { it.id != st.id && it.isRunning }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (ready) "Did it stop too early? The AI can go on from where it ends."
+            else "Start the GPU session to continue this story.", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton({ more = true }, enabled = ready && !otherRunning && !vm.actionBusy) {
+            IconLabel(Icons.Outlined.EditNote, "Continue")
         }
     }
     if (more) AlertDialog(
@@ -219,12 +241,5 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
         },
         confirmButton = { TextButton({ more = false; vm.continueStory(st.id, moreLength, moreNotes) }) { Text("Continue") } },
         dismissButton = { TextButton({ more = false }) { Text("Cancel") } },
-    )
-        if (confirmDelete) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this story?") },
-        text = { Text("It is removed from the server. Save it first if you want to keep it.") },
-        confirmButton = { TextButton({ confirmDelete = false; vm.deleteStory(st.id) }) { Text("Delete") } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
     )
 }

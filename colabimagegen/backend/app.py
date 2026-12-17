@@ -848,7 +848,7 @@ def cancel_story(sid: str):
     return _story_view(s)
 
 
-@app.patch("/api/story/{sid}", dependencies=[Depends(auth)])
+@app.api_route("/api/story/{sid}", methods=["PATCH", "POST"], dependencies=[Depends(auth)])  # POST: Android
 def patch_story(sid: str, body: dict = Body(...)):
     """{title?, text?, kept?: in the Library, bookmark?: paragraph index or null} -> the story. A text edit
     keeps the previous text (prev_text). Not while the story is being written."""

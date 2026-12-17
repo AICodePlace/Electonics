@@ -253,4 +253,17 @@ class ApiTest {
         assertTrue(manualSource("civitai", "https://civitai.com/models/123/x", true).isFailure)
         assertTrue(manualSource("link", "ftp://x", true).isFailure)
     }
+
+    @Test
+    fun storyLibraryFields() {
+        val kept = Story.parse(JSONObject("""{"id":"a","status":"done","text":"p1\n\np2","kept":true,"bookmark":1,"edited":12.5}"""))
+        assertTrue(kept.kept)
+        assertEquals(1, kept.bookmark)
+        assertEquals(12.5, kept.edited!!, 0.0)
+        assertEquals(listOf("p1", "p2"), kept.paragraphs)
+        val plain = Story.parse(JSONObject("""{"id":"b","status":"done","text":"x"}"""))
+        assertFalse(plain.kept)
+        assertNull(plain.bookmark)
+        assertNull(plain.edited)
+    }
 }

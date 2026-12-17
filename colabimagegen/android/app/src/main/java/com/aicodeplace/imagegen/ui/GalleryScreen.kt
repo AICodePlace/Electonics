@@ -1,7 +1,23 @@
 package com.aicodeplace.imagegen.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,11 +50,16 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aicodeplace.imagegen.AppViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun GalleryScreen(vm: AppViewModel) {
     val c = vm.client ?: return
     val items = vm.gallery
+    var selecting by remember { mutableStateOf(false) }
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var confirm by remember { mutableStateOf(false) }
+    fun stop() { selecting = false; picked = emptySet() }
+    if (selecting) androidx.activity.compose.BackHandler { stop() }
     PullToRefreshBox(vm.galleryLoading, { vm.refreshGallery() },
         Modifier.fillMaxSize()) {
         if (items.isEmpty() && !vm.galleryLoading) {
@@ -54,9 +75,17 @@ fun GalleryScreen(vm: AppViewModel) {
         ) {
             if (items.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("${vm.galleryTotal} images and videos, kept on your server",
-                        Modifier.fillMaxWidth().padding(8.dp), style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (selecting) "${picked.size} selected" else "${vm.galleryTotal} images and videos, kept on your server",
+                            Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (selecting) {
+                            TextButton({ confirm = true }, enabled = picked.isNotEmpty() && !vm.actionBusy) {
+                                IconLabel(Icons.Outlined.Delete, "Delete")
+                            }
+                            IconButton({ stop() }) { Icon(Icons.Outlined.Close, "Done selecting") }
+                        } else IconButton({ selecting = true }) { Icon(Icons.Outlined.Checklist, "Select to delete") }
+                    }
                 }
             }
             itemsIndexed(items, key = { _, it -> it.name }) { i, info ->
@@ -67,8 +96,19 @@ fun GalleryScreen(vm: AppViewModel) {
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(6.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { vm.viewer = items.map { it.name } to i },
+                            .then(if (info.name in picked) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp)) else Modifier)
+                            .combinedClickable(
+                                onClick = {
+                                    if (selecting) picked = if (info.name in picked) picked - info.name else picked + info.name
+                                    else vm.viewer = items.map { it.name } to i
+                                },
+                                onLongClick = { selecting = true; picked = picked + info.name },
+                            ),
                     )
+                    if (selecting) Icon(if (info.name in picked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                        null, tint = if (info.name in picked) MaterialTheme.colorScheme.primary else Color.White,
+                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp)
+                            .background(Color.Black.copy(alpha = 0.35f), CircleShape))
                     if (info.isVideo) {
                         Icon(Icons.Filled.PlayCircle, "Video", tint = Color.White.copy(alpha = 0.9f),
                             modifier = Modifier.size(36.dp))
@@ -83,4 +123,11 @@ fun GalleryScreen(vm: AppViewModel) {
             }
         }
     }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text("Delete ${picked.size} item${if (picked.size == 1) "" else "s"}?") },
+        text = { Text("They are removed from your server for good.") },
+        confirmButton = { TextButton({ confirm = false; vm.deleteImages(picked.toList()); stop() }) { Text("Delete") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
+    )
 }
