@@ -182,6 +182,30 @@ export interface Story {
   kept: boolean; bookmark: number | null; edited: number | null;
   /** The cover picture (a gallery name); "making" or "failed: …" while/if it is being made; an edit can be restored. */
   cover: string | null; coverStatus: string | null; hasPrevious: boolean;
+  /** Next chapters share a series (the first part's id); part 1, 2, … */
+  series: string | null; partNo: number | null;
+  /** Pictures between the paragraphs: [{p, image}]; "choosing the scenes" / "making the pictures" / "failed: …". */
+  illustrations: { p: number; image: string }[]; illusStatus: string | null;
+}
+/** A Cast character (21 or older). */
+export interface CastMember { id: string; name: string; gender: "woman" | "man"; age: number; looks: string; personality: string; style: string }
+/** A prompt template: {slot}s are filled from short lists (a {character} slot from the Cast). */
+export interface Template {
+  id: string; name: string; kind: "image" | "video"; mode: string; prompt: string; slots: Record<string, string[]>;
+  negative?: string; model?: string; loras?: Record<string, number>; size?: string; shape?: string;
+}
+/** Saved story instructions (Extra instructions). */
+export interface Preset { id: string; name: string; text: string }
+export const characterText = (c: CastMember) => {
+  const rest = [c.looks, c.personality, c.style ? "wears " + c.style : ""].filter((x) => x).join("; ");
+  return `${c.name}, ${c.age}, ${c.gender}` + (rest ? `: ${rest}` : "");
+};
+export const templateSlots = (prompt: string) => [...new Set([...prompt.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
+/** Same as the server's story.fill_template: an empty slot disappears with its comma. */
+export function fillTemplate(prompt: string, values: Record<string, string>) {
+  let t = prompt.replace(/\{(\w+)\}/g, (_, k) => (values[k] ?? "").trim());
+  t = t.replace(/\s*,(\s*,)+/g, ",").replace(/\s+(in|at|with|on|wearing)\s*(,|$)/g, "$2").replace(/\s+,/g, ",");
+  return t.replace(/^\s*,\s*|\s*,\s*$/g, "").replace(/\s{2,}/g, " ").trim();
 }
 export interface StoryPatch { title?: string; text?: string; kept?: boolean; bookmark?: number | null; restore?: boolean }
 /** The story's paragraphs, as the server counts them for bookmarks (split on blank lines). */
@@ -194,7 +218,10 @@ const parseStory = (o: any): Story => ({ id: o.id ?? "", created: num(o.created,
   men: o.men ?? "", plot: o.plot ?? "", words: num(o.words, 0), model: o.model ?? "", part: num(o.part, 0), parts: num(o.parts, 1),
   progress: o.progress ?? "", text: o.text ?? "", error: str(o, "error"), notes: o.notes ?? "", length: str(o, "length"),
   kept: o.kept === true, bookmark: typeof o.bookmark === "number" ? o.bookmark : null, edited: typeof o.edited === "number" ? o.edited : null,
-  cover: str(o, "cover"), coverStatus: str(o, "cover_status"), hasPrevious: !!o.prev_text });
+  cover: str(o, "cover"), coverStatus: str(o, "cover_status"), hasPrevious: !!o.prev_text,
+  series: str(o, "series"), partNo: typeof o.part_no === "number" ? o.part_no : null,
+  illustrations: Array.isArray(o.illustrations) ? o.illustrations.filter((i: any) => i && typeof i.p === "number" && i.image) : [],
+  illusStatus: str(o, "illus_status") });
 export function storyAsText(s: Story) {
   let t = s.title + "\n\n";
   if (s.women.trim()) t += "Woman / women: " + s.women.trim() + "\n";
@@ -422,6 +449,18 @@ export class ApiClient {
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };
   favorite = async (name: string, on: boolean) => { await this.request("POST", `/api/images/${enc(name)}/favorite`, { on }); };
   makeCover = async (id: string) => parseStory(await this.request("POST", `/api/story/${enc(id)}/cover`, {}));
+  nextChapter = async (id: string, length: string, notes: string) =>
+    parseStory(await this.request("POST", `/api/story/${enc(id)}/next`, { length, notes }));
+  illustrate = async (id: string, count: number) => parseStory(await this.request("POST", `/api/story/${enc(id)}/illustrate`, { count }));
+  castList = async (): Promise<CastMember[]> => (await this.request("GET", "/api/characters")).characters ?? [];
+  saveCharacter = async (c: Partial<CastMember>): Promise<CastMember> => this.request("POST", "/api/characters", c);
+  deleteCharacter = async (id: string) => this.request("DELETE", `/api/characters/${enc(id)}`);
+  templates = async (): Promise<Template[]> => (await this.request("GET", "/api/templates")).templates ?? [];
+  saveTemplate = async (t: Partial<Template>): Promise<Template> => this.request("POST", "/api/templates", t);
+  deleteTemplate = async (id: string) => this.request("DELETE", `/api/templates/${enc(id)}`);
+  presets = async (): Promise<Preset[]> => (await this.request("GET", "/api/presets")).presets ?? [];
+  savePreset = async (p: Partial<Preset>): Promise<Preset> => this.request("POST", "/api/presets", p);
+  deletePreset = async (id: string) => this.request("DELETE", `/api/presets/${enc(id)}`);
   deleteImages = async (names: string[]): Promise<{ deleted: string[]; failed: string[] }> => {
     const r = await this.request("POST", "/api/images/delete", { names });
     return { deleted: strings(r.deleted), failed: strings(r.failed) };

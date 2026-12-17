@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Dices, Film, Image as ImageIcon, Images, Layers, Maximize2, X, Zap } from "lucide-react";
 import { useApp, A } from "../store";
 import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, videoModelsIn, videoShape } from "../api";
+import { TemplatesButton } from "./Extras";
 import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
 import { cap } from "./CreateScreen";
 
@@ -47,6 +48,9 @@ export function VideoScreen() {
           </div>
         )}
       </Card>
+      <div className="row nowrap field-tools"><span className="grow" />
+        <TemplatesButton kind="video" current={{ prompt: d.prompt, negative: d.negative ?? undefined, model: d.model ?? undefined, loras: d.loras, shape: d.shape }}
+          onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, shape: t.shape ?? d.shape })} /></div>
       <Field label={d.startImage ? "Motion" : "Prompt"} rows={3} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })}
         placeholder={d.startImage ? "she turns to the camera and smiles, hair moving in the wind" : "a woman walks along a beach at sunset, waves rolling in, realistic"} />
       {models.length > 1 && <Picker label="Video model" value={model ?? ""} options={models} onPick={(m) => up({ ...d, model: m })} />}

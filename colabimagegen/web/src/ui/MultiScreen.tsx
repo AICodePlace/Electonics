@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Ban, Images, Layers, Sparkles } from "lucide-react";
 import { useApp, A, currentPromptModel } from "../store";
 import { Batch, BatchItem, isReady, splitIdeas } from "../api";
+import { TemplatesButton } from "./Extras";
 import { Btn, Card, Chip, Chips, Field, GpuNeeded, Progress, Switch, Thumb } from "./common";
 
 export const fmtDay = (t: number) => new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -22,6 +23,8 @@ export function MultiScreen() {
       <GpuNeeded what="the multi generator" />
       <Card title="Multi generator" icon={Layers}>
         <p className="small muted">Write one idea per paragraph, with a blank line between ideas. Each idea goes to Prompt AI, which writes the prompt and picks the model and LoRAs, then the picture is made. It all runs on your server: close the page and come back later, the pictures are in the gallery.</p>
+        <div className="row nowrap field-tools"><span className="grow" />
+          <TemplatesButton kind="image" onUse={(p) => A.updateMultiText((st.multiText.trim() ? st.multiText.trim() + "\n\n" : "") + p)} /></div>
         <Field label="Ideas" rows={12} value={st.multiText} onChange={A.updateMultiText}
           placeholder={"a redhead in red latex on a leather sofa\n\na zombie bride in a foggy graveyard\n\n…"} />
         <p className="body">{ideas.length} idea{ideas.length === 1 ? "" : "s"} · up to 150</p>

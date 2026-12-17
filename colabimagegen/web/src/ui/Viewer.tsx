@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Film, Heart, Info, RotateCcw, Share2, Trash2, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Download, FileText, Film, Heart, Info, RotateCcw, Share2, Trash2, X } from "lucide-react";
+import { SaveTemplateDialog } from "./Extras";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName, videoModels } from "../api";
 import { Btn, Dialog, IconBtn, SmallAction, Spinner, VideoPlayer, useBlob } from "./common";
@@ -8,6 +9,7 @@ import { Btn, Dialog, IconBtn, SmallAction, Spinner, VideoPlayer, useBlob } from
 export function Viewer({ names, start }: { names: string[]; start: number }) {
   const [i, setI] = useState(Math.max(0, Math.min(start, names.length - 1)));
   const [showInfo, setShowInfo] = useState(false);
+  const [saveTpl, setSaveTpl] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const hasVideo = useApp((x) => (x.state ? videoModels(x.state).length > 0 : false));
   const cache = useApp((x) => x.infoCache);
@@ -46,9 +48,13 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
         <SmallAction icon={Share2} label="Share" onClick={() => A.share(current)} />
         {!isVideoName(current) && hasVideo && <SmallAction icon={Film} label="Animate" onClick={() => A.animate(current)} />}
         {info && <SmallAction icon={RotateCcw} label="Reuse" onClick={() => A.reuse(info, false)} />}
+        {info && <SmallAction icon={FileText} label="Template" onClick={() => setSaveTpl(true)} />}
+        {info && !isVideoName(current) && info.prompt && <SmallAction icon={BookOpen} label="Story" onClick={() => A.storyFromPicture(info.prompt)} />}
         {info && <SmallAction icon={Info} label="Info" onClick={() => setShowInfo(true)} />}
         <SmallAction icon={Trash2} label="Delete" onClick={() => setConfirmDelete(true)} />
       </div>
+      {saveTpl && info && <SaveTemplateDialog onClose={() => setSaveTpl(false)} t={{ prompt: info.prompt, kind: isVideoName(current) ? "video" : "image",
+        negative: info.negativePrompt ?? undefined, model: info.model ?? undefined, loras: Object.fromEntries(info.loras) }} />}
       {showInfo && (
         <Dialog title="Settings used" onClose={() => setShowInfo(false)} actions={<>
           <Btn kind="text" onClick={() => setShowInfo(false)}>Close</Btn>

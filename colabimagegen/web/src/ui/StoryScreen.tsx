@@ -4,6 +4,7 @@ import { useApp, A, currentChatModel } from "../store";
 import { STORY_LENGTHS, STORY_MORE, Story, isReady, llmReady, storyRunning } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction } from "./common";
 import { fmtDay } from "./MultiScreen";
+import { CastPicker, PresetRow } from "./Extras";
 
 /** Sex stories: the chat model writes them on the server, in parts. Each can be read here and saved as .txt. */
 export function StoryScreen() {
@@ -19,15 +20,21 @@ export function StoryScreen() {
   const chat = currentChatModel(st);
   const filled = !!(st.storyWomen.trim() || st.storyMen.trim() || st.storyPlot.trim());
   const len = STORY_LENGTHS.find((l) => l[0] === st.storyLength);
+  // Kept stories live in Files → Stories; the list here is the new and unsorted ones.
+  const unsorted = st.stories.filter((s) => !s.kept);
+  const keptCount = st.stories.length - unsorted.length;
   return (
     <div className="page">
       <GpuNeeded what="stories" />
       <Card title="New story" icon={NotebookPen}>
         <p className="small muted">All characters are adults (21+) and everything is consensual.</p>
         <Field label="Woman / women" rows={3} value={st.storyWomen} onChange={(v) => A.updateStory("storyWomen", v)} placeholder="Elena, 32, tall brunette, green eyes, confident hotel manager…" />
+        <div className="row nowrap field-tools"><span className="grow" /><CastPicker gender="woman" value={st.storyWomen} onChange={(v) => A.updateStory("storyWomen", v)} /></div>
         <Field label="Man / men" rows={3} value={st.storyMen} onChange={(v) => A.updateStory("storyMen", v)} placeholder="Marco, 35, broad shoulders, quiet, a chef at the hotel…" />
+        <div className="row nowrap field-tools"><span className="grow" /><CastPicker gender="man" value={st.storyMen} onChange={(v) => A.updateStory("storyMen", v)} /></div>
         <Field label="Plot" rows={4} value={st.storyPlot} onChange={(v) => A.updateStory("storyPlot", v)} placeholder="A storm closes the hotel for the night; they share a bottle of wine in the empty bar…" />
         <Field label="Extra instructions (optional)" rows={2} value={st.storyNotes} onChange={(v) => A.updateStory("storyNotes", v)} placeholder="Told by her, in first person. Slow build, lots of dialogue, a happy ending…" />
+        <PresetRow value={st.storyNotes} onChange={(v) => A.updateStory("storyNotes", v)} />
         <span className="small">Length</span>
         <Chips>{STORY_LENGTHS.map(([id, label]) => <Chip key={id} on={st.storyLength === id} onClick={() => A.updateStory("storyLength", id)}>{label}</Chip>)}</Chips>
         {len && <p className="small muted">About {len[2].toLocaleString()} words. Longer stories take longer: a Long one can take 20–40 minutes on a T4.</p>}
@@ -38,7 +45,9 @@ export function StoryScreen() {
       </Card>
       {st.stories.length > 0 && (
         <Card title="Your stories" icon={Library}>
-          {st.stories.map((s) => (
+          {keptCount > 0 && <div className="row nowrap"><span className="small muted grow">{keptCount} kept {keptCount === 1 ? "story is" : "stories are"} in Files → Stories.</span>
+            <Btn kind="text" icon={LibraryBig} onClick={() => A.setTab("LIBRARY")}>Open</Btn></div>}
+          {unsorted.map((s) => (
             <div key={s.id} className="row nowrap">
               <div className="grow col" style={{ cursor: "pointer", padding: "6px 0" }} onClick={() => A.showStory(s.id)}>
                 <span className="title-s ellipsis">{s.title || "Story"}</span>

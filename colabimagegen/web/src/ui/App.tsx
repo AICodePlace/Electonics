@@ -75,12 +75,12 @@ export function App() {
         {tab === "MULTI" && <MultiScreen />}
         {tab === "STORY" && <StoryScreen />}
         {tab === "CHAT" && <ChatScreen />}
-        {(tab === "GALLERY" || tab === "LIBRARY") && <FilesScreen />}
+        {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (
-          <button key={t} className={tab === t || (t === "GALLERY" && tab === "LIBRARY") ? "on" : ""} onClick={() => (t === "GALLERY" ? A.openFiles() : A.setTab(t))} title={label}>
+          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST")) ? "on" : ""} onClick={() => (t === "GALLERY" ? A.openFiles() : A.setTab(t))} title={label}>
             <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
           </button>
         ))}

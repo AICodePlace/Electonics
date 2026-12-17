@@ -5,10 +5,11 @@ import {
   PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
   framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
   splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
+  CastMember, Template, Preset,
 } from "./api";
 import { Character, STARTER, systemPrompt } from "./characters";
 
-export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "LIBRARY" | "EVENTS";
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
 export type Page = null | "settings" | "search" | "rules" | "catalog";
 
 export interface Draft {
@@ -54,6 +55,8 @@ interface S {
   multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
   rules: Rules | null;
   storyWomen: string; storyMen: string; storyPlot: string; storyNotes: string; storyLength: string; stories: Story[]; openStory: Story | null; libraryStory: Story | null;
+  /** The Cast, prompt templates and story presets (kept on the server); null until loaded. */
+  cast: CastMember[] | null; templates: Template[] | null; presets: Preset[] | null;
   searchSource: string; searchKind: string; searchQuery: string; searchResults: SearchItem[]; searchNext: string | null; searching: boolean;
   searchError: string | null; addedFromSearch: Set<string>;
   characters: Character[]; characterId: string; chatMessages: ChatMsg[]; chatModel: string | null; replying: boolean; replyText: string; replyStatus: string;
@@ -80,6 +83,7 @@ export const useApp = create<S>(() => ({
   rules: null,
   storyWomen: load("story_women", ""), storyMen: load("story_men", ""), storyPlot: load("story_plot", ""), storyNotes: load("story_notes", ""),
   storyLength: load("story_length", "medium"), stories: [], openStory: null, libraryStory: null,
+  cast: null, templates: null, presets: null,
   searchSource: load("search_source", "civitai_red"), searchKind: "loras", searchQuery: "", searchResults: [], searchNext: null, searching: false,
   searchError: null, addedFromSearch: new Set(),
   characters: chars, characterId: charId0, chatMessages: load<ChatMsg[]>("chat_" + charId0, []), chatModel: load("chat_model", null),
@@ -140,8 +144,11 @@ export const currentCharacter = (s: S = get()) => s.characters.find((c) => c.id 
 // ------------------------------------------------------------ settings and polling
 export const A = {
   /** The Files tab: back to Gallery or Stories, whichever was open last. */
-  openFiles() { A.setTab(get().mode !== "horror" && load<string>("files_view", "GALLERY") === "LIBRARY" ? "LIBRARY" : "GALLERY"); },
-  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY") save("files_view", t); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); if (t === "LIBRARY") A.refreshStories(); },
+  openFiles() {
+    const v = load<string>("files_view", "GALLERY");
+    A.setTab(v === "CAST" ? "CAST" : get().mode !== "horror" && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
+  },
+  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
   selectMode(m: string) {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
@@ -324,6 +331,54 @@ export const A = {
       say("Making the cover: it appears here when it is ready.");
     });
   },
+  /** The next part, as a new story with the same characters (it knows how this part ended). */
+  nextChapter(id: string, length: string, notes: string) {
+    action(async () => {
+      if (!isReady(get().state)) return say("Start the GPU session first.");
+      const st = await call((c) => c.nextChapter(id, length, notes));
+      set({ stories: [st, ...get().stories.filter((x) => x.id !== st.id)] });
+      if (get().libraryStory) set({ libraryStory: st }); else set({ openStory: st });
+      say(`Writing ${st.title}: you can close the page and come back.`);
+    });
+  },
+  /** Pictures for 4–8 moments of the story, shown between its paragraphs. */
+  illustrate(id: string, count: number) {
+    action(async () => {
+      if (!isReady(get().state)) return say("Start the GPU session first.");
+      putStory(await call((c) => c.illustrate(id, count)), false);
+      say("Choosing the scenes, then making the pictures: they appear in the story when ready.");
+    });
+  },
+
+  // -- Cast, prompt templates, story presets
+  async loadExtras(force = false) {
+    const s = get();
+    if (!s.client || (!force && s.cast && s.templates && s.presets)) return;
+    try {
+      const [cast, templates, presets] = await Promise.all([call((c) => c.castList()), call((c) => c.templates()), call((c) => c.presets())]);
+      set({ cast, templates, presets });
+    } catch (e) { say(errorText(e)); }
+  },
+  saveCastMember(c: Partial<CastMember>, done?: () => void) {
+    action(async () => { await call((x) => x.saveCharacter(c)); await A.loadExtras(true); say(c.id ? "Character saved" : "Added to the Cast"); done?.(); });
+  },
+  deleteCastMember(id: string) { action(async () => { await call((x) => x.deleteCharacter(id)); await A.loadExtras(true); say("Character deleted"); }); },
+  saveTemplate(t: Partial<Template>, done?: () => void) {
+    action(async () => { await call((x) => x.saveTemplate(t)); await A.loadExtras(true); say("Template saved"); done?.(); });
+  },
+  deleteTemplate(id: string) { action(async () => { await call((x) => x.deleteTemplate(id)); await A.loadExtras(true); say("Template deleted"); }); },
+  savePreset(p: Partial<Preset>, done?: () => void) {
+    action(async () => { await call((x) => x.savePreset(p)); await A.loadExtras(true); say("Preset saved"); done?.(); });
+  },
+  deletePreset(id: string) { action(async () => { await call((x) => x.deletePreset(id)); await A.loadExtras(true); say("Preset deleted"); }); },
+  /** Viewer → Story tab, with the plot started from the picture's prompt. */
+  storyFromPicture(prompt: string) {
+    A.updateStory("storyPlot", "Inspired by this picture: " + prompt.trim());
+    set({ viewer: null, openStory: null });
+    A.setTab("STORY");
+    say("The plot starts from the picture: add the characters and write the story.");
+  },
+
   /** A bookmark is saved quietly (no busy state), so it never blocks the reader. */
   async bookmarkStory(id: string, bookmark: number | null) {
     try { putStory(await call((c) => c.patchStory(id, { bookmark })), false); say(bookmark == null ? "Bookmark removed" : "Bookmarked"); }
@@ -339,7 +394,9 @@ export const A = {
       const o = get()[key];
       if (!o) continue;
       const listed = get().stories.find((x) => x.id === o.id);
-      if (storyRunning(o) || o.coverStatus === "making" || listed?.status !== o.status || listed?.coverStatus !== o.coverStatus) {
+      const illus = (x?: Story | null) => x?.illusStatus ?? "";
+      if (storyRunning(o) || o.coverStatus === "making" || /^(choosing|making)/.test(illus(o)) || listed?.status !== o.status
+        || listed?.coverStatus !== o.coverStatus || illus(listed) !== illus(o)) {
         try { const st = await call((c) => c.story(o.id)); if (get()[key]?.id === st.id) set({ [key]: st } as Partial<S>); } catch { /* next time */ }
       }
     }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, LibraryBig, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, Images, LibraryBig, ListPlus, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useApp, A } from "../store";
-import { Story, isReady, storyParagraphs, storyRunning } from "../api";
+import { STORY_LENGTHS, Story, isReady, storyParagraphs, storyRunning } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Thumb } from "./common";
 import { ContinueRow, progressOf, statusText } from "./StoryScreen";
 import { fmtDay } from "./MultiScreen";
@@ -167,6 +167,7 @@ function LibraryReader({ s }: { s: Story }) {
               <Btn kind="text" icon={ImagePlus} disabled={busy || !ready || s.coverStatus === "making"} onClick={() => A.makeCover(s.id)}>{s.cover ? "New cover" : "Make cover"}</Btn>
             </div>
           )}
+          {!running && paras.length > 0 && <StoryExtras s={s} />}
           {!running && paras.length > 0 && (
             <div className="row nowrap">
               <span className="small grow muted">{s.bookmark != null ? `Bookmark at paragraph ${s.bookmark + 1} of ${paras.length}` : "No bookmark yet"}</span>
@@ -191,7 +192,11 @@ function LibraryReader({ s }: { s: Story }) {
           className={"read-page read-" + prefs.theme} style={{ flex: 1, minHeight: 0, overflowY: "auto", position: "relative" }}>
           <div className="story-text" style={{ fontSize: SIZES[prefs.size], lineHeight: SPACINGS[prefs.spacing][1] }}>
             {paras.length ? paras.map((p, i) => (
-              <p key={i} data-p={i} className={i === s.bookmark ? "bookmarked" : undefined} style={{ margin: "0 0 1em" }}>{p}</p>
+              <div key={i}>
+                <p data-p={i} className={i === s.bookmark ? "bookmarked" : undefined} style={{ margin: "0 0 1em" }}>{p}</p>
+                {s.illustrations.filter((x) => x.p === i).map((x) => (
+                  <Thumb key={x.image} name={x.image} full className="story-illus" onClick={() => A.openViewer(s.illustrations.map((y) => y.image), s.illustrations.indexOf(x))} />))}
+              </div>
             )) : (running ? "The story appears here as it is written…" : "")}
           </div>
         </div>
@@ -223,4 +228,51 @@ function LibraryReader({ s }: { s: Story }) {
       )}
     </div>
   );
+}
+
+/** Next chapter (a new story that follows this one) and Illustrate (pictures between the paragraphs). */
+function StoryExtras({ s }: { s: Story }) {
+  const busy = useApp((x) => x.actionBusy);
+  const ready = useApp((x) => isReady(x.state));
+  const otherRunning = useApp((x) => x.stories.some(storyRunning));
+  const [next, setNext] = useState(false);
+  const [len, setLen] = useState("medium");
+  const [notes, setNotes] = useState("");
+  const [illus, setIllus] = useState(false);
+  const [count, setCount] = useState(6);
+  const st = s.illusStatus;
+  const working = !!st && /^(choosing|making)/.test(st);
+  return <>
+    <div className="row nowrap">
+      <span className="small grow muted">{s.partNo ? `Part ${s.partNo} of a series.` : "Write what happens next as a new story."}</span>
+      <Btn kind="text" icon={ListPlus} disabled={busy || !ready || otherRunning} onClick={() => setNext(true)}>Next chapter</Btn>
+    </div>
+    <div className="row nowrap">
+      <span className={"small grow " + (st?.startsWith("failed") ? "err" : "muted")}>
+        {working ? st!.charAt(0).toUpperCase() + st!.slice(1) + "…" : st?.startsWith("failed") ? `Pictures ${st}` :
+          s.illustrations.length ? `${s.illustrations.length} picture${s.illustrations.length === 1 ? "" : "s"} in the story` : ready ? "Pictures for the story's best moments." : "Start the GPU session to illustrate."}</span>
+      <Btn kind="text" icon={Images} disabled={busy || !ready || working} onClick={() => setIllus(true)}>{s.illustrations.length ? "Redo pictures" : "Illustrate"}</Btn>
+    </div>
+    {next && (
+      <Dialog title="Next chapter" onClose={() => setNext(false)} actions={<>
+        <Btn kind="text" onClick={() => setNext(false)}>Cancel</Btn>
+        <Btn kind="text" icon={ListPlus} onClick={() => { setNext(false); A.nextChapter(s.id, len, notes); }}>Write it</Btn>
+      </>}>
+        <p className="small muted">A new story with the same characters; the AI knows how this part ended.{s.kept ? " It is kept in Files → Stories too." : ""}</p>
+        <span className="small">Length</span>
+        <Chips>{STORY_LENGTHS.map(([id, label]) => <Chip key={id} on={len === id} onClick={() => setLen(id)}>{label}</Chip>)}</Chips>
+        <Field label="What should happen (optional)" rows={3} value={notes} onChange={setNotes} placeholder="A week later they meet again in Rome…" />
+      </Dialog>
+    )}
+    {illus && (
+      <Dialog title="Illustrate the story" onClose={() => setIllus(false)} actions={<>
+        <Btn kind="text" onClick={() => setIllus(false)}>Cancel</Btn>
+        <Btn kind="text" icon={Images} onClick={() => { setIllus(false); A.illustrate(s.id, count); }}>Make them</Btn>
+      </>}>
+        <p className="small muted">Prompt AI picks moments of the story, then a Multi run makes one picture each (every check applies). They show between the paragraphs and are in the Gallery too.</p>
+        <span className="small">Pictures</span>
+        <Chips>{[4, 5, 6, 7, 8].map((n) => <Chip key={n} on={count === n} onClick={() => setCount(n)}>{n}</Chip>)}</Chips>
+      </Dialog>
+    )}
+  </>;
 }

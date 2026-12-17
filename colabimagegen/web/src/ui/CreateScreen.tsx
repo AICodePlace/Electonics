@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronUp, Dices, Layers, Sparkles, Zap } from "lucide-react";
 import { useApp, A, createModel } from "../store";
 import { SIZE_PRESETS, archOf, familyLabel, familyOf, imageModelsIn, isReady, jobFinished, lorasFor, modeLabel, presetSize } from "../api";
+import { TemplatesButton } from "./Extras";
 import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
 
 export function CreateScreen() {
@@ -29,6 +30,9 @@ export function CreateScreen() {
           {s?.state !== "starting" && <Btn kind="outlined" icon={Zap} full onClick={() => A.setTab("SESSION")}>Go to GPU and start it</Btn>}
         </Card>
       )}
+      <div className="row nowrap field-tools"><span className="grow" />
+        <TemplatesButton kind="image" current={{ prompt: d.prompt, negative: d.negative ?? undefined, model: d.model ?? undefined, loras: d.loras, size: d.size }}
+          onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, size: t.size ?? d.size })} /></div>
       <Field label="Prompt" rows={4} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })} placeholder="photo of an old fisherman mending a net, golden hour, 85mm, film grain" />
       {s && models.length > 0 && (
         <Picker label="Model" value={model ?? ""} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={(m) => up({ ...d, model: m })} />
