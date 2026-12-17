@@ -1,0 +1,68 @@
+"""Tests for the story record logic (synthetic data only). Run: python3 -m unittest backend/test_story.py"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import story  # noqa: E402
+
+
+def rec(**kw):
+    s = {"id": "a", "status": "done", "title": "Old", "text": "p1\n\np2\n\np3", "kept": False, "bookmark": None}
+    s.update(kw)
+    return s
+
+
+class Patch(unittest.TestCase):
+    def test_title_stripped_and_capped(self):
+        s = story.patch(rec(), {"title": "  New title  "})
+        self.assertEqual(s["title"], "New title")
+        self.assertEqual(len(story.patch(rec(), {"title": "x" * 300})["title"]), 120)
+
+    def test_empty_title_keeps_old(self):
+        self.assertEqual(story.patch(rec(), {"title": "   "})["title"], "Old")
+
+    def test_text_edit_keeps_previous(self):
+        s = story.patch(rec(), {"text": "new"})
+        self.assertEqual(s["text"], "new")
+        self.assertEqual(s["prev_text"], "p1\n\np2\n\np3")
+        self.assertIsNotNone(s["edited"])
+
+    def test_kept(self):
+        self.assertIs(story.patch(rec(), {"kept": True})["kept"], True)
+
+    def test_bookmark_clamped(self):
+        self.assertEqual(story.patch(rec(), {"bookmark": 1})["bookmark"], 1)
+        self.assertEqual(story.patch(rec(), {"bookmark": 99})["bookmark"], 2)
+        self.assertEqual(story.patch(rec(), {"bookmark": -4})["bookmark"], 0)
+        self.assertIsNone(story.patch(rec(bookmark=1), {"bookmark": None})["bookmark"])
+
+    def test_text_edit_clamps_bookmark(self):
+        self.assertEqual(story.patch(rec(bookmark=2), {"text": "only one"})["bookmark"], 0)
+
+    def test_running_refused(self):
+        for st in ("waiting", "starting", "writing"):
+            with self.assertRaises(ValueError):
+                story.patch(rec(status=st), {"title": "x"})
+
+
+class Prune(unittest.TestCase):
+    def test_kept_never_pruned(self):
+        recs = [{"id": f"u{i}", "created": i, "kept": False} for i in range(40)]
+        recs += [{"id": f"k{i}", "created": -i, "kept": True} for i in range(3)]
+        out = story.prune(recs)
+        ids = {r["id"] for r in out}
+        self.assertEqual(len(out), 33)
+        self.assertTrue({"k0", "k1", "k2"} <= ids)
+        self.assertNotIn("u0", ids)
+        self.assertIn("u39", ids)
+
+
+class Paragraphs(unittest.TestCase):
+    def test_split(self):
+        self.assertEqual(story.paragraphs("a\n\n\nb\n\n  \nc"), ["a", "b", "c"])
+        self.assertEqual(story.paragraphs(""), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

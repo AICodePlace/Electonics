@@ -165,3 +165,47 @@ def title_of(plot, women, men):
     src = (plot or women or men or "Story").strip().splitlines()[0]
     words = src.split()
     return " ".join(words[:8]) + ("…" if len(words) > 8 else "")
+
+
+# ------------------------------------------------------------ the Library: keep, edit, bookmark
+RUNNING = ("waiting", "starting", "writing")
+
+
+def paragraphs(text):
+    """The story's paragraphs (split on blank lines); a bookmark is an index into this list."""
+    return [p.strip() for p in re.split(r"\n\s*\n", text or "") if p.strip()]
+
+
+def _clamp_bookmark(s, value):
+    n = len(paragraphs(s.get("text")))
+    s["bookmark"] = None if value is None or n == 0 else max(0, min(n - 1, int(value)))
+
+
+def patch(s, body):
+    """Applies {title?, text?, kept?, bookmark?} to a story record; ValueError while it is being written.
+    A text edit keeps the previous text in prev_text."""
+    import time
+    if s.get("status") in RUNNING:
+        raise ValueError("This story is still being written: wait for it or stop it first.")
+    if "title" in body:
+        t = " ".join(str(body["title"] or "").split())[:120]
+        if t:
+            s["title"] = t
+    if "text" in body:
+        new = str(body["text"] or "")
+        if new != s.get("text"):
+            s["prev_text"], s["text"], s["edited"] = s.get("text") or "", new, time.time()
+        if "bookmark" not in body and s.get("bookmark") is not None:
+            _clamp_bookmark(s, s["bookmark"])
+    if "kept" in body:
+        s["kept"] = bool(body["kept"])
+    if "bookmark" in body:
+        _clamp_bookmark(s, body["bookmark"])
+    return s
+
+
+def prune(stories, limit=30):
+    """The records to keep on disk: every kept story, plus the newest `limit` of the others."""
+    kept = [s for s in stories if s.get("kept")]
+    rest = sorted((s for s in stories if not s.get("kept")), key=lambda s: -s.get("created", 0))[:limit]
+    return kept + rest
