@@ -1,0 +1,239 @@
+// Shared UI pieces: the web versions of the Android app's Common.kt helpers.
+import { ReactNode, useEffect, useState } from "react";
+import { LucideIcon, Zap, X, Loader2 } from "lucide-react";
+import { useApp, A } from "../store";
+import { LlmModel, isReady, llmBusy, llmReady } from "../api";
+
+export function Card({ title, icon: Icon, children, className }: { title?: ReactNode; icon?: LucideIcon; children: ReactNode; className?: string }) {
+  return (
+    <section className={"card " + (className ?? "")}>
+      {title != null && <h3 className="card-title">{Icon && <Icon size={22} className="accent" />}<span>{title}</span></h3>}
+      {children}
+    </section>
+  );
+}
+
+type BtnKind = "filled" | "outlined" | "text" | "danger" | "danger-outlined";
+export function Btn({ kind = "filled", icon: Icon, children, onClick, disabled, big, full, title, type }: {
+  kind?: BtnKind; icon?: LucideIcon; children?: ReactNode; onClick?: () => void; disabled?: boolean; big?: boolean; full?: boolean; title?: string; type?: "submit" | "button";
+}) {
+  return (
+    <button type={type ?? "button"} title={title} className={`btn btn-${kind}${big ? " btn-big" : ""}${full ? " full" : ""}`} onClick={onClick} disabled={disabled}>
+      {Icon && <Icon size={big ? 20 : 18} />}{children != null && <span>{children}</span>}
+    </button>
+  );
+}
+
+export function IconBtn({ icon: Icon, label, onClick, disabled, className }: { icon: LucideIcon; label: string; onClick?: () => void; disabled?: boolean; className?: string }) {
+  return <button type="button" className={"icon-btn " + (className ?? "")} title={label} aria-label={label} onClick={onClick} disabled={disabled}><Icon size={22} /></button>;
+}
+
+/** A small button: an icon with its name under it, for rows of actions. */
+export function SmallAction({ icon: Icon, label, onClick, disabled }: { icon: LucideIcon; label: string; onClick?: () => void; disabled?: boolean }) {
+  return <button type="button" className="small-action" onClick={onClick} disabled={disabled}><Icon size={22} /><span>{label}</span></button>;
+}
+
+export function Chip({ on, onClick, children, disabled }: { on: boolean; onClick?: () => void; children: ReactNode; disabled?: boolean }) {
+  return <button type="button" className={"chip" + (on ? " on" : "")} onClick={onClick} disabled={disabled}>{children}</button>;
+}
+
+export function Chips({ children, wrap }: { children: ReactNode; wrap?: boolean }) {
+  return <div className={wrap ? "chips wrap" : "chips"}>{children}</div>;
+}
+
+export function Field({ label, value, onChange, placeholder, rows, type, onEnter, hint, error, disabled, autoFocus }: {
+  label?: string; value: string; onChange: (v: string) => void; placeholder?: string; rows?: number; type?: string;
+  onEnter?: () => void; hint?: ReactNode; error?: boolean; disabled?: boolean; autoFocus?: boolean;
+}) {
+  return (
+    <label className={"field" + (error ? " error" : "")}>
+      {label && <span className="field-label">{label}</span>}
+      {rows ? (
+        <textarea value={value} rows={rows} placeholder={placeholder} disabled={disabled} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} />
+      ) : (
+        <input value={value} type={type ?? "text"} placeholder={placeholder} disabled={disabled} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); } }} />
+      )}
+      {hint != null && <span className="field-hint">{hint}</span>}
+    </label>
+  );
+}
+
+/** A dropdown: shows text(value), lets the user pick one of options. */
+export function Picker<T>({ label, value, options, text, onPick, disabled }: {
+  label: string; value: T; options: T[]; text?: (t: T) => string; onPick: (t: T) => void; disabled?: boolean;
+}) {
+  const t = text ?? ((x: T) => String(x));
+  const i = options.indexOf(value);
+  return (
+    <label className="field">
+      <span className="field-label">{label}</span>
+      <select value={i < 0 ? "" : String(i)} disabled={disabled} onChange={(e) => onPick(options[+e.target.value])}>
+        {i < 0 && <option value="">{value == null ? "" : t(value)}</option>}
+        {options.map((o, k) => <option key={k} value={k}>{t(o)}</option>)}
+      </select>
+    </label>
+  );
+}
+
+export function Switch({ on, onChange, label, hint }: { on: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+  return (
+    <label className="switch-row">
+      <span className="grow"><span className="body">{label}</span>{hint && <span className="small muted block">{hint}</span>}</span>
+      <input type="checkbox" className="switch" checked={on} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+export function Slider({ value, min, max, step, onChange, onCommit }: { value: number; min: number; max: number; step: number; onChange: (v: number) => void; onCommit?: (v: number) => void }) {
+  return <input type="range" className="slider" value={value} min={min} max={max} step={step}
+    onChange={(e) => onChange(+e.target.value)} onMouseUp={(e) => onCommit?.(+(e.target as HTMLInputElement).value)}
+    onTouchEnd={(e) => onCommit?.(+(e.target as HTMLInputElement).value)} onKeyUp={(e) => onCommit?.(+(e.target as HTMLInputElement).value)} />;
+}
+
+export function Progress({ value }: { value?: number }) {
+  return <div className={"progress" + (value == null ? " indeterminate" : "")}><div style={value == null ? undefined : { width: `${Math.max(2, Math.min(100, value * 100))}%` }} /></div>;
+}
+
+export const Spinner = ({ size = 18 }: { size?: number }) => <Loader2 size={size} className="spin" />;
+
+export function Dialog({ title, children, actions, onClose, wide }: { title: ReactNode; children?: ReactNode; actions?: ReactNode; onClose: () => void; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={"dialog" + (wide ? " wide" : "")} role="dialog" aria-modal="true">
+        <div className="dialog-head"><h2>{title}</h2><IconBtn icon={X} label="Close" onClick={onClose} /></div>
+        <div className="dialog-body">{children}</div>
+        {actions && <div className="dialog-actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function minutesText(m: number) {
+  if (m < 1) return "less than a minute";
+  if (m < 60) return `${Math.floor(m)} min`;
+  const r = Math.floor(m % 60);
+  return `${Math.floor(m / 60)} h` + (r > 0 ? ` ${r} min` : "");
+}
+
+/** "Start the GPU first" card for the tabs that need a running session. */
+export function GpuNeeded({ what }: { what: string }) {
+  const s = useApp((x) => x.state);
+  if (isReady(s)) return null;
+  return (
+    <Card>
+      <p className="body">{s?.state === "starting" ? "The GPU is still starting." : `The GPU is not running: ${what} needs it.`}</p>
+      {s?.state !== "starting" && <Btn kind="outlined" icon={Zap} full onClick={() => A.setTab("SESSION")}>Go to GPU and start it</Btn>}
+    </Card>
+  );
+}
+
+export function llmStateText(m: LlmModel) {
+  switch (m.state) {
+    case "ready": return "Loaded and ready";
+    case "starting": return m.progress || "Starting…";
+    case "downloading": case "loading": return m.progress || m.state[0].toUpperCase() + m.state.slice(1) + "…";
+    case "error": return "Failed: " + (m.error ?? "unknown error");
+    default: return "Not loaded";
+  }
+}
+
+/** Pick a chat model of one role, see its state, start or stop it. */
+export function LlmModelCard({ title, models, current, note, onPick }: { title: string; models: LlmModel[]; current: LlmModel | null; note: string; onPick: (n: string) => void }) {
+  const gpuOk = useApp((x) => isReady(x.state));
+  return (
+    <Card title={title}>
+      {current == null ? <p className="body">No model of this kind on the server.</p> : <>
+        {models.length > 1 ? (
+          <Picker label="Model" value={current} options={models} disabled={llmBusy(current)} onPick={(m) => onPick(m.name)}
+            text={(m) => m.name + (m.sizeGb != null ? `  · ${m.sizeGb.toFixed(1)} GB` : "") + (llmReady(m) ? "  ✓" : "")} />
+        ) : <p className="title-m">{current.name}</p>}
+        {current.title && <p className="small muted">{current.title}</p>}
+        <p className={"body " + (current.state === "ready" ? "ok" : current.state === "error" ? "err" : "")}>{llmStateText(current)}</p>
+        {llmBusy(current) && <Progress />}
+        <div className="row">
+          {llmReady(current) || llmBusy(current)
+            ? <Btn kind="outlined" disabled={!gpuOk} onClick={() => A.stopLlm(current.name)}>Stop and unload</Btn>
+            : <Btn disabled={!gpuOk} onClick={() => A.startLlm(current.name)}>Start</Btn>}
+        </div>
+      </>}
+      {note && <p className="small muted">{note}</p>}
+    </Card>
+  );
+}
+
+/** A LoRA's keywords as chips: click one to add it to the prompt. Chips of words already in the prompt are ticked. */
+export function LoraKeywords({ words, prompt, onAdd }: { words: string[]; prompt: string; onAdd: (w: string) => void }) {
+  const list = [...new Set(words.flatMap((w) => w.split(",")).map((w) => w.trim()).filter((w) => w))];
+  return (
+    <div className="chips wrap indent">
+      <span className="small muted">Keywords (click to add):</span>
+      {list.map((w) => {
+        const inPrompt = prompt.toLowerCase().includes(w.toLowerCase());
+        return <Chip key={w} on={inPrompt} onClick={() => { if (!inPrompt) onAdd(w); }}>{w}</Chip>;
+      })}
+    </div>
+  );
+}
+
+export function LoraName({ name, words, on }: { name: string; words: string[]; on: boolean }) {
+  return <span className="grow lora-name"><span className="body">{name}</span>{!on && words.length > 0 && <span className="small muted ellipsis block">{words.join(", ")}</span>}</span>;
+}
+
+export const appendKeyword = (prompt: string, word: string) => {
+  const p = prompt.trimEnd().replace(/,$/, "");
+  return p.trim() ? `${p}, ${word}` : word;
+};
+
+// -- pictures and videos from the server: fetched with the key, shown from memory
+const cache = new Map<string, Promise<string>>();
+const MAX = 500;
+function blobUrl(name: string, thumb: boolean): Promise<string> {
+  const k = (thumb ? "t:" : "f:") + name;
+  const hit = cache.get(k);
+  if (hit) { cache.delete(k); cache.set(k, hit); return hit; }
+  const c = useApp.getState().client;
+  if (!c) return Promise.reject(new Error("Not connected"));
+  const p = c.imageBlob(name, thumb).then((b) => URL.createObjectURL(b));
+  p.catch(() => cache.delete(k));
+  cache.set(k, p);
+  while (cache.size > MAX) {
+    const [old, op] = cache.entries().next().value as [string, Promise<string>];
+    cache.delete(old);
+    op.then((u) => URL.revokeObjectURL(u)).catch(() => undefined);
+  }
+  return p;
+}
+
+export function useBlob(name: string | null, thumb: boolean) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setUrl(null); setErr(null);
+    if (name) blobUrl(name, thumb).then((u) => live && setUrl(u)).catch((e) => live && setErr(e.message ?? "Could not load"));
+    return () => { live = false; };
+  }, [name, thumb]);
+  return { url, err };
+}
+
+export function Thumb({ name, className, onClick, full, alt }: { name: string; className?: string; onClick?: () => void; full?: boolean; alt?: string }) {
+  const { url } = useBlob(name, !full);
+  return url ? <img src={url} className={"thumb " + (className ?? "")} onClick={onClick} alt={alt ?? ""} draggable={false} />
+    : <div className={"thumb placeholder " + (className ?? "")} onClick={onClick} />;
+}
+
+/** Downloads the video once (with the key), then plays it on a loop. */
+export function VideoPlayer({ name, className }: { name: string; className?: string }) {
+  const { url, err } = useBlob(name, false);
+  return (
+    <div className={"video-box " + (className ?? "")}>
+      {err ? <p className="body white">{err}</p> : url ? <video src={url} autoPlay loop controls playsInline /> : <Spinner size={36} />}
+    </div>
+  );
+}

@@ -12,6 +12,9 @@ You are responsible for what you generate and for following the law and Colab's 
 **From your phone:** install the backend on your Ubuntu server and use the ImageGen Android app.
 See [`backend/README.md`](backend/README.md).
 
+**From a browser:** the same server serves a web version of the app, with the same screens, at
+`https://<your server>/app/`. See [`web/README.md`](web/README.md).
+
 **Documentation:**
 
 | doc | for |

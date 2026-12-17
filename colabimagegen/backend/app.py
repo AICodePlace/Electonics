@@ -1730,3 +1730,33 @@ def delete_image(name: str):
         p.with_suffix(".jpg").unlink(missing_ok=True)
         p.with_name(p.name + ".json").unlink(missing_ok=True)
     return Response(status_code=204)
+
+
+# ---- The web app (colabimagegen/web, built with `npm run build`), served at /app/ ----
+# Only static files: every call it makes goes to /api/* with the API key, like the Android app.
+WEB_DIR = Path(os.environ.get("IMGGEN_WEB_DIR") or Path(__file__).resolve().parent.parent / "web" / "dist").resolve()
+WEB_HEADERS = {"Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY"}
+
+
+@app.get("/", include_in_schema=False)
+def root():
+    return Response(status_code=307, headers={"Location": "/app/"})
+
+
+@app.get("/app", include_in_schema=False)
+def web_root():
+    return Response(status_code=307, headers={"Location": "/app/"})
+
+
+@app.get("/app/{path:path}", include_in_schema=False)
+def web_app(path: str = ""):
+    index = WEB_DIR / "index.html"
+    if not index.is_file():
+        raise HTTPException(404, "The web app is not built: run `npm ci && npm run build` in colabimagegen/web.")
+    p = (WEB_DIR / path).resolve() if path else index
+    if not p.is_relative_to(WEB_DIR) or not p.is_file():
+        if path.startswith("assets/"):
+            raise HTTPException(404, "Not found.")
+        p = index  # one-page app: any other path opens the app
+    cache = "public, max-age=31536000, immutable" if p.parent.name == "assets" else "no-cache"
+    return FileResponse(p, headers={**WEB_HEADERS, "Cache-Control": cache})

@@ -1,0 +1,668 @@
+// The app's state and actions: the web version of the Android app's AppViewModel.
+import { create } from "zustand";
+import {
+  ApiClient, ApiError, AppEvent, Batch, Catalog, CatalogEntry, ChatMsg, ColabSessions, ImageInfo, Job, LlmModel, MODES,
+  PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, archOf, chatDone, closestPreset, closestVideoShape,
+  framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
+  splitIdeas, storyAsText, storyRunning, videoModelsIn, videoShape, infoSeconds,
+} from "./api";
+import { Character, STARTER, systemPrompt } from "./characters";
+
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "EVENTS";
+export type Page = null | "settings" | "search" | "rules" | "catalog";
+
+export interface Draft {
+  prompt: string; negative: string | null; model: string | null; loras: Record<string, number>; size: string;
+  steps: number | null; cfg: number | null; scheduler: string | null; seed: number; count: number;
+}
+export interface VideoDraft {
+  prompt: string; negative: string | null; model: string | null; loras: Record<string, number>; shape: string; seconds: number;
+  steps: number | null; cfg: number | null; seed: number; startImage: string | null;
+}
+const EMPTY_DRAFT: Draft = { prompt: "", negative: null, model: null, loras: {}, size: "PORTRAIT", steps: null, cfg: null, scheduler: null, seed: -1, count: 1 };
+const EMPTY_VDRAFT: VideoDraft = { prompt: "", negative: null, model: null, loras: {}, shape: "PORTRAIT", seconds: 3, steps: null, cfg: null, seed: -1, startImage: null };
+
+// -- preferences in the browser (the key only when "remember" is on; else for this tab only)
+const P = "imagegen.";
+function load<T>(k: string, d: T): T {
+  try { const v = localStorage.getItem(P + k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; }
+}
+function save(k: string, v: unknown) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch { /* full or blocked */ } }
+function loadKey(): string { return sessionStorage.getItem(P + "key") ?? load<string>("key", ""); }
+
+export const splitWords = (t: string) => t.split(",").map((w) => w.trim()).filter((w) => w);
+
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) return e.message || `Server error ${e.code}`;
+  return (e as Error)?.message ?? String(e);
+}
+
+function makeClient(url: string, key: string) { return key.trim() ? new ApiClient(url, key.trim()) : null; }
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+interface S {
+  client: ApiClient | null; page: Page; tab: Tab; state: ServerState | null; connError: string | null; actionBusy: boolean;
+  gpu: string; mode: string; messages: { id: number; text: string }[];
+  draft: Draft; job: Job | null; results: string[];
+  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; infoCache: Record<string, ImageInfo>;
+  viewer: { names: string[]; index: number } | null;
+  events: AppEvent[]; unseenProblems: number; lastEventId: number;
+  colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
+  catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null;
+  multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
+  rules: Rules | null;
+  storyWomen: string; storyMen: string; storyPlot: string; storyNotes: string; storyLength: string; stories: Story[]; openStory: Story | null;
+  searchSource: string; searchKind: string; searchQuery: string; searchResults: SearchItem[]; searchNext: string | null; searching: boolean;
+  searchError: string | null; addedFromSearch: Set<string>;
+  characters: Character[]; characterId: string; chatMessages: ChatMsg[]; chatModel: string | null; replying: boolean; replyText: string; replyStatus: string;
+  aiIdea: string; aiTarget: string; aiModel: string | null; aiAutoSend: boolean; aiBusy: boolean; aiStatus: string; aiResult: PromptResult | null;
+  videoDraft: VideoDraft; videoJob: Job | null; videoResult: string | null;
+  resumed: boolean;
+}
+
+const characters0 = load<Character[]>("characters", []);
+const chars = characters0.length ? characters0 : [STARTER];
+const charId0 = load<string | null>("character", null) ?? chars[0].id;
+
+export const useApp = create<S>(() => ({
+  client: makeClient(load("url", ""), loadKey()),
+  page: loadKey() ? null : "settings",
+  tab: "SESSION", state: null, connError: null, actionBusy: false,
+  gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
+  draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
+  gallery: [], galleryTotal: 0, galleryLoading: false, infoCache: {}, viewer: null,
+  events: [], unseenProblems: 0, lastEventId: -1,
+  colabSessions: null, sessionsLoading: false, sessionsError: null,
+  catalog: null, tokens: {}, civitaiPreview: null,
+  multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],
+  rules: null,
+  storyWomen: load("story_women", ""), storyMen: load("story_men", ""), storyPlot: load("story_plot", ""), storyNotes: load("story_notes", ""),
+  storyLength: load("story_length", "medium"), stories: [], openStory: null,
+  searchSource: load("search_source", "civitai_red"), searchKind: "loras", searchQuery: "", searchResults: [], searchNext: null, searching: false,
+  searchError: null, addedFromSearch: new Set(),
+  characters: chars, characterId: charId0, chatMessages: load<ChatMsg[]>("chat_" + charId0, []), chatModel: load("chat_model", null),
+  replying: false, replyText: "", replyStatus: "",
+  aiIdea: load("ai_idea", ""), aiTarget: load("ai_target", "image"), aiModel: load("ai_model", null), aiAutoSend: load("ai_auto", true),
+  aiBusy: false, aiStatus: "", aiResult: null,
+  videoDraft: { ...EMPTY_VDRAFT, ...load<Partial<VideoDraft>>("vdraft", {}) }, videoJob: null, videoResult: null,
+  resumed: false,
+}));
+
+const get = useApp.getState;
+const set = useApp.setState;
+
+let msgId = 0;
+export function say(text: string) {
+  const id = ++msgId;
+  set((s) => ({ messages: [...s.messages, { id, text }] }));
+  setTimeout(() => set((s) => ({ messages: s.messages.filter((m) => m.id !== id) })), 4500);
+}
+
+async function call<T>(f: (c: ApiClient) => Promise<T>): Promise<T> {
+  const c = get().client;
+  if (!c) throw new Error("Not connected");
+  return f(c);
+}
+
+/** Following a job: network failures and 5xx are tried again quietly for up to 5 minutes; a 4xx is final. */
+async function patient<T>(waiting: (m: string) => void, f: (c: ApiClient) => Promise<T>): Promise<T> {
+  let since = 0;
+  for (;;) {
+    try { return await call(f); } catch (e) {
+      if (e instanceof ApiError && e.code >= 400 && e.code < 500) throw e;
+      if (!since) since = Date.now();
+      if (Date.now() - since > 300_000) throw e;
+    }
+    waiting("reconnecting to the server…");
+    await sleep(3000);
+  }
+}
+
+function action(f: () => Promise<void>) {
+  if (get().actionBusy) return;
+  set({ actionBusy: true });
+  f().catch((e) => say(errorText(e))).finally(() => set({ actionBusy: false }));
+}
+
+export const llmsFor = (role: string) => (get().state?.llms ?? []).filter((m) => m.role === role);
+export function currentChatModel(s: S = get()): LlmModel | null {
+  const l = (s.state?.llms ?? []).filter((m) => m.role === "chat");
+  return l.find((m) => m.name === s.chatModel) ?? l[0] ?? null;
+}
+export function currentPromptModel(s: S = get()): LlmModel | null {
+  const l = (s.state?.llms ?? []).filter((m) => m.role === "prompt");
+  return l.find((m) => m.name === s.aiModel) ?? l[0] ?? null;
+}
+export const currentCharacter = (s: S = get()) => s.characters.find((c) => c.id === s.characterId) ?? s.characters[0] ?? null;
+
+// ------------------------------------------------------------ settings and polling
+export const A = {
+  setTab(t: Tab) { set({ tab: t }); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); },
+  setPage(p: Page) { set({ page: p }); },
+  selectMode(m: string) {
+    if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
+    save("mode", m);
+    const tab = get().tab;
+    set({ mode: m, tab: (m !== "god" && tab === "MULTI") || (m === "horror" && tab === "STORY") ? "SESSION" : tab });
+  },
+
+  connect(url: string, key: string, remember: boolean) {
+    const c = makeClient(url, key);
+    if (!c) return say("Enter the key.");
+    action(async () => {
+      const s = await c.state();
+      save("url", c.base);
+      if (remember) { save("key", key.trim()); sessionStorage.removeItem(P + "key"); } else { localStorage.removeItem(P + "key"); sessionStorage.setItem(P + "key", key.trim()); }
+      set({ client: c, state: s, connError: null, page: null, gallery: [], events: [], lastEventId: -1, unseenProblems: 0, colabSessions: null, resumed: false });
+      say("Connected");
+    });
+  },
+  /** Forget the key on this browser and go back to the setup screen. */
+  forget() {
+    localStorage.removeItem(P + "key"); sessionStorage.removeItem(P + "key");
+    set({ client: null, state: null, page: "settings" });
+  },
+  savedUrl: () => load("url", ""),
+  savedKey: () => loadKey(),
+
+  async pollLoop(stop: { stopped: boolean }) {
+    while (!stop.stopped) {
+      const s = get();
+      if (s.client && s.page !== "settings") { await A.refreshState(); await refreshEvents(); }
+      const st = get();
+      const fast = isBusy(st.state) || st.state?.stuck || (st.job && !jobFinished(st.job));
+      await sleep(fast ? 3000 : 10000);
+    }
+  },
+  async refreshState() {
+    try {
+      const s = await call((c) => c.state());
+      set({ state: s, connError: null });
+      if (isReady(s)) resumeJobs();
+    } catch (e) { set({ connError: errorText(e) }); }
+  },
+
+  // -- session
+  setGpu(g: string) { set({ gpu: g }); },
+  startSession() { save("gpu", get().gpu); action(async () => { set({ state: await call((c) => c.startSession(get().gpu)) }); }); },
+  stopSession() { action(async () => { set({ state: await call((c) => c.stopSession()) }); }); },
+  refreshColabSessions() {
+    if (get().sessionsLoading || !get().client) return;
+    set({ sessionsLoading: true });
+    call((c) => c.colabSessions()).then((l) => set({ colabSessions: l, sessionsError: null }))
+      .catch((e) => set({ sessionsError: errorText(e) })).finally(() => set({ sessionsLoading: false }));
+  },
+  deleteColabSession(key: string, label: string) {
+    set({ sessionsLoading: true });
+    call((c) => c.deleteColabSession(key)).then(async (l) => { set({ colabSessions: l }); say("Deleted " + label); await A.refreshState(); })
+      .catch((e) => say(errorText(e))).finally(() => set({ sessionsLoading: false }));
+  },
+  joinColabSession(key: string, label: string) { action(async () => { set({ state: await call((c) => c.joinColabSession(key)) }); say(`Joining ${label}…`); }); },
+  cancelStuck() {
+    action(async () => {
+      const n = await call((c) => c.cancelStuck());
+      say(n > 0 ? "Cancelled the stuck call. ImageGen tries again." : "Nothing is stuck right now.");
+      await A.refreshState();
+    });
+  },
+  loadModel(name: string) { action(async () => { await call((c) => c.loadModel(name)); say(`Loading ${name}…`); await A.refreshState(); }); },
+  setAutoStop(m: number) { action(async () => { set({ state: await call((c) => c.setAutoStop(m)) }); }); },
+  fetchLog: async () => { try { return await call((c) => c.log()); } catch (e) { return errorText(e); } },
+
+  // -- catalog
+  openCatalog() { set({ page: "catalog" }); A.refreshCatalog(); },
+  refreshCatalog() {
+    (async () => {
+      try { set({ catalog: await call((c) => c.catalog()), tokens: await call((c) => c.tokens()) }); } catch (e) { say(errorText(e)); }
+    })();
+  },
+  setCivitaiPreview(p: CatalogEntry | null) { set({ civitaiPreview: p }); },
+  lookupCivitai(url: string) { action(async () => { set({ civitaiPreview: null }); set({ civitaiPreview: await call((c) => c.civitai(url.trim(), { dryRun: true })) }); }); },
+  addFromCivitai(url: string, name: string, weight: number, category: string, keywords: string | null, onOk: () => void) {
+    action(async () => {
+      const e = await call((c) => c.civitai(url.trim(), { name, weight, category, triggerWords: keywords == null ? null : splitWords(keywords) }));
+      set({ civitaiPreview: null }); await afterCatalogChange(); say("Added " + e.name); onOk();
+    });
+  },
+  addByLink(kind: string, name: string, source: string, arch: string, weight: number, triggers: string, family: string, category: string, onOk: () => void) {
+    action(async () => {
+      const e = await call((c) => c.addEntry(kind, name, source, arch, weight, splitWords(triggers), family, category));
+      await afterCatalogChange(); say("Added " + e.name); onOk();
+    });
+  },
+  removeEntry(e: CatalogEntry) {
+    action(async () => {
+      await call((c) => c.removeEntry(e.kind, e.name));
+      if (e.kind === "loras") { const l = { ...get().draft.loras }; delete l[e.name]; A.updateDraft({ ...get().draft, loras: l }); }
+      await afterCatalogChange(); say("Removed " + e.name);
+    });
+  },
+  setDefaultModel(name: string) { action(async () => { set({ catalog: await call((c) => c.setDefaultModel(name)) }); await A.refreshState(); }); },
+  setModelCategory(name: string, cat: string) { action(async () => { await call((c) => c.updateModel(name, cat)); await afterCatalogChange(); }); },
+  setLoraKeywords(name: string, kw: string) { action(async () => { await call((c) => c.updateLora(name, { triggerWords: splitWords(kw) })); await afterCatalogChange(); say("Keywords saved for " + name); }); },
+  setLoraCategory(name: string, cat: string) { action(async () => { await call((c) => c.updateLora(name, { category: cat })); await afterCatalogChange(); }); },
+  setLoraWeight(name: string, w: number) { action(async () => { await call((c) => c.updateLora(name, { weight: w })); await afterCatalogChange(); }); },
+  setToken(which: string, value: string) { action(async () => { set({ tokens: await call((c) => c.setToken(which, value)) }); say(value.trim() ? "Token saved on the server" : "Token removed"); }); },
+
+  // -- downloads to the VM
+  startDownloads(items: [string, string][]) {
+    action(async () => {
+      if (!items.length) return say("Choose something to download first.");
+      await call((c) => c.startDownloads(items)); say(`Downloading ${items.length} to the VM`); await A.refreshState();
+    });
+  },
+  cancelDownloads() { action(async () => { await call((c) => c.cancelDownloads()); say("The queued downloads are cancelled; the one running finishes."); }); },
+
+  // -- multi
+  updateMultiText(t: string) { set({ multiText: t }); save("multi_text", t); },
+  updateMultiCount(n: number) { set({ multiCount: n }); save("multi_count", n); },
+  updateMultiLabel(on: boolean) { set({ multiLabel: on }); save("multi_label", on); },
+  startBatch() {
+    action(async () => {
+      const s = get(), ideas = splitIdeas(s.multiText);
+      if (!ideas.length) return say("Write one idea per paragraph first.");
+      if (!isReady(s.state)) return say("Start the GPU session first.");
+      const b = await call((c) => c.startBatch(ideas, s.mode, currentPromptModel()?.name ?? null, s.multiCount, s.multiLabel));
+      set({ batches: [b, ...get().batches.filter((x) => x.id !== b.id)] });
+      say(`Started ${ideas.length} ideas: you can close the page, the pictures go to the gallery.`);
+    });
+  },
+  cancelBatch(id: string) { action(async () => { await call((c) => c.cancelBatch(id)); await A.refreshBatches(); }); },
+  async refreshBatches() { try { set({ batches: await call((c) => c.batches()) }); } catch { /* shown elsewhere */ } },
+
+  // -- rules
+  openRules() { set({ page: "rules" }); action(async () => { set({ rules: await call((c) => c.rules()) }); }); },
+  saveRules(lists: Record<string, string[]>, texts: Record<string, string>) {
+    action(async () => { set({ rules: await call((c) => c.saveRules(lists, texts)) }); say("Rules saved: they apply right away"); });
+  },
+
+  // -- stories
+  updateStory(k: "storyWomen" | "storyMen" | "storyPlot" | "storyNotes" | "storyLength", v: string) {
+    set({ [k]: v } as Partial<S>);
+    save({ storyWomen: "story_women", storyMen: "story_men", storyPlot: "story_plot", storyNotes: "story_notes", storyLength: "story_length" }[k], v);
+  },
+  startStory() {
+    action(async () => {
+      const s = get();
+      if (!s.storyWomen.trim() && !s.storyMen.trim() && !s.storyPlot.trim()) return say("Describe the characters and the plot first.");
+      if (!isReady(s.state)) return say("Start the GPU session first.");
+      const st = await call((c) => c.startStory(s.storyWomen, s.storyMen, s.storyPlot, s.storyNotes, s.storyLength, currentChatModel()?.name ?? null));
+      set({ stories: [st, ...get().stories.filter((x) => x.id !== st.id)], openStory: st });
+      say(`Writing the story with ${st.model}: you can close the page and come back.`);
+    });
+  },
+  cancelStory(id: string) { action(async () => { await call((c) => c.cancelStory(id)); await A.refreshStories(); }); },
+  deleteStory(id: string) {
+    action(async () => { await call((c) => c.deleteStory(id)); if (get().openStory?.id === id) set({ openStory: null }); await A.refreshStories(); });
+  },
+  showStory(id: string) { action(async () => { set({ openStory: await call((c) => c.story(id)) }); }); },
+  closeStory() { set({ openStory: null }); },
+  async refreshStories() {
+    try { set({ stories: await call((c) => c.stories()) }); } catch { return; }
+    const o = get().openStory;
+    if (!o) return;
+    if (storyRunning(o) || get().stories.find((x) => x.id === o.id)?.status !== o.status) {
+      try { const st = await call((c) => c.story(o.id)); if (get().openStory?.id === st.id) set({ openStory: st }); } catch { /* next time */ }
+    }
+  },
+  exportStory(st: Story) { downloadText((st.title.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 50) || "Story") + ".txt", storyAsText(st)); say("Story saved"); },
+
+  // -- search
+  setSearch(p: Partial<Pick<S, "searchSource" | "searchKind" | "searchQuery">>) { set(p); },
+  search(more = false) {
+    const s = get();
+    if (s.searching) return;
+    save("search_source", s.searchSource);
+    set({ searching: true, searchError: null });
+    const cursor = more ? s.searchNext : null;
+    call((c) => c.search(s.searchSource, s.searchKind, s.searchQuery.trim(), cursor))
+      .then((p) => set({ searchResults: more ? [...get().searchResults, ...p.items] : p.items, searchNext: p.next }))
+      .catch((e) => set({ searchError: errorText(e) })).finally(() => set({ searching: false }));
+  },
+  addFromSearch(item: SearchItem, v: SearchVersion, name: string, category: string, keywords: string | null) {
+    action(async () => {
+      const words = keywords == null ? null : splitWords(keywords);
+      const e = item.source === "hf" ? await call((c) => c.addFromHf(item.id, item.kind, name, category, words))
+        : await call((c) => c.civitai(v.url, { name, weight: item.kind === "loras" ? 0.8 : 1, category, triggerWords: words }));
+      set({ addedFromSearch: new Set([...get().addedFromSearch, `${item.kind}/${item.id}/${v.id}`]) });
+      await afterCatalogChange();
+      say(`Added ${e.name} to ${modeLabel(category)}`);
+    });
+  },
+
+  // -- chat models
+  startLlm(name: string) { call((c) => c.startLlm(name)).then((l) => { setLlms(l); pollLlms(); }).catch((e) => say(errorText(e))); },
+  stopLlm(name: string) { call((c) => c.stopLlm(name)).then((l) => { setLlms(l); pollLlms(); }).catch((e) => say(errorText(e))); },
+
+  // -- roleplay chat
+  selectChatModel(n: string) { set({ chatModel: n }); save("chat_model", n); },
+  selectCharacter(id: string) {
+    if (get().replying) return;
+    save("character", id);
+    set({ characterId: id, chatMessages: load<ChatMsg[]>("chat_" + id, []) });
+  },
+  saveCharacter(c: Character) {
+    const list = get().characters.some((x) => x.id === c.id) ? get().characters.map((x) => (x.id === c.id ? c : x)) : [...get().characters, c];
+    set({ characters: list }); save("characters", list); A.selectCharacter(c.id);
+  },
+  deleteCharacter(id: string) {
+    let list = get().characters.filter((x) => x.id !== id);
+    if (!list.length) list = [STARTER];
+    set({ characters: list }); save("characters", list); localStorage.removeItem(P + "chat_" + id); A.selectCharacter(list[0].id);
+  },
+  clearChat() { if (!get().replying) setChat([]); },
+  sendChat(text: string) {
+    const s = get();
+    const history = text.trim() ? [...s.chatMessages, { role: "user", content: text.trim() }] : s.chatMessages;
+    if (!history.length && !currentCharacter()?.greeting.trim()) return;
+    setChat(history); reply(history);
+  },
+  regenerate() {
+    if (get().replying) return;
+    const h = [...get().chatMessages];
+    while (h.length && h[h.length - 1].role === "assistant") h.pop();
+    setChat(h); reply(h);
+  },
+  undoChat() {
+    const m = get().chatMessages;
+    if (get().replying || !m.length) return;
+    const i = m.map((x) => x.role).lastIndexOf("user");
+    setChat(i >= 0 ? m.slice(0, i) : m.slice(0, -1));
+  },
+  exportChat() {
+    const name = (currentCharacter()?.name ?? "chat").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "chat";
+    const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
+    downloadText(`Chat with ${name} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}.txt`, chatAsText());
+    say("Chat saved");
+  },
+
+  // -- Prompt AI
+  updateAi(p: Partial<Pick<S, "aiIdea" | "aiTarget" | "aiModel" | "aiAutoSend">>) {
+    set(p);
+    const s = get();
+    save("ai_idea", s.aiIdea); save("ai_target", s.aiTarget); save("ai_model", s.aiModel); save("ai_auto", s.aiAutoSend);
+  },
+  writePrompt() {
+    const s = get();
+    if (!s.state) return;
+    if (!s.aiIdea.trim()) return say("Describe your idea first.");
+    if (!isReady(s.state)) return say("Start the GPU session first.");
+    if (s.aiBusy) return;
+    const m = currentPromptModel();
+    if (!m) return say("There is no prompt model on the server.");
+    const loading = `loading ${m.name} (first time: a few minutes)`;
+    set({ aiBusy: true, aiStatus: llmReady(m) ? "writing the prompt" : loading });
+    (async () => {
+      try {
+        const id = await call((c) => c.promptAi(s.aiIdea, s.aiTarget, m.name, s.mode));
+        for (;;) {
+          await sleep(1200);
+          const j = await patient((t) => set({ aiStatus: t }), (c) => c.chatJob(id));
+          set({ aiStatus: j.progress === "loading model" ? loading : j.text ? `writing the prompt (${j.text.length} characters)` : get().aiStatus });
+          if (chatDone(j)) {
+            if (j.status === "error" || !j.result) say(j.error ?? "Prompt AI failed: try again.");
+            else {
+              set({ aiResult: j.result });
+              if (get().aiAutoSend) { A.applyPrompt(j.result, false); say(`Prompt, model and LoRAs are set in the ${j.result.target === "video" ? "Video" : "Create"} tab.`); }
+            }
+            break;
+          }
+        }
+        try { setLlms(await call((c) => c.llms())); } catch { /* keep */ }
+      } catch (e) { say(errorText(e)); } finally { set({ aiBusy: false, aiStatus: "" }); }
+    })();
+  },
+  applyPrompt(r: PromptResult, open: boolean) {
+    const loras = Object.fromEntries(r.loras);
+    if (r.target === "video") {
+      const v = get().videoDraft;
+      A.updateVideoDraft({ ...v, prompt: r.prompt, negative: r.negativePrompt ?? v.negative, model: r.model, loras,
+        shape: r.shape === "landscape" ? "LANDSCAPE" : r.shape === "square" ? "SQUARE" : "PORTRAIT", seconds: r.seconds ?? v.seconds });
+      if (open) set({ tab: "VIDEO" });
+    } else {
+      A.updateDraft({ ...get().draft, prompt: r.prompt, negative: r.negativePrompt, model: r.model, loras,
+        size: r.shape === "landscape" ? "LANDSCAPE" : r.shape === "square" ? "SQUARE" : "PORTRAIT" });
+      if (open) set({ tab: "CREATE" });
+    }
+  },
+
+  // -- create
+  updateDraft(d: Draft) { set({ draft: d }); save("draft", d); },
+  generate() {
+    const { state: s, draft: d, mode } = get();
+    if (!s) return;
+    if (!d.prompt.trim()) return say("Write a prompt first.");
+    if (!isReady(s)) return say("Start the GPU session first.");
+    const model = createModel(s, d, mode);
+    const [w, h] = presetSize(d.size, archOf(s, model));
+    const allowed = new Set(lorasFor(s, model, mode).map((l) => l.name));
+    const loras = Object.entries(d.loras).filter(([n]) => allowed.has(n));
+    set({ job: { status: "queued", progress: "Sending…", images: [], error: null, seed: null, model: null } });
+    (async () => {
+      try {
+        const id = await call((c) => c.generate({ prompt: d.prompt.trim(), negativePrompt: d.negative, model, loras, width: w, height: h,
+          steps: d.steps, cfg: d.cfg, scheduler: d.scheduler, seed: d.seed, count: d.count }));
+        await followImage(id);
+      } catch (e) { set({ job: { status: "error", progress: "", images: [], error: errorText(e), seed: null, model: null } }); say(errorText(e)); }
+    })();
+  },
+
+  // -- video
+  updateVideoDraft(d: VideoDraft) { set({ videoDraft: d }); save("vdraft", d); },
+  generateVideo() {
+    const { state: s, videoDraft: d, mode } = get();
+    if (!s) return;
+    if (!d.prompt.trim()) return say("Describe the video (or the motion) first.");
+    if (!isReady(s)) return say("Start the GPU session first.");
+    const vm = videoModelsIn(s, mode);
+    const model = d.model && vm.includes(d.model) ? d.model : vm[0];
+    if (!model) return say("There is no video model on the server.");
+    const allowed = new Set(lorasFor(s, model, mode).map((l) => l.name));
+    const loras = Object.entries(d.loras).filter(([n]) => allowed.has(n));
+    const shape = videoShape(d.shape);
+    set({ videoJob: { status: "queued", progress: "Sending…", images: [], error: null, seed: null, model: null }, videoResult: null });
+    (async () => {
+      try {
+        const id = await call((c) => c.generate({ prompt: d.prompt.trim(), negativePrompt: d.negative, model, loras, width: shape.width, height: shape.height,
+          steps: d.steps, cfg: d.cfg, seed: d.seed, image: d.startImage, frames: framesFor(d.seconds), fps: 24 }));
+        await followVideo(id);
+      } catch (e) { set({ videoJob: { status: "error", progress: "", images: [], error: errorText(e), seed: null, model: null } }); say(errorText(e)); }
+    })();
+  },
+  animate(name: string) {
+    const info = get().infoCache[name];
+    const v = get().videoDraft;
+    A.updateVideoDraft({ ...v, startImage: name, shape: info?.width && info.height ? closestVideoShape(info.width, info.height) : v.shape });
+    set({ viewer: null, tab: "VIDEO" });
+  },
+  reuse(info: ImageInfo, sameSeed: boolean) {
+    const loras = Object.fromEntries(info.loras);
+    if (isVideoName(info.name)) {
+      const v = get().videoDraft;
+      A.updateVideoDraft({ ...v, prompt: info.prompt, negative: info.negativePrompt, model: info.model, loras,
+        shape: info.width && info.height ? closestVideoShape(info.width, info.height) : v.shape, seconds: infoSeconds(info) ?? v.seconds,
+        steps: info.steps, cfg: info.cfg, seed: sameSeed ? info.seed ?? -1 : -1, startImage: info.startImage });
+      set({ viewer: null, tab: "VIDEO" });
+      return;
+    }
+    const d = get().draft;
+    A.updateDraft({ ...d, prompt: info.prompt, negative: info.negativePrompt, model: info.model, loras,
+      size: info.width && info.height ? closestPreset(info.width, info.height) : d.size, steps: info.steps, cfg: info.cfg,
+      scheduler: info.scheduler, seed: sameSeed ? info.seed ?? -1 : -1, count: 1 });
+    set({ viewer: null, tab: "CREATE" });
+  },
+
+  // -- gallery
+  openViewer(names: string[], index: number) { set({ viewer: { names, index } }); },
+  closeViewer() { set({ viewer: null }); },
+  refreshGallery() { loadGallery(true); },
+  loadMoreGallery() { const s = get(); if (!s.galleryLoading && s.gallery.length < s.galleryTotal) loadGallery(false); },
+  deleteImage(name: string) {
+    action(async () => {
+      await call((c) => c.deleteImage(name));
+      const s = get();
+      const viewer = s.viewer ? (() => { const left = s.viewer.names.filter((n) => n !== name); return left.length ? { names: left, index: Math.min(s.viewer.index, left.length - 1) } : null; })() : null;
+      set({ gallery: s.gallery.filter((g) => g.name !== name), galleryTotal: s.galleryTotal - 1, results: s.results.filter((r) => r !== name),
+        videoResult: s.videoResult === name ? null : s.videoResult, viewer });
+      if (s.videoDraft.startImage === name) A.updateVideoDraft({ ...s.videoDraft, startImage: null });
+      say("Deleted");
+    });
+  },
+  saveToDevice(name: string) {
+    action(async () => {
+      const blob = await call((c) => c.imageBlob(name, false));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    });
+  },
+  share(name: string) {
+    action(async () => {
+      const blob = await call((c) => c.imageBlob(name, false));
+      const file = new File([blob], name, { type: isVideoName(name) ? "video/mp4" : "image/png" });
+      const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
+      if (nav.share && nav.canShare?.({ files: [file] })) await nav.share({ files: [file] }).catch(() => undefined);
+      else say("This browser can't share files: use Save.");
+    });
+  },
+};
+
+export function createModel(s: ServerState, d: Draft, mode: string): string | null {
+  const im = imageModelsIn(s, mode);
+  return (d.model && im.includes(d.model) ? d.model : null) ?? (s.model && im.includes(s.model) ? s.model : null)
+    ?? (s.defaultModel && im.includes(s.defaultModel) ? s.defaultModel : null) ?? im[0] ?? s.defaultModel;
+}
+
+async function afterCatalogChange() { set({ catalog: await call((c) => c.catalog()) }); await A.refreshState(); }
+
+function setLlms(l: LlmModel[]) { const s = get().state; if (s) set({ state: { ...s, llms: l } }); }
+
+let llmPolling = false;
+function pollLlms() {
+  if (llmPolling) return;
+  llmPolling = true;
+  (async () => {
+    for (;;) {
+      await sleep(2500);
+      let l: LlmModel[];
+      try { l = await call((c) => c.llms()); } catch { continue; }
+      setLlms(l);
+      if (!l.some(llmBusy)) { const err = l.find((m) => m.state === "error")?.error; if (err) say(err); break; }
+    }
+    llmPolling = false;
+  })();
+}
+
+async function refreshEvents() {
+  const s = get();
+  const serverLast = s.state?.lastEventId;
+  if (serverLast == null) return;
+  if (s.lastEventId >= 0 && serverLast === s.lastEventId) return;
+  try {
+    const since = s.lastEventId < 0 || serverLast < s.lastEventId ? 0 : s.lastEventId;
+    const page = await call((c) => c.events(since));
+    const events = since === 0 ? page.events.slice(-300) : [...get().events, ...page.events].slice(-300);
+    let unseen = get().unseenProblems;
+    if (s.lastEventId >= 0) {
+      const problems = page.events.filter((e) => e.level === "error");
+      if (get().tab !== "EVENTS") unseen += problems.length;
+      if (problems.length) say(problems[problems.length - 1].text);
+    }
+    set({ events, unseenProblems: unseen, lastEventId: page.lastId });
+  } catch { /* shown by refreshState */ }
+}
+
+async function followImage(id: string) {
+  for (;;) {
+    const j = await patient((m) => set({ job: get().job ? { ...get().job!, progress: m } : null }), (c) => c.job(id));
+    set({ job: j });
+    if (jobFinished(j)) break;
+    await sleep(1500);
+  }
+  const j = get().job!;
+  if (j.status === "done") { set({ results: j.images }); A.refreshGallery(); } else say(j.error ?? "Generation failed");
+}
+
+async function followVideo(id: string) {
+  for (;;) {
+    const j = await patient((m) => set({ videoJob: get().videoJob ? { ...get().videoJob!, progress: m } : null }), (c) => c.job(id));
+    set({ videoJob: j });
+    if (jobFinished(j)) break;
+    await sleep(2000);
+  }
+  const j = get().videoJob!;
+  if (j.status === "done") { set({ videoResult: j.images[0] ?? null }); A.refreshGallery(); } else say(j.error ?? "The video failed");
+}
+
+/** After the page was closed: follow the newest unfinished image and video jobs on the server again. */
+function resumeJobs() {
+  if (get().resumed || !get().client) return;
+  set({ resumed: true });
+  call((c) => c.jobs()).then((list) => {
+    const img = list.find(([, k, j]) => k === "image" && !jobFinished(j));
+    if (img && !get().job) { set({ job: img[2] }); followImage(img[0]).catch(() => undefined); }
+    const vid = list.find(([, k, j]) => k === "video" && !jobFinished(j));
+    if (vid && !get().videoJob) { set({ videoJob: vid[2] }); followVideo(vid[0]).catch(() => undefined); }
+  }).catch(() => set({ resumed: false }));
+}
+
+function loadGallery(reset: boolean) {
+  if (!get().client) return;
+  set({ galleryLoading: true });
+  call((c) => c.images(reset ? 0 : get().gallery.length, 60)).then((p) => {
+    const cache = { ...get().infoCache };
+    p.images.forEach((i) => { cache[i.name] = i; });
+    set({ infoCache: cache, gallery: reset ? p.images : [...get().gallery, ...p.images], galleryTotal: p.total });
+  }).catch((e) => say(errorText(e))).finally(() => set({ galleryLoading: false }));
+}
+
+function setChat(list: ChatMsg[]) { set({ chatMessages: list }); save("chat_" + get().characterId, list); }
+
+function reply(history: ChatMsg[]) {
+  const c = currentCharacter();
+  if (!c) return;
+  const m = currentChatModel();
+  if (!m) return say("There is no chat model on the server.");
+  if (!llmReady(m)) return say(`Start ${m.name} first.`);
+  if (get().replying) return;
+  set({ replying: true, replyText: "", replyStatus: "writing" });
+  (async () => {
+    try {
+      const send: ChatMsg[] = [{ role: "system", content: systemPrompt(c) }];
+      if (c.greeting.trim()) send.push({ role: "assistant", content: c.greeting });
+      send.push(...history.slice(-60));
+      const id = await call((cl) => cl.chat(m.name, send, 0.9, 450));
+      for (;;) {
+        await sleep(1200);
+        const j = await patient((t) => set({ replyStatus: t }), (cl) => cl.chatJob(id));
+        set({ replyText: j.text, replyStatus: "writing" });
+        if (chatDone(j)) {
+          if (j.status === "error") say(j.error ?? "The reply failed.");
+          else if (j.text.trim()) setChat([...history, { role: "assistant", content: j.text.trim() }]);
+          break;
+        }
+      }
+    } catch (e) { say(errorText(e)); } finally { set({ replying: false, replyText: "", replyStatus: "" }); }
+  })();
+}
+
+function chatAsText() {
+  const s = get(), c = currentCharacter();
+  const me = c?.userName.trim() || "You", them = c?.name.trim() || "Character";
+  const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
+  let t = `Chat with ${them}\n${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  if (s.chatModel) t += " · " + s.chatModel;
+  t += "\n\n";
+  if (c?.scenario.trim()) t += "Scenario: " + c.scenario.trim() + "\n\n";
+  if (c?.greeting.trim()) t += them + ":\n" + c.greeting.trim() + "\n\n";
+  s.chatMessages.forEach((m) => { t += (m.role === "user" ? me : them) + ":\n" + m.content.trim() + "\n\n"; });
+  return t.trimEnd() + "\n";
+}
+
+function downloadText(name: string, text: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}

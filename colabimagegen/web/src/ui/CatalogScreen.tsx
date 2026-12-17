@@ -1,0 +1,211 @@
+import { useEffect, useState } from "react";
+import { ArrowLeft, ExternalLink, KeyRound, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { useApp, A } from "../store";
+import { CATEGORIES, CatalogEntry, MANUAL_SITES, familyLabel, isVideoArch, manualSource, modeLabel } from "../api";
+import { Btn, Card, Chip, Dialog, Field, IconBtn, Picker, Slider, Spinner } from "./common";
+
+const categoryLabel = (c: string) => (c === "any" ? "every mode" : modeLabel(c));
+/** Where something added in [mode] goes: that mode; in God mode, Sex. */
+export const defaultCategory = (mode: string) => (mode === "god" ? "sex" : mode);
+
+export function CategoryChips({ selected, onSelect }: { selected: string; onSelect: (c: string) => void }) {
+  return <>
+    <span className="small">Shows in</span>
+    <div className="chips wrap">{CATEGORIES.map((c) => <Chip key={c} on={c === selected} onClick={() => onSelect(c)}>{c === "any" ? "Every mode" : modeLabel(c)}</Chip>)}</div>
+  </>;
+}
+
+export function KeywordsField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return <Field label="Keywords (comma-separated)" rows={2} value={value} onChange={onChange} placeholder="e.g. shibari, rope"
+    hint="Click-to-add chips on Create, and Prompt AI puts them in the prompt." />;
+}
+
+/** The server's models and LoRAs: add from Civitai or by hand, remove, set default, tokens. */
+export function CatalogScreen() {
+  const cat = useApp((x) => x.catalog);
+  const tokens = useApp((x) => x.tokens);
+  const [civitai, setCivitai] = useState(false);
+  const [byLink, setByLink] = useState(false);
+  const [tokenFor, setTokenFor] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
+  return (
+    <>
+      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1>Models & LoRAs</h1></div>
+      <div className="content"><div className="page">
+        <Card title="Download tokens" icon={KeyRound}>
+          <TokenRow label="Civitai" set={tokens.civitai_token} hint="Needed for many Civitai downloads." onEdit={() => setTokenFor("civitai")} />
+          <TokenRow label="civitai.red" set={tokens.civitai_red_token} hint="Civitai's adult site. Optional: the Civitai key is used if not set." onEdit={() => setTokenFor("civitai_red")} />
+          <TokenRow label="Hugging Face" set={tokens.hf_token} hint="Only for gated Hugging Face models." onEdit={() => setTokenFor("hf")} />
+        </Card>
+        <div className="row even">
+          <Btn icon={Plus} onClick={() => { A.setCivitaiPreview(null); setCivitai(true); }}>Add from Civitai</Btn>
+          <Btn kind="outlined" icon={Pencil} onClick={() => setByLink(true)}>Add by hand</Btn>
+        </div>
+        {!cat ? <Spinner size={32} /> : <>
+          <h3 className="title-m">Models</h3>
+          {cat.models.map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} />)}
+          <h3 className="title-m" style={{ marginTop: 8 }}>LoRAs</h3>
+          {!cat.loras.length && <p className="muted">None yet.</p>}
+          {cat.loras.map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} />)}
+        </>}
+        <div style={{ height: 24 }} />
+      </div></div>
+      {civitai && <CivitaiDialog onClose={() => setCivitai(false)} />}
+      {byLink && <ManualAddDialog onClose={() => setByLink(false)} />}
+      {tokenFor && <TokenDialog which={tokenFor} onClose={() => setTokenFor(null)} />}
+      {deleting && (
+        <Dialog title={`Remove ${deleting.name}?`} onClose={() => setDeleting(null)} actions={<>
+          <Btn kind="text" onClick={() => setDeleting(null)}>Cancel</Btn>
+          <Btn kind="danger" onClick={() => { const e = deleting; setDeleting(null); A.removeEntry(e); }}>Remove</Btn>
+        </>}><p className="body">It is removed from the server's list. You can add it again later.</p></Dialog>
+      )}
+    </>
+  );
+}
+
+function TokenRow({ label, set, hint, onEdit }: { label: string; set?: boolean; hint: string; onEdit: () => void }) {
+  return (
+    <div className="row nowrap">
+      <div className="grow"><p className={"body " + (set ? "ok" : "")}>{label}: {set ? "set ✓" : "not set"}</p><p className="small muted">{hint}</p></div>
+      <Btn kind="text" onClick={onEdit}>{set ? "Change" : "Set"}</Btn>
+    </div>
+  );
+}
+
+function EntryCard({ e, isDefault, onDelete }: { e: CatalogEntry; isDefault: boolean; onDelete: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [w, setW] = useState(e.defaultWeight);
+  useEffect(() => setW(e.defaultWeight), [e.defaultWeight]);
+  return (
+    <Card>
+      <div className="row nowrap top">
+        <div className="grow col">
+          <span className="title-m">{e.name}</span>
+          <div className="row">
+            <span className="tag">{familyLabel(e.family ?? e.arch)}</span><span className="tag">{categoryLabel(e.category)}</span>
+            {isDefault && <span className="tag">default</span>}
+            {e.sizeMb != null && e.sizeMb > 0 && <span className="tag">{e.sizeMb >= 1024 ? `${(e.sizeMb / 1024).toFixed(1)} GB` : `${e.sizeMb} MB`}</span>}
+          </div>
+          {e.title && <span className="small muted">{e.title}</span>}
+        </div>
+        {e.kind === "models" && <IconBtn icon={Star} label="Make default" className={isDefault ? "tert" : ""} onClick={() => { if (!isDefault) A.setDefaultModel(e.name); }} />}
+        {e.civitaiUrl && <IconBtn icon={ExternalLink} label="Open on Civitai" onClick={() => window.open(e.civitaiUrl!, "_blank", "noopener,noreferrer")} />}
+        <IconBtn icon={Trash2} label="Remove" disabled={isDefault} onClick={onDelete} />
+      </div>
+      {e.kind === "models" && <CategoryChips selected={e.category} onSelect={(c) => { if (c !== e.category) A.setModelCategory(e.name, c); }} />}
+      {e.kind === "loras" ? <>
+        <div className="row nowrap"><span className="small grow">Keywords: {e.triggerWords.join(", ") || "none"}</span><Btn kind="text" onClick={() => setEditing(true)}>Edit</Btn></div>
+        <span className="small">Default weight: {w.toFixed(2)}</span>
+        <Slider value={w} min={-1} max={2} step={0.05} onChange={(v) => setW(Math.round(v * 20) / 20)} onCommit={(v) => A.setLoraWeight(e.name, Math.round(v * 20) / 20)} />
+        <CategoryChips selected={e.category} onSelect={(c) => { if (c !== e.category) A.setLoraCategory(e.name, c); }} />
+      </> : e.triggerWords.length > 0 && <p className="small">Trigger words: {e.triggerWords.join(", ")}</p>}
+      {editing && <KeywordsDialog name={e.name} initial={e.triggerWords.join(", ")} onClose={() => setEditing(false)} />}
+    </Card>
+  );
+}
+
+function KeywordsDialog({ name, initial, onClose }: { name: string; initial: string; onClose: () => void }) {
+  const [t, setT] = useState(initial);
+  return (
+    <Dialog title={`Keywords for ${name}`} onClose={onClose} actions={<>
+      <Btn kind="text" onClick={onClose}>Cancel</Btn><Btn onClick={() => { A.setLoraKeywords(name, t); onClose(); }}>Save</Btn>
+    </>}><KeywordsField value={t} onChange={setT} /></Dialog>
+  );
+}
+
+function CivitaiDialog({ onClose }: { onClose: () => void }) {
+  const mode = useApp((x) => x.mode);
+  const busy = useApp((x) => x.actionBusy);
+  const tokens = useApp((x) => x.tokens);
+  const p = useApp((x) => x.civitaiPreview);
+  const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
+  const [weight, setWeight] = useState(1);
+  const [category, setCategory] = useState(defaultCategory(mode));
+  const [keywords, setKeywords] = useState("");
+  useEffect(() => { if (p) { setName(p.name); setWeight(p.defaultWeight); setKeywords(p.triggerWords.join(", ")); } }, [p]);
+  return (
+    <Dialog title="Add from Civitai" onClose={onClose} actions={<>
+      <Btn kind="text" onClick={onClose}>Cancel</Btn>
+      {!p ? <Btn disabled={!url.trim() || busy} onClick={() => A.lookupCivitai(url)}>{busy ? <Spinner /> : "Look up"}</Btn>
+        : <Btn disabled={!name.trim() || busy} onClick={() => A.addFromCivitai(url, name, weight, category, p.kind === "loras" ? keywords : null, onClose)}>Add</Btn>}
+    </>}>
+      <Field label="Civitai link" value={url} onChange={(v) => { setUrl(v); A.setCivitaiPreview(null); }} placeholder="https://civitai.com or civitai.red/models/…" onEnter={() => !p && url.trim() && A.lookupCivitai(url)} />
+      {!p ? <p className="small muted">Paste the page link of a checkpoint or a LoRA (SDXL, Pony, Illustrious or SD 1.5), or of a Wan 2.2 TI2V-5B video LoRA. Links from civitai.red work too, and a model Civitai only shows on civitai.red is found there. Add ?modelVersionId=… for a specific version.</p> : <>
+        <p className="title-m">{p.kind === "models" ? "Checkpoint (model)" : "LoRA"}</p>
+        {p.title && <p className="body">{p.title}</p>}
+        <p className="small">{p.baseModel ?? ""} → {p.arch === "sd15" ? "SD 1.5" : isVideoArch(p.arch) ? "video (Wan 2.2)" : "SDXL"}{p.sizeMb ? ` · ${p.sizeMb} MB` : ""}</p>
+        {!tokens.civitai_token && !tokens.civitai_red_token && <p className="small tert">No Civitai token is set: the download may be refused.</p>}
+        <Field label="Name" value={name} onChange={setName} />
+        {p.kind === "loras" && <>
+          <span className="body">Default weight: {weight.toFixed(2)}</span>
+          <Slider value={weight} min={-1} max={2} step={0.05} onChange={(v) => setWeight(Math.round(v * 20) / 20)} />
+          <KeywordsField value={keywords} onChange={setKeywords} />
+          <CategoryChips selected={category} onSelect={setCategory} />
+        </>}
+      </>}
+    </Dialog>
+  );
+}
+
+/** Add a LoRA or model by hand: where it is, its name, group, base model, keywords and weight. */
+function ManualAddDialog({ onClose }: { onClose: () => void }) {
+  const mode = useApp((x) => x.mode);
+  const busy = useApp((x) => x.actionBusy);
+  const [lora, setLora] = useState(true);
+  const [site, setSite] = useState("hf");
+  const [link, setLink] = useState("");
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState(defaultCategory(mode));
+  const [family, setFamily] = useState("sdxl");
+  const [keywords, setKeywords] = useState("");
+  const [weight, setWeight] = useState(0.8);
+  const families = lora ? ["sdxl", "pony", "illustrious", "sd15", "wan5b"] : ["sdxl", "pony", "illustrious", "sd15"];
+  const src = manualSource(site, link, lora);
+  const siteLabel = MANUAL_SITES.find((s) => s[0] === site)![1];
+  return (
+    <Dialog title="Add by hand" onClose={onClose} actions={<>
+      <Btn kind="text" onClick={onClose}>Cancel</Btn>
+      <Btn disabled={!name.trim() || !("ok" in src) || busy} onClick={() => {
+        if (!("ok" in src)) return;
+        const arch = family === "sd15" ? "sd15" : family === "wan5b" ? "wan5b" : "sdxl";
+        A.addByLink(lora ? "loras" : "models", name.trim(), src.ok, arch, weight, lora ? keywords : "", family, category, onClose);
+      }}>Add</Btn>
+    </>}>
+      <div className="segmented">
+        <button className={lora ? "on" : ""} onClick={() => setLora(true)}>LoRA</button>
+        <button className={!lora ? "on" : ""} onClick={() => { setLora(false); if (family === "wan5b") setFamily("sdxl"); }}>Model</button>
+      </div>
+      <Picker label="From" value={site} options={MANUAL_SITES.map((s) => s[0])} text={(k) => MANUAL_SITES.find((s) => s[0] === k)![1]} onPick={setSite} />
+      <Field label={`Link on ${siteLabel}`} value={link} onChange={setLink} error={!!link.trim() && "err" in src}
+        placeholder={site === "hf" ? (lora ? "huggingface.co/owner/repo/blob/main/file.safetensors" : "owner/repo or a .safetensors link") : site === "link" ? "https://…/file.safetensors" : "…/models/123?modelVersionId=456"}
+        hint={link.trim() ? ("ok" in src ? "→ " + src.ok : src.err) : undefined} />
+      <Field label="Name" value={name} onChange={setName} placeholder="e.g. latex-catsuit-pony" />
+      <Picker label="Group" value={category} options={CATEGORIES} text={(c) => (c === "any" ? "Every mode" : modeLabel(c))} onPick={setCategory} />
+      <Picker label="Made for" value={family} options={families} text={(f) => familyLabel(f) + (f === "wan5b" ? " (Wan 2.2 5B)" : "")} onPick={setFamily} />
+      {lora && <>
+        <KeywordsField value={keywords} onChange={setKeywords} />
+        <span className="body">Default weight: {weight.toFixed(2)}</span>
+        <Slider value={weight} min={-1} max={2} step={0.05} onChange={(v) => setWeight(Math.round(v * 20) / 20)} />
+      </>}
+    </Dialog>
+  );
+}
+
+function TokenDialog({ which, onClose }: { which: string; onClose: () => void }) {
+  const tokens = useApp((x) => x.tokens);
+  const [value, setValue] = useState("");
+  const label = which === "civitai" ? "Civitai API key" : which === "civitai_red" ? "civitai.red API key" : "Hugging Face token";
+  return (
+    <Dialog title={label} onClose={onClose} actions={<>
+      {tokens[`${which}_token`] && <Btn kind="text" onClick={() => { A.setToken(which, ""); onClose(); }}>Remove</Btn>}
+      <Btn kind="text" onClick={onClose}>Cancel</Btn>
+      <Btn disabled={!value.trim()} onClick={() => { A.setToken(which, value); onClose(); }}>Save</Btn>
+    </>}>
+      <p className="small">{which === "civitai" ? "civitai.com → your avatar → Settings → API Keys → Add API key."
+        : which === "civitai_red" ? "civitai.red → your avatar → Settings → API Keys → Add API key." : "huggingface.co → Settings → Access Tokens (read access)."}</p>
+      <Field label={label} value={value} onChange={setValue} type="password" />
+      <p className="small muted">It is stored only on your server and never shown again.</p>
+    </Dialog>
+  );
+}

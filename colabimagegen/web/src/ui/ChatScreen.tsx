@@ -1,0 +1,99 @@
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, FileDown, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
+import { useApp, A, currentChatModel, currentCharacter } from "../store";
+import { ChatMsg, llmBusy, llmReady } from "../api";
+import { Character, newId } from "../characters";
+import { Btn, Dialog, Field, GpuNeeded, IconBtn, LlmModelCard, Picker, Progress, SmallAction, llmStateText } from "./common";
+
+/** Roleplay chat with a character, run by the big chat model (which has the GPU to itself). */
+export function ChatScreen() {
+  const st = useApp();
+  const m = currentChatModel(st);
+  const c = currentCharacter(st);
+  const [showModel, setShowModel] = useState(!m || !llmReady(m));
+  const [editing, setEditing] = useState<Character | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [input, setInput] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const shown: ChatMsg[] = [];
+  if (c?.greeting.trim()) shown.push({ role: "assistant", content: c.greeting });
+  shown.push(...st.chatMessages);
+  if (st.replying) shown.push({ role: "assistant", content: st.replyText || "…" });
+  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [shown.length, st.replyText.length]);
+  useEffect(() => { if (m && llmReady(m)) setShowModel(false); }, [m?.name, m?.state]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ready = !!m && llmReady(m);
+  const send = () => { if (!ready || st.replying) return; A.sendChat(input); setInput(""); };
+
+  return (
+    <div className="chat-page">
+      <div className="col" style={{ padding: "6px 12px" }}>
+        <GpuNeeded what="the chat" />
+        <div className="row nowrap">
+          <span className={"label grow ellipsis " + (ready ? "ok" : "muted")}>{(m?.name ?? "No chat model") + " · " + (m ? llmStateText(m) : "")}</span>
+          <IconBtn icon={showModel ? ChevronUp : ChevronDown} label="Chat model" onClick={() => setShowModel(!showModel)} />
+        </div>
+        {(showModel || (m && llmBusy(m))) && (
+          <div style={{ maxHeight: 320, overflowY: "auto" }}>
+            <LlmModelCard title="Chat model" models={(st.state?.llms ?? []).filter((x) => x.role === "chat")} current={m}
+              note="Uses the whole GPU: images and videos wait until you stop it. The first start in a GPU session downloads it (a few minutes)."
+              onPick={A.selectChatModel} />
+          </div>
+        )}
+        <div className="row nowrap">
+          <div className="grow"><Picker label="Character" value={c} options={st.characters} disabled={st.replying} text={(x) => x?.name ?? ""} onPick={(x) => x && A.selectCharacter(x.id)} /></div>
+          <SmallAction icon={Pencil} label="Edit" disabled={!c || st.replying} onClick={() => setEditing(c)} />
+          <SmallAction icon={Plus} label="New" disabled={st.replying} onClick={() => setEditing({ id: newId(), name: "", persona: "", scenario: "", greeting: "", userName: "You" })} />
+        </div>
+      </div>
+      <div className="chat-list" ref={list}>
+        {!shown.length && <p className="body muted">Say something to start the scene.</p>}
+        {shown.map((msg, i) => (
+          <div key={i} className={"bubble " + (msg.role === "user" ? "mine" : "theirs")}>
+            <div className="tiny muted">{msg.role === "user" ? c?.userName || "You" : c?.name}</div>
+            <div className="body" style={{ fontStyle: msg.content.startsWith("*") && msg.content.endsWith("*") ? "italic" : "normal" }}>{msg.content}</div>
+          </div>
+        ))}
+      </div>
+      {st.replying && <><Progress /><p className="tiny muted" style={{ padding: "0 12px" }}>{`${c?.name ?? ""} is ${st.replyStatus || "writing"}…`.replace("……", "…")}</p></>}
+      {!ready && <p className="small muted" style={{ padding: "0 12px" }}>Start the chat model (click its name above) to talk.</p>}
+      <div className="row nowrap" style={{ justifyContent: "space-evenly", padding: "0 4px" }}>
+        <SmallAction icon={RefreshCw} label="Again" disabled={st.replying || st.chatMessages[st.chatMessages.length - 1]?.role !== "assistant"} onClick={() => A.regenerate()} />
+        <SmallAction icon={Undo2} label="Undo" disabled={st.replying || !st.chatMessages.length} onClick={() => A.undoChat()} />
+        <SmallAction icon={Trash2} label="Start over" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
+        <SmallAction icon={FileDown} label="Save .txt" disabled={!st.chatMessages.length} onClick={() => A.exportChat()} />
+      </div>
+      <div className="row nowrap" style={{ padding: "0 4px 10px 12px" }}>
+        <div className="grow field">
+          <textarea rows={2} value={input} placeholder={`Message ${c?.name ?? ""} (empty: let them go on). Enter sends, Shift+Enter: new line`}
+            onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
+        </div>
+        <IconBtn icon={Send} label="Send" disabled={!ready || st.replying} onClick={send} />
+      </div>
+      {editing && <CharacterDialog start={editing} onClose={() => setEditing(null)} />}
+      {confirmClear && (
+        <Dialog title="Start over?" onClose={() => setConfirmClear(false)} actions={<>
+          <Btn kind="text" onClick={() => setConfirmClear(false)}>Cancel</Btn>
+          <Btn onClick={() => { A.clearChat(); setConfirmClear(false); }}>Start over</Btn>
+        </>}><p className="body">This deletes the conversation with {c?.name}. The character stays.</p></Dialog>
+      )}
+    </div>
+  );
+}
+
+function CharacterDialog({ start, onClose }: { start: Character; onClose: () => void }) {
+  const [c, setC] = useState(start);
+  const isNew = !useApp((x) => x.characters).some((x) => x.id === start.id);
+  return (
+    <Dialog title={isNew ? "New character" : `Edit ${start.name}`} onClose={onClose} actions={<>
+      <Btn kind="text" onClick={onClose}>Cancel</Btn>
+      <Btn disabled={!c.name.trim() || !c.persona.trim()} onClick={() => { A.saveCharacter({ ...c, name: c.name.trim() }); onClose(); }}>Save</Btn>
+    </>}>
+      <Field label="Name" value={c.name} onChange={(v) => setC({ ...c, name: v })} />
+      <Field label="Who they are (looks, personality, age 21+)" rows={3} value={c.persona} onChange={(v) => setC({ ...c, persona: v })} />
+      <Field label="Scenario (where, what is happening)" rows={2} value={c.scenario} onChange={(v) => setC({ ...c, scenario: v })} />
+      <Field label="First message (optional)" rows={2} value={c.greeting} onChange={(v) => setC({ ...c, greeting: v })} />
+      <Field label="Your name in the story" value={c.userName} onChange={(v) => setC({ ...c, userName: v })} />
+      {!isNew && <div><Btn kind="danger-outlined" onClick={() => { A.deleteCharacter(start.id); onClose(); }}>Delete this character</Btn></div>}
+    </Dialog>
+  );
+}

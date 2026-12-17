@@ -1,0 +1,109 @@
+import { useEffect } from "react";
+import { Bell, BookOpen, Film, Images, Layers, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
+import { useApp, A, Tab } from "../store";
+import { MODES, ServerState, modeLabel } from "../api";
+import { IconBtn } from "./common";
+import { SetupScreen } from "./SetupScreen";
+import { SessionScreen } from "./SessionScreen";
+import { CreateScreen } from "./CreateScreen";
+import { VideoScreen } from "./VideoScreen";
+import { PromptAiScreen } from "./PromptAiScreen";
+import { MultiScreen } from "./MultiScreen";
+import { StoryScreen } from "./StoryScreen";
+import { ChatScreen } from "./ChatScreen";
+import { GalleryScreen } from "./GalleryScreen";
+import { EventsScreen } from "./EventsScreen";
+import { CatalogScreen } from "./CatalogScreen";
+import { SearchScreen } from "./SearchScreen";
+import { RulesScreen } from "./RulesScreen";
+import { Viewer } from "./Viewer";
+
+const NAV: [Tab, string, typeof Zap][] = [
+  ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["VIDEO", "Video", Film], ["PROMPT_AI", "Prompt", Lightbulb],
+  ["MULTI", "Multi", Layers], ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["GALLERY", "Gallery", Images],
+];
+
+export function App() {
+  const { client, page, tab, mode, state, connError, unseenProblems, messages, viewer } = useApp();
+
+  useEffect(() => {
+    const stop = { stopped: false };
+    A.pollLoop(stop);
+    return () => { stop.stopped = true; };
+  }, []);
+  useEffect(() => { document.documentElement.className = "mode-" + mode; }, [mode]);
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || useApp.getState().viewer) return;
+      const s = useApp.getState();
+      if (s.page && s.page !== "settings") A.setPage(null);
+      else if (s.page === "settings" && s.client) A.setPage(null);
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+
+  const toasts = <div className="toasts">{messages.map((m) => <div key={m.id} className="toast">{m.text}</div>)}</div>;
+
+  if (page === "settings" || !client) return <div className="app"><div className="content"><SetupScreen /></div>{toasts}</div>;
+  if (page === "search") return <div className="app"><SearchScreen />{toasts}</div>;
+  if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
+  if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
+
+  const items = NAV.filter(([t]) => (t !== "MULTI" || mode === "god") && (t !== "STORY" || mode !== "horror"));
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>ImageGen</h1>
+        <StatusPill s={state} offline={connError != null} />
+        <span className="grow" />
+        <IconBtn icon={Search} label="Find models & LoRAs" onClick={() => A.setPage("search")} />
+        <span style={{ position: "relative" }}>
+          <IconBtn icon={Bell} label="Events" onClick={() => A.setTab("EVENTS")} />
+          {unseenProblems > 0 && <span className="badge">{unseenProblems > 99 ? "99+" : unseenProblems}</span>}
+        </span>
+        <IconBtn icon={Settings} label="Server settings" onClick={() => A.setPage("settings")} />
+      </header>
+      <div className="mode-switch">
+        {MODES.map((m) => <button key={m} className={m === mode ? "on" : ""} onClick={() => A.selectMode(m)}>{modeLabel(m)}</button>)}
+      </div>
+      <main className="content">
+        {tab === "SESSION" && <SessionScreen />}
+        {tab === "CREATE" && <CreateScreen />}
+        {tab === "VIDEO" && <VideoScreen />}
+        {tab === "PROMPT_AI" && <PromptAiScreen />}
+        {tab === "MULTI" && <MultiScreen />}
+        {tab === "STORY" && <StoryScreen />}
+        {tab === "CHAT" && <ChatScreen />}
+        {tab === "GALLERY" && <GalleryScreen />}
+        {tab === "EVENTS" && <EventsScreen />}
+      </main>
+      <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
+        {items.map(([t, label, Icon]) => (
+          <button key={t} className={tab === t ? "on" : ""} onClick={() => A.setTab(t)} title={label}>
+            <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
+          </button>
+        ))}
+      </nav>
+      {viewer && <Viewer names={viewer.names} start={viewer.index} />}
+      {toasts}
+    </div>
+  );
+}
+
+export const stateColor = (s: ServerState | null) =>
+  s?.state === "ready" ? "var(--ready)" : s?.state === "starting" || s?.state === "stopping" ? "var(--busy)" : s?.state === "error" ? "#ef4444" : "var(--off)";
+
+const stateLabel = (s: ServerState | null) =>
+  ({ ready: "Ready", starting: "Starting", stopping: "Stopping", error: "Error", off: "Off" } as Record<string, string>)[s?.state ?? ""] ?? "…";
+
+function StatusPill({ s, offline }: { s: ServerState | null; offline: boolean }) {
+  const stuck = !offline && s?.stuck;
+  const color = offline ? "#ef4444" : stuck ? "var(--busy)" : stateColor(s);
+  return (
+    <span className="status-pill" style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}>
+      <span className="dot" style={{ background: color, width: 8, height: 8 }} />
+      {offline ? "No server" : stuck ? "Stuck" : stateLabel(s) + (s?.gpu && s.state !== "off" ? ` · ${s.gpu}` : "")}
+    </span>
+  );
+}

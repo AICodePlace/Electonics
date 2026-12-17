@@ -139,6 +139,27 @@ Notes:
 - The APK is signed with a key committed in the repository (`android/app/sideload.keystore`). That's fine for
   personal sideloading, **not for selling**: see section 6.
 
+### The web app
+
+The web app (`web/`) is served by the backend itself at `https://<your server>/app/`, from `web/dist/`. Nothing
+else is needed: no Node on the server, no Caddy change. It uses the same API and the same key as the phone.
+
+`web/dist/` is committed, so `git pull` on the server updates it; there is no restart for a change to the web
+app only. After changing `web/src/`, build it and commit `dist/` with the change:
+
+```bash
+cd colabimagegen/web
+npm ci
+npm run build          # type-checks, then writes dist/
+```
+
+Without git on the server, send `web/dist/index.html` and every file in `web/dist/assets/` with
+`srvctl.py put` (section 2b). Old files in `assets/` can be deleted: each build names its files anew.
+
+To use another folder, set `IMGGEN_WEB_DIR` in `/etc/colabimggen.env`. To try a change on your computer,
+`npm run dev` opens it at `http://localhost:5173/app/` and sends `/api` calls to `IMGGEN_URL`
+(default `http://127.0.0.1:8090`).
+
 ## 5. Rolling back
 
 - **Backend:**

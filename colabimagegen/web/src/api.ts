@@ -1,0 +1,408 @@
+// The ImageGen backend's API: the same calls and types as the Android app's core/Api.kt.
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+export class ApiError extends Error {
+  constructor(public code: number, message: string) { super(message); }
+}
+
+export const MODES = ["sex", "bdsm", "horror", "god"] as const;
+export const CATEGORIES = ["sex", "bdsm", "horror", "any"];
+export function modeLabel(m: string) {
+  return m === "bdsm" ? "BDSM" : m === "horror" ? "Horror" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
+}
+/** Whether something of [category] shows in [mode]. */
+export function inMode(category: string, mode: string | null) {
+  return mode == null || mode === "god" || category === "any" || category === mode;
+}
+export function familyLabel(f?: string | null) {
+  if (f === "pony") return "Pony";
+  if (f === "illustrious") return "Illustrious";
+  if (f === "sd15") return "SD 1.5";
+  if (f === "any") return "any";
+  if (f === "wan5b") return "Video";
+  return "SDXL";
+}
+export const isVideoArch = (a?: string | null) => a === "wan5b";
+export const isVideoName = (n: string) => n.endsWith(".mp4");
+/** Frames for a clip of [seconds] at [fps]: Wan wants 4k+1 frames. */
+export const framesFor = (seconds: number, fps = 24) => Math.floor((seconds * fps) / 4) * 4 + 1;
+
+const str = (o: any, k: string): string | null => (o == null || o[k] == null ? null : String(o[k]));
+const strings = (a: any): string[] => (Array.isArray(a) ? a.map(String) : []);
+const num = (v: any, d: number) => (typeof v === "number" && !isNaN(v) ? v : v != null && !isNaN(+v) ? +v : d);
+
+export interface LoraInfo { name: string; arch: string; defaultWeight: number; triggerWords: string[]; family: string | null; category: string }
+export interface DownloadInfo { state: string; doneMb: number; totalMb: number | null; error: string | null }
+export interface GpuOption { id: string; label: string; vramGb: number; cuPerHour: string; note: string }
+export interface LlmModel { name: string; role: string; title: string; exclusive: boolean; sizeGb: number | null; state: string; progress: string; error: string | null }
+export interface ColabCall { cmd: string; seconds: number }
+export interface Defaults { negativePrompt: string; steps: number; cfg: number; width: number; height: number; scheduler: string }
+
+export const GPU_DEFAULTS: GpuOption[] = [
+  { id: "T4", label: "T4", vramGb: 16, cuPerHour: "1.1–1.2", note: "Cheapest, about 2–3× slower than L4. Free tier too." },
+  { id: "L4", label: "L4", vramGb: 24, cuPerHour: "1.5–1.7", note: "Good speed for images and video, low cost. Recommended." },
+  { id: "A100", label: "A100", vramGb: 40, cuPerHour: "5.3–5.4", note: "Fast; about 3× the cost of L4." },
+  { id: "A100-80", label: "A100 80GB", vramGb: 80, cuPerHour: "6.8–7.5", note: "A100 with high RAM (80 GB), about 4–5× the cost of L4." },
+];
+
+export const llmReady = (m: LlmModel) => m.state === "ready";
+export const llmBusy = (m: LlmModel) => ["starting", "downloading", "loading"].includes(m.state);
+
+function parseLlms(a: any): LlmModel[] {
+  return Array.isArray(a) ? a.map((o: any) => ({
+    name: String(o.name ?? ""), role: String(o.role ?? "chat"), title: String(o.title ?? ""), exclusive: !!o.exclusive,
+    sizeGb: o.size_gb == null ? null : +o.size_gb, state: String(o.state ?? "off"), progress: String(o.progress ?? ""),
+    error: str(o, "error"),
+  })) : [];
+}
+
+export interface ServerState {
+  state: string; message: string; gpu: string | null; gpus: string[]; autoStopMinutes: number; idleMinutes: number;
+  stopsInMinutes: number | null; model: string | null; status: string | null; gpuInfo: string | null;
+  models: Record<string, string>; loras: LoraInfo[]; defaults: Defaults; schedulers: string[];
+  uiUrl: string | null; uiUser: string | null; uiPassword: string | null; jobsRunning: number; defaultModel: string | null;
+  stuck: boolean; colabCalls: ColabCall[]; lastEventId: number; modelFamilies: Record<string, string>; llms: LlmModel[];
+  gpuOptions: GpuOption[]; modelCategories: Record<string, string>; sizes: Record<string, number>;
+  downloads: Record<string, DownloadInfo>; onDisk: Set<string>; diskFreeGb: number | null; diskTotalGb: number | null;
+}
+
+export function parseState(o: any): ServerState {
+  const loras: LoraInfo[] = Object.keys(o.loras ?? {}).sort().map((k) => {
+    const v = o.loras[k];
+    return { name: k, arch: v.arch ?? "sdxl", defaultWeight: num(v.default_weight, 1), triggerWords: strings(v.trigger_words),
+      family: str(v, "family"), category: v.category || "sex" };
+  });
+  const models: Record<string, string> = {};
+  Object.keys(o.models ?? {}).sort().forEach((k) => { models[k] = o.models[k] ?? "sdxl"; });
+  const d = o.defaults ?? {};
+  const downloads: Record<string, DownloadInfo> = {};
+  Object.entries(o.downloads ?? {}).forEach(([k, v]: [string, any]) => {
+    downloads[k] = { state: v.state ?? "", doneMb: num(v.done_mb, 0), totalMb: v.total_mb == null ? null : +v.total_mb, error: str(v, "error") };
+  });
+  const gpuOptions: GpuOption[] = Array.isArray(o.gpu_options) && o.gpu_options.length
+    ? o.gpu_options.map((g: any) => ({ id: String(g.id), label: String(g.label ?? g.id), vramGb: num(g.vram_gb, 0), cuPerHour: String(g.cu_per_hour ?? ""), note: String(g.note ?? "") }))
+    : GPU_DEFAULTS;
+  return {
+    state: o.state ?? "off", message: o.message ?? "", gpu: str(o, "gpu"),
+    gpus: strings(o.gpus).length ? strings(o.gpus) : GPU_DEFAULTS.map((g) => g.id),
+    autoStopMinutes: num(o.auto_stop_minutes, 30), idleMinutes: num(o.idle_minutes, 0),
+    stopsInMinutes: o.stops_in_minutes == null ? null : +o.stops_in_minutes,
+    model: str(o, "model"), status: str(o, "status"), gpuInfo: str(o, "gpu_info"), models, loras,
+    defaults: { negativePrompt: d.negative_prompt ?? "", steps: num(d.steps, 30), cfg: num(d.cfg, 5.5), width: num(d.width, 832),
+      height: num(d.height, 1216), scheduler: d.scheduler ?? "dpmpp_2m_karras" },
+    schedulers: strings(o.schedulers), uiUrl: str(o, "ui_url"), uiUser: str(o, "ui_user"), uiPassword: str(o, "ui_password"),
+    jobsRunning: num(o.jobs_running, 0), defaultModel: str(o, "default_model"), stuck: !!o.stuck,
+    colabCalls: Array.isArray(o.colab_calls) ? o.colab_calls.map((c: any) => ({ cmd: String(c.cmd), seconds: num(c.seconds, 0) })) : [],
+    lastEventId: num(o.last_event_id, 0), modelFamilies: o.model_families ?? {}, llms: parseLlms(o.llms), gpuOptions,
+    modelCategories: o.model_categories ?? {}, sizes: o.sizes ?? {}, downloads, onDisk: new Set(strings(o.on_disk)),
+    diskFreeGb: o.disk?.free_gb ?? null, diskTotalGb: o.disk?.total_gb ?? null,
+  };
+}
+
+// -- helpers on the state, as in ServerState (Kotlin)
+export const isReady = (s?: ServerState | null) => s?.state === "ready";
+export const isBusy = (s?: ServerState | null) => s?.state === "starting" || s?.state === "stopping";
+export const modelCategory = (s: ServerState, n: string) => s.modelCategories[n] ?? "any";
+export const archOf = (s: ServerState, m?: string | null) => s.models[m ?? s.model ?? ""] ?? "sdxl";
+export const familyOf = (s: ServerState, m?: string | null): string | null => s.modelFamilies[m ?? s.model ?? ""] ?? null;
+export const imageModels = (s: ServerState) => Object.keys(s.models).filter((k) => !isVideoArch(s.models[k]));
+export const videoModels = (s: ServerState) => Object.keys(s.models).filter((k) => isVideoArch(s.models[k]));
+export const imageModelsIn = (s: ServerState, mode: string) => imageModels(s).filter((m) => inMode(modelCategory(s, m), mode));
+export const videoModelsIn = (s: ServerState, mode: string) => videoModels(s).filter((m) => inMode(modelCategory(s, m), mode));
+/** The LoRAs made for this model: same arch and family; with a mode, only that mode's and the "any" ones. */
+export function lorasFor(s: ServerState, model: string | null, mode: string | null): LoraInfo[] {
+  const arch = archOf(s, model), family = familyOf(s, model);
+  return s.loras.filter((l) => l.arch === arch && (family == null || l.family == null || l.family === "any" || l.family === family) && inMode(l.category, mode));
+}
+
+export interface Job { status: string; progress: string; images: string[]; error: string | null; seed: number | null; model: string | null }
+export const jobFinished = (j?: Job | null) => j != null && (j.status === "done" || j.status === "error");
+const parseJob = (o: any): Job => ({ status: o.status ?? "", progress: o.progress ?? "", images: strings(o.images), error: str(o, "error"),
+  seed: o.seed == null ? null : +o.seed, model: str(o, "model") });
+
+export interface ImageInfo {
+  name: string; time: number; prompt: string; negativePrompt: string | null; model: string | null; loras: [string, number][];
+  seed: number | null; steps: number | null; cfg: number | null; width: number | null; height: number | null; scheduler: string | null;
+  frames: number | null; fps: number | null; startImage: string | null;
+}
+export const infoSeconds = (i: ImageInfo) => (i.frames != null && i.fps ? i.frames / i.fps : null);
+function parseImage(o: any): ImageInfo {
+  const m = o.meta ?? {};
+  const loras: [string, number][] = Array.isArray(m.loras) ? m.loras.map((x: any) =>
+    Array.isArray(x) ? [String(x[0]), num(x[1], 1)] : [String(x.name), num(x.weight, 1)]) : [];
+  const n = (k: string) => (m[k] == null ? null : +m[k]);
+  return { name: o.name, time: num(o.time, 0), prompt: m.prompt ?? "", negativePrompt: str(m, "negative_prompt"), model: str(m, "model"),
+    loras, seed: n("seed"), steps: n("steps"), cfg: n("cfg"), width: n("width"), height: n("height"), scheduler: str(m, "scheduler"),
+    frames: n("frames"), fps: n("fps"), startImage: str(m, "start_image") };
+}
+
+export interface ChatMsg { role: string; content: string }
+export interface PromptResult { target: string; model: string; loras: [string, number][]; prompt: string; negativePrompt: string | null; shape: string; seconds: number | null; notes: string }
+export interface ChatJob { status: string; text: string; progress: string; error: string | null; result: PromptResult | null }
+export const chatDone = (j: ChatJob) => j.status === "done" || j.status === "error";
+function parseResult(o: any): PromptResult {
+  return { target: o.target ?? "image", model: o.model ?? "", loras: (o.loras ?? []).map((x: any) => [String(x.name), num(x.weight, 0.8)]),
+    prompt: o.prompt ?? "", negativePrompt: str(o, "negative_prompt"), shape: o.shape ?? "portrait",
+    seconds: o.seconds == null ? null : +o.seconds, notes: o.notes ?? "" };
+}
+
+export interface CatalogEntry {
+  kind: string; name: string; source: string; arch: string; defaultWeight: number; triggerWords: string[]; baseModel: string | null;
+  title: string | null; civitaiUrl: string | null; sizeMb: number | null; family: string | null; category: string;
+}
+const parseEntry = (kind: string, o: any): CatalogEntry => ({
+  kind, name: o.name ?? "", source: o.source ?? "", arch: o.arch ?? "sdxl", defaultWeight: num(o.default_weight, 1),
+  triggerWords: strings(o.trigger_words), baseModel: str(o, "base_model"), title: str(o, "title"), civitaiUrl: str(o, "civitai_url"),
+  sizeMb: o.size_mb == null ? null : +o.size_mb, family: str(o, "family"), category: o.category || "sex",
+});
+export interface Catalog { defaultModel: string; models: CatalogEntry[]; loras: CatalogEntry[] }
+const parseCatalog = (o: any): Catalog => ({ defaultModel: o.default_model ?? "", models: (o.models ?? []).map((x: any) => parseEntry("models", x)),
+  loras: (o.loras ?? []).map((x: any) => parseEntry("loras", x)) });
+
+export interface AppEvent { id: number; time: number; level: string; kind: string; text: string }
+export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean }
+export interface ColabSessions { sessions: ColabSession[]; balance: number | null; ratePerHour: number | null }
+const parseSessions = (o: any): ColabSessions => ({
+  sessions: (o.sessions ?? []).map((x: any) => ({ name: str(x, "name"), endpoint: x.endpoint ?? "", hardware: str(x, "hardware"), shape: str(x, "shape"),
+    variant: str(x, "variant"), ours: !!x.ours, joinable: !!x.joinable })),
+  balance: o.usage?.balance ?? null, ratePerHour: o.usage?.rate_per_hour ?? null,
+});
+
+export interface BatchItem { idea: string; status: string; prompt: string | null; model: string | null; images: string[]; error: string | null }
+export interface Batch { id: string; created: number; status: string; count: number; items: BatchItem[] }
+const parseBatch = (o: any): Batch => ({ id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "", count: num(o.count, 1),
+  items: (o.items ?? []).map((x: any) => ({ idea: x.idea ?? "", status: x.status ?? "", prompt: str(x, "prompt"), model: str(x, "model"), images: strings(x.images), error: str(x, "error") })) });
+
+export interface Story {
+  id: string; created: number; status: string; title: string; women: string; men: string; plot: string; words: number; model: string;
+  part: number; parts: number; progress: string; text: string; error: string | null; notes: string; length: string | null;
+}
+export const storyRunning = (s: Story) => ["waiting", "starting", "writing"].includes(s.status);
+export const STORY_LENGTHS: [string, string, number][] = [["short", "Short", 1000], ["medium", "Medium", 2500], ["long", "Long", 5000]];
+const parseStory = (o: any): Story => ({ id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "", title: o.title ?? "", women: o.women ?? "",
+  men: o.men ?? "", plot: o.plot ?? "", words: num(o.words, 0), model: o.model ?? "", part: num(o.part, 0), parts: num(o.parts, 1),
+  progress: o.progress ?? "", text: o.text ?? "", error: str(o, "error"), notes: o.notes ?? "", length: str(o, "length") });
+export function storyAsText(s: Story) {
+  let t = s.title + "\n\n";
+  if (s.women.trim()) t += "Woman / women: " + s.women.trim() + "\n";
+  if (s.men.trim()) t += "Man / men: " + s.men.trim() + "\n";
+  if (s.plot.trim()) t += "Plot: " + s.plot.trim() + "\n";
+  if (s.notes.trim()) t += "Instructions: " + s.notes.trim() + "\n";
+  return t + "\n" + s.text.trim() + "\n";
+}
+
+export interface RuleList { id: string; title: string; about: string; builtin: string[]; words: string[] }
+export interface Rules { lists: RuleList[]; texts: { id: string; title: string; text: string }[] }
+const parseRules = (o: any): Rules => ({
+  lists: (o.lists ?? []).map((x: any) => ({ id: x.id, title: x.title ?? "", about: x.about ?? "", builtin: strings(x.builtin), words: strings(x.words) })),
+  texts: (o.texts ?? []).map((x: any) => ({ id: x.id, title: x.title ?? "", text: x.text ?? "" })),
+});
+
+export interface SearchVersion { id: string; name: string; baseModel: string; family: string | null; sizeMb: number | null; triggerWords: string[]; thumb: string | null; url: string }
+export interface SearchItem {
+  source: string; id: string; kind: string; name: string; suggestedName: string; creator: string | null; nsfw: boolean; downloads: number;
+  likes: number; tags: string[]; thumb: string | null; page: string; versions: SearchVersion[];
+}
+const parseSearchItem = (o: any): SearchItem => ({
+  source: o.source ?? "", id: String(o.id ?? ""), kind: o.kind ?? "", name: o.name ?? "", suggestedName: o.suggested_name ?? "",
+  creator: str(o, "creator"), nsfw: !!o.nsfw, downloads: num(o.downloads, 0), likes: num(o.likes, 0), tags: strings(o.tags),
+  thumb: str(o, "thumb"), page: o.page ?? "",
+  versions: (o.versions ?? []).map((v: any) => ({ id: String(v.id ?? ""), name: v.name ?? "", baseModel: v.base_model ?? "", family: str(v, "family"),
+    sizeMb: v.size_mb == null ? null : +v.size_mb, triggerWords: strings(v.trigger_words), thumb: str(v, "thumb"), url: v.url ?? "" })),
+});
+
+export interface GenParams {
+  prompt: string; negativePrompt?: string | null; model?: string | null; loras: [string, number][]; width?: number; height?: number;
+  steps?: number | null; cfg?: number | null; scheduler?: string | null; seed: number; count?: number; image?: string | null; frames?: number; fps?: number;
+}
+
+/** The ideas in a multi-generator text: paragraphs separated by a blank line. */
+export function splitIdeas(text: string) {
+  return text.replace(/\r/g, "").split(/\n\s*\n/).map((t) => t.trim().replace(/\s*\n\s*/g, " ")).filter((t) => t);
+}
+
+export const MANUAL_SITES: [string, string][] = [["hf", "Hugging Face"], ["civitai", "Civitai"], ["civitai_red", "civitai.red"], ["link", "Other link"]];
+/** The catalog source for something added by hand, or an error message. */
+export function manualSource(site: string, input: string, lora: boolean): { ok: string } | { err: string } {
+  const t = input.trim().replace(/\/$/, "");
+  if (!t) return { err: "Paste the link first." };
+  if (site === "hf") {
+    if (t.startsWith("hf:")) return { ok: t };
+    const path = (t.includes("huggingface.co/") ? t.split("huggingface.co/")[1] : t).split("?")[0];
+    const parts = path.split("/").filter((p) => p);
+    if (parts.length >= 4 && (parts[2] === "blob" || parts[2] === "resolve"))
+      return parts.length >= 5 ? { ok: `hf:${parts[0]}/${parts[1]}/${parts.slice(4).join("/")}` } : { err: "That link has no file in it." };
+    if (parts.length >= 3 && parts[parts.length - 1].endsWith(".safetensors")) return { ok: "hf:" + parts.join("/") };
+    if (parts.length === 2 && !lora) return { ok: parts.join("/") };
+    if (parts.length === 2) return { err: "Give the LoRA's file: open it on Hugging Face and copy the link of the .safetensors file." };
+    return { err: "Not a Hugging Face file link or owner/repo." };
+  }
+  if (site === "civitai" || site === "civitai_red") {
+    const host = site === "civitai" ? "civitai.com" : "civitai.red";
+    const v = /modelVersionId=(\d+)/.exec(t)?.[1] ?? /\/api\/download\/models\/(\d+)/.exec(t)?.[1] ?? (/^\d+$/.test(t) ? t : null);
+    return v == null ? { err: `Open the version you want on ${host} and copy its link (it has ?modelVersionId=…).` } : { ok: `https://${host}/api/download/models/${v}` };
+  }
+  return t.startsWith("https://") || t.startsWith("http://") ? { ok: t } : { err: "The link must start with https://" };
+}
+
+/** Image shapes, with sizes that suit each model type (SDXL ~1 MP, SD 1.5 ~0.4 MP). */
+export const SIZE_PRESETS: { id: string; label: string; xl: [number, number]; sd15: [number, number] }[] = [
+  { id: "PORTRAIT", label: "Portrait", xl: [832, 1216], sd15: [512, 768] },
+  { id: "LANDSCAPE", label: "Landscape", xl: [1216, 832], sd15: [768, 512] },
+  { id: "SQUARE", label: "Square", xl: [1024, 1024], sd15: [512, 512] },
+  { id: "TALL", label: "Tall 9:16", xl: [768, 1344], sd15: [448, 768] },
+  { id: "WIDE", label: "Wide 16:9", xl: [1344, 768], sd15: [768, 448] },
+];
+export const presetSize = (id: string, arch: string) => { const p = SIZE_PRESETS.find((x) => x.id === id) ?? SIZE_PRESETS[0]; return arch === "sd15" ? p.sd15 : p.xl; };
+export const closestPreset = (w: number, h: number) =>
+  SIZE_PRESETS.reduce((a, b) => (Math.abs(b.xl[0] / b.xl[1] - w / h) < Math.abs(a.xl[0] / a.xl[1] - w / h) ? b : a)).id;
+export const VIDEO_SHAPES: { id: string; label: string; width: number; height: number }[] = [
+  { id: "PORTRAIT", label: "Portrait", width: 480, height: 832 },
+  { id: "LANDSCAPE", label: "Landscape", width: 832, height: 480 },
+  { id: "SQUARE", label: "Square", width: 640, height: 640 },
+  { id: "PORTRAIT_HD", label: "Portrait HD", width: 704, height: 1280 },
+  { id: "LANDSCAPE_HD", label: "Landscape HD", width: 1280, height: 704 },
+];
+export const videoShape = (id: string) => VIDEO_SHAPES.find((v) => v.id === id) ?? VIDEO_SHAPES[0];
+export const closestVideoShape = (w: number, h: number) =>
+  VIDEO_SHAPES.reduce((a, b) => {
+    const s = (v: typeof b) => Math.abs(v.width / v.height - w / h) + Math.abs(v.width * v.height - w * h) / 1e6;
+    return s(b) < s(a) ? b : a;
+  }).id;
+
+const enc = encodeURIComponent;
+
+/** "img.example.com" -> "https://img.example.com"; drops a trailing "/" or "/api". Empty: this page's own server. */
+export function normalizeUrl(url: string) {
+  let u = url.trim().replace(/\/+$/, "");
+  if (!u) return "";
+  if (!/^https?:\/\//.test(u)) u = "https://" + u;
+  if (u.endsWith("/api")) u = u.slice(0, -4);
+  return u;
+}
+
+export class ApiClient {
+  readonly base: string;
+  constructor(baseUrl: string, private key: string) { this.base = normalizeUrl(baseUrl); }
+
+  async request(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number } = {}): Promise<any> {
+    const r = await this.open(method, path, body, opts);
+    const text = await r.text();
+    return text.trim() ? JSON.parse(text) : {};
+  }
+
+  async open(method: string, path: string, body?: unknown, { auth = true, timeoutMs = 60_000 } = {}): Promise<Response> {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (auth) headers.Authorization = "Bearer " + this.key;
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    let r: Response;
+    try {
+      r = await fetch(this.base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: ctl.signal, cache: "no-store" });
+    } catch (e) {
+      throw new ApiError(0, (e as Error).name === "AbortError" ? "The server took too long to answer." : "Can't reach the server.");
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!r.ok) {
+      let detail = "";
+      try { const j = await r.json(); detail = typeof j.detail === "string" ? j.detail : ""; } catch { /* not JSON */ }
+      throw new ApiError(r.status, detail || (r.status === 401 ? "Wrong API key." : r.status === 502 || r.status === 503
+        ? "The server is up but the backend is not running." : r.status === 504 ? "Colab took too long to answer. Try again." : `Server error ${r.status}`));
+    }
+    return r;
+  }
+
+  health = async () => !!(await this.request("GET", "/api/health", undefined, { auth: false })).ok;
+  state = async () => parseState(await this.request("GET", "/api/state"));
+  startSession = async (gpu: string) => parseState(await this.request("POST", "/api/session", { gpu }));
+  stopSession = async () => parseState(await this.request("DELETE", "/api/session"));
+  generate = async (p: GenParams): Promise<string> => {
+    const b: any = { prompt: p.prompt, loras: p.loras.map(([name, weight]) => ({ name, weight })), seed: p.seed, count: p.count ?? 1 };
+    if (p.negativePrompt != null) b.negative_prompt = p.negativePrompt;
+    if (p.model != null) b.model = p.model;
+    for (const k of ["width", "height", "steps", "cfg", "scheduler", "image", "frames", "fps"] as const) if (p[k] != null) b[k] = p[k];
+    return (await this.request("POST", "/api/generate", b)).job;
+  };
+  job = async (id: string) => parseJob(await this.request("GET", `/api/jobs/${enc(id)}`));
+  jobs = async (): Promise<[string, string, Job][]> =>
+    ((await this.request("GET", "/api/jobs")).jobs ?? []).map((o: any) => [String(o.id), o.kind ?? "image", parseJob(o)]);
+  loadModel = async (name: string) => { await this.request("POST", "/api/load", { model: name }); };
+
+  llms = async () => parseLlms((await this.request("GET", "/api/llm")).models);
+  startLlm = async (name: string) => parseLlms((await this.request("POST", "/api/llm/start", { model: name })).models);
+  stopLlm = async (name: string) => parseLlms((await this.request("POST", "/api/llm/stop", { model: name })).models);
+  chat = async (model: string, messages: ChatMsg[], temperature: number, maxTokens: number): Promise<string> =>
+    (await this.request("POST", "/api/chat", { model, temperature, max_tokens: maxTokens, messages })).job;
+  chatJob = async (id: string): Promise<ChatJob> => {
+    const o = await this.request("GET", `/api/chat/${enc(id)}`);
+    return { status: o.status ?? "", text: o.text ?? "", progress: o.progress ?? "", error: str(o, "error"), result: o.result ? parseResult(o.result) : null };
+  };
+  promptAi = async (idea: string, target: string, model: string | null, mode: string): Promise<string> =>
+    (await this.request("POST", "/api/promptai", { idea, target, mode, ...(model ? { model } : {}) })).job;
+  log = async (): Promise<string> => (await this.request("GET", "/api/log")).log ?? "";
+
+  events = async (since = 0, limit = 200) => {
+    const o = await this.request("GET", `/api/events?since=${since}&limit=${limit}`);
+    return { events: (o.events ?? []).map((e: any) => ({ id: num(e.id, 0), time: num(e.time, 0), level: e.level ?? "info", kind: e.kind ?? "", text: e.text ?? "" })) as AppEvent[],
+      lastId: num(o.last_id, 0) };
+  };
+  colabSessions = async () => parseSessions(await this.request("GET", "/api/colab/sessions", undefined, { timeoutMs: 150_000 }));
+  deleteColabSession = async (key: string) => parseSessions(await this.request("DELETE", `/api/colab/sessions/${enc(key)}`, undefined, { timeoutMs: 240_000 }));
+  joinColabSession = async (key: string) => parseState(await this.request("POST", `/api/colab/sessions/${enc(key)}/join`, {}, { timeoutMs: 150_000 }));
+  cancelStuck = async (): Promise<number> => num((await this.request("POST", "/api/colab/cancel", {})).cancelled, 0);
+
+  catalog = async () => parseCatalog(await this.request("GET", "/api/catalog"));
+  civitai = async (url: string, o: { name?: string; weight?: number; dryRun?: boolean; category?: string; triggerWords?: string[] | null } = {}) => {
+    const b: any = { url, weight: o.weight ?? 1, dry_run: !!o.dryRun };
+    if (o.name?.trim()) b.name = o.name.trim();
+    if (o.category) b.category = o.category;
+    if (o.triggerWords) b.trigger_words = o.triggerWords;
+    const r = await this.request("POST", "/api/catalog/civitai", b);
+    return parseEntry(r.kind ?? "", r);
+  };
+  addEntry = async (kind: string, name: string, source: string, arch: string, weight: number, triggerWords: string[], family?: string, category?: string) =>
+    parseEntry(kind, await this.request("POST", `/api/catalog/${kind}`, { name: name.trim(), source: source.trim(), arch, weight, trigger_words: triggerWords,
+      ...(family ? { family } : {}), ...(category ? { category } : {}) }));
+  updateLora = async (name: string, o: { weight?: number; triggerWords?: string[]; category?: string }) =>
+    parseEntry("loras", await this.request("POST", `/api/catalog/loras/${enc(name)}`, {
+      ...(o.weight != null ? { default_weight: o.weight } : {}), ...(o.category ? { category: o.category } : {}), ...(o.triggerWords ? { trigger_words: o.triggerWords } : {}) }));
+  updateModel = async (name: string, category: string) => parseEntry("models", await this.request("POST", `/api/catalog/models/${enc(name)}`, { category }));
+  removeEntry = async (kind: string, name: string) => { await this.request("DELETE", `/api/catalog/${kind}/${enc(name)}`); };
+  setDefaultModel = async (name: string) => parseCatalog(await this.request("PUT", "/api/catalog/default", { model: name }));
+  addFromHf = async (repo: string, kind: string, name: string, category: string, triggerWords?: string[] | null) =>
+    parseEntry(kind, await this.request("POST", "/api/catalog/hf", { repo, kind, name, category, ...(triggerWords ? { trigger_words: triggerWords } : {}) }));
+  startDownloads = async (items: [string, string][]) => { await this.request("POST", "/api/downloads", { items: items.map(([kind, name]) => ({ kind, name })) }); };
+  cancelDownloads = async () => { await this.request("POST", "/api/downloads/cancel", {}); };
+  search = async (source: string, kind: string, q: string, cursor: string | null) => {
+    const o = await this.request("GET", `/api/search?source=${enc(source)}&kind=${enc(kind)}&q=${enc(q)}` + (cursor ? `&cursor=${enc(cursor)}` : ""));
+    return { items: (o.items ?? []).map(parseSearchItem) as SearchItem[], next: str(o, "next") };
+  };
+  tokens = async (): Promise<Record<string, boolean>> => this.request("GET", "/api/secrets");
+  setToken = async (which: string, value: string): Promise<Record<string, boolean>> => this.request("PUT", "/api/secrets", { [`${which}_token`]: value.trim() });
+  setAutoStop = async (minutes: number) => parseState(await this.request("PUT", "/api/settings", { auto_stop_minutes: minutes }));
+
+  startBatch = async (ideas: string[], mode: string, model: string | null, count: number, label: boolean) =>
+    parseBatch(await this.request("POST", "/api/batch", { ideas, mode, count, label, ...(model ? { model } : {}) }));
+  batches = async (): Promise<Batch[]> => ((await this.request("GET", "/api/batch")).batches ?? []).map(parseBatch);
+  cancelBatch = async (id: string) => { await this.request("POST", `/api/batch/${enc(id)}/cancel`, {}); };
+
+  rules = async () => parseRules(await this.request("GET", "/api/rules"));
+  saveRules = async (lists: Record<string, string[]>, texts: Record<string, string>) => parseRules(await this.request("PUT", "/api/rules", { lists, texts }));
+
+  startStory = async (women: string, men: string, plot: string, notes: string, length: string, model: string | null) =>
+    parseStory(await this.request("POST", "/api/story", { women, men, plot, notes, length, ...(model ? { model } : {}) }));
+  stories = async (): Promise<Story[]> => ((await this.request("GET", "/api/story")).stories ?? []).map(parseStory);
+  story = async (id: string) => parseStory(await this.request("GET", `/api/story/${enc(id)}`));
+  cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
+  deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
+
+  images = async (offset = 0, limit = 100) => {
+    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}`);
+    return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
+  };
+  deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };
+  /** The image or video (or its thumbnail) as a Blob: <img> can't send the key, so pictures are fetched. */
+  imageBlob = async (name: string, thumb: boolean) => (await this.open("GET", `/api/images/${enc(name)}${thumb ? "/thumb" : ""}`, undefined, { timeoutMs: 180_000 })).blob();
+}

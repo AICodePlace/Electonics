@@ -40,10 +40,13 @@ ImageGen app (phone)  ──HTTPS + API key──►  your server: backend (Fast
 | `imggen.py` | the Colab driver (start, exec, stop) shared by the backend |
 | `config.json` | the starting catalog and the chat models (`llms`) |
 | `android/` | the app: `core/` (API client, models, tests) and `app/` (Compose UI) |
+| `web/` | the web app (React): the same screens, served by the backend at `/app/` |
 
 The server talks to the VM only through `colab exec` calls. The VM never needs a public address.
 
 ## 2. The app, tab by tab
+
+Everything here is the same in the Android app and the web app (`https://<your server>/app/`).
 
 The **mode switch** at the top (Sex · BDSM · Horror · God) decides several things:
 - which models and LoRAs are listed: each has a `category`;
