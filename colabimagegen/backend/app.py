@@ -36,6 +36,7 @@ from catalog import Catalog, Secrets  # noqa: E402
 import promptai  # noqa: E402
 import search  # noqa: E402
 import story  # noqa: E402
+import favs  # noqa: E402
 import rules  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
@@ -621,8 +622,16 @@ def start_batch(body: dict = Body(...)):
     ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:150]
     if not ideas:
         raise HTTPException(400, "Write at least one idea (one per paragraph).")
+    b = _new_batch(ideas, str(body.get("mode") or "god"), body.get("count") or 1, bool(body.get("label", True)),
+                   body.get("model"))
+    event("info", "job", f"Multi generator started: {len(ideas)} ideas")
+    return _batch_view(b)
+
+
+def _new_batch(ideas, mode, count, label, model):
+    """Starts a multi generation (Prompt AI writes each prompt, then the image is made) and returns it."""
     llms = {m["name"]: m for m in llm_view()}
-    name = body.get("model") if body.get("model") in llms else \
+    name = model if model in llms else \
         next((n for n, m in llms.items() if m["role"] == "prompt"), None)
     if not name:
         raise HTTPException(400, "There is no prompt model on the server.")
@@ -630,9 +639,9 @@ def start_batch(body: dict = Body(...)):
         raise HTTPException(409, "A multi generation is already running: wait for it or cancel it.")
     bid = uuid.uuid4().hex[:10]
     b = BATCHES[bid] = {
-        "id": bid, "created": time.time(), "status": "running", "mode": str(body.get("mode") or "god"),
-        "count": max(1, min(4, int(body.get("count") or 1))), "prompt_model": name, "cancel": False,
-        "label": bool(body.get("label", True)),  # on unless the app turns it off
+        "id": bid, "created": time.time(), "status": "running", "mode": mode,
+        "count": max(1, min(4, int(count or 1))), "prompt_model": name, "cancel": False,
+        "label": label,  # on unless the app turns it off
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }
@@ -640,8 +649,7 @@ def start_batch(body: dict = Body(...)):
         BATCHES.pop(old, None)
     B.last_activity = time.time()
     threading.Thread(target=_run_batch, args=(bid,), daemon=True).start()
-    event("info", "job", f"Multi generator started: {len(ideas)} ideas")
-    return _batch_view(b)
+    return b
 
 
 @app.get("/api/batch", dependencies=[Depends(auth)])
@@ -728,6 +736,8 @@ def _load_stories():
     for s in out.values():  # a story cut off by a restart
         if s["status"] in ("waiting", "starting", "writing"):
             s.update(status="error", error="The server restarted while writing.")
+        if s.get("cover_status") == "making":
+            s["cover_status"] = "failed: the server restarted"
     return out
 
 
@@ -736,7 +746,7 @@ STORIES = _load_stories()
 
 def _save_stories():
     with STORIES_LOCK:
-        keep = sorted(story.prune(list(STORIES.values())), key=lambda s: -s["created"])  # kept ones never go
+        keep = sorted(story.prune(list(STORIES.values())), key=lambda s: -s["created"])  # no limit: all stay
         for s in list(STORIES):
             if STORIES[s] not in keep:
                 STORIES.pop(s, None)
@@ -863,6 +873,38 @@ def patch_story(sid: str, body: dict = Body(...)):
         raise HTTPException(400, str(e))
     _save_stories()
     return _story_view(s)
+
+
+@app.post("/api/story/{sid}/cover", dependencies=[Depends(auth)])
+def make_cover(sid: str):
+    """Makes a cover picture from the story's characters and plot (never its text): a one-idea Multi run with
+    Prompt AI and every check; when it is done the story's `cover` is the picture's name."""
+    _need_gpu()
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    if s.get("cover_status") == "making":
+        raise HTTPException(409, "The cover is already being made.")
+    b = _new_batch([story.cover_idea(s)], "sex", 1, False, None)
+    s.update(cover_status="making", cover_batch=b["id"])
+    threading.Thread(target=_wait_cover, args=(sid, b["id"]), daemon=True).start()
+    event("info", "job", "Story cover started")
+    return _story_view(s)
+
+
+def _wait_cover(sid, bid):
+    b = BATCHES.get(bid) or {}
+    while b.get("status") == "running":
+        time.sleep(3)
+    s = STORIES.get(sid)
+    if not s:
+        return
+    it = (b.get("items") or [{}])[0]
+    if it.get("status") == "done" and it.get("images"):
+        s.update(cover=it["images"][0], cover_status=None)
+    else:
+        s["cover_status"] = "failed: " + (it.get("error") or b.get("status") or "unknown")[:200]
+    _save_stories()
 
 
 @app.delete("/api/story/{sid}", dependencies=[Depends(auth)])
@@ -1739,6 +1781,9 @@ def log():
 _meta_cache = {}
 
 
+FAVS = favs.Favs(DATA / "favorites.json")
+
+
 def image_meta(p: Path):
     key = (p.name, p.stat().st_mtime)
     if key not in _meta_cache and p.suffix == ".mp4":
@@ -1766,13 +1811,28 @@ def image_path(name):
 
 
 @app.get("/api/images", dependencies=[Depends(auth)])
-def images(offset: int = 0, limit: int = 100, kind: str = "all"):
-    """Newest first; kind: all | image | video."""
+def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = ""):
+    """Newest first; kind: all | image | video | fav (favourites); q: words that must all be in the prompt."""
     globs = {"image": ["*.png"], "video": ["*.mp4"]}.get(kind, ["*.png", "*.mp4"])
     files = sorted([p for g in globs for p in IMAGES.glob(g)], key=lambda p: p.stat().st_mtime, reverse=True)
+    fav = FAVS.get()
+    if kind == "fav":
+        files = [p for p in files if p.name in fav]
+    if q.strip():
+        files = [p for p in files if favs.matches(image_meta(p), q)]
     page = files[offset:offset + limit]
     return {"total": len(files),
-            "images": [{"name": p.name, "time": int(p.stat().st_mtime), "meta": image_meta(p)} for p in page]}
+            "images": [{"name": p.name, "time": int(p.stat().st_mtime), "meta": image_meta(p), "fav": p.name in fav}
+                       for p in page]}
+
+
+@app.post("/api/images/{name}/favorite", dependencies=[Depends(auth)])
+def favorite_image(name: str, body: dict = Body(default={})):
+    """{on: true|false} -> {name, fav}: a heart on a picture or video (favorites.json)."""
+    image_path(name)  # 404 for an unknown name
+    on = bool(body.get("on", True))
+    FAVS.set(name, on)
+    return {"name": name, "fav": on}
 
 
 @app.get("/api/images/{name}", dependencies=[Depends(auth)])
@@ -1820,6 +1880,12 @@ def delete_image(name: str):
 
 def _delete_image_files(name):
     p = image_path(name)
+    FAVS.discard(name)
+    covers = [s for s in STORIES.values() if s.get("cover") == name]
+    for s in covers:  # a story whose cover this was shows none
+        s["cover"] = None
+    if covers:
+        _save_stories()
     p.unlink()
     (THUMBS / (name[:-4] + ".jpg")).unlink(missing_ok=True)
     if p.suffix == ".mp4":
