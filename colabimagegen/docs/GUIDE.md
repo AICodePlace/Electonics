@@ -164,6 +164,22 @@ swaps the text back (and again, to undo). **Make cover** makes a cover picture f
 (a one-idea Multi run with every check; needs the GPU); it also lands in the Gallery.
 Every story now stays until you delete it (no limit); **Keep** puts it in Files → Stories.
 
+**Cast.** Files → Cast keeps your characters (name, age 21+, looks, personality, clothing style). On the Story
+tab, **From Cast** under Woman / Man adds a character's description; in a prompt template, the {character} blank
+offers them as chips. Phone and web share the Cast.
+
+**Prompt templates.** **Templates** on Create, Video and Multi: pick one, tap a choice for each blank (or type
+your own), **Use**. Save your own from the viewer (**Template**; on the phone: Info → Save as template) or with
+"Save this prompt". Write a blank in braces, e.g. {place}. A starter set comes with the server.
+
+**Story presets.** Chips under Extra instructions add saved instructions; **Save as preset** keeps what you typed.
+
+**Next chapter and Illustrate.** In Files → Stories, Options: **Next chapter** writes a new story with the same
+characters that knows how this part ended (titled "… — Part 2"). **Illustrate** lets Prompt AI pick 4–8
+moments and makes a picture of each (a Multi run, every check); they show between the paragraphs.
+**Story** in the viewer (phone: Info → Write a story) starts a story whose plot begins from that picture's prompt.
+The Story tab lists only stories you have not kept; kept ones are in Files → Stories.
+
 **Gallery: favourites and search.** Tap ♥ in the viewer; the **♥** filter shows only favourites. The search
 box finds pictures whose prompt has all the words you type.
 
@@ -195,6 +211,9 @@ curl -s -X POST "$IMGGEN_URL/api/images/delete" -H "$H" -H "Content-Type: applic
 curl -s "$IMGGEN_URL/api/images?kind=fav&q=beach" -H "$H"      # favourites whose prompt has "beach"
 curl -s -X POST "$IMGGEN_URL/api/images/<name>/favorite" -H "$H" -H "Content-Type: application/json" -d '{"on": true}'
 curl -s -X POST "$IMGGEN_URL/api/story/<id>/cover" -H "$H"      # cover picture (needs the GPU)
+curl -s "$IMGGEN_URL/api/characters" -H "$H"                   # also /api/templates, /api/presets (POST adds or, with id, replaces; DELETE /<id>)
+curl -s -X POST "$IMGGEN_URL/api/story/<id>/next" -H "$H" -H "Content-Type: application/json" -d '{"length": "medium"}'
+curl -s -X POST "$IMGGEN_URL/api/story/<id>/illustrate" -H "$H" -H "Content-Type: application/json" -d '{"count": 6}'
 curl -s -X POST "$IMGGEN_URL/api/story/<id>/continue" -H "$H" -H "Content-Type: application/json" \
   -d '{"length": "medium", "notes": "optional: what happens next"}'   # goes on from where it stops
 curl -s -X DELETE "$IMGGEN_URL/api/story/<id>" -H "$H"
