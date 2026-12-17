@@ -736,7 +736,7 @@ STORIES = _load_stories()
 
 def _save_stories():
     with STORIES_LOCK:
-        keep = sorted(STORIES.values(), key=lambda s: -s["created"])[:30]
+        keep = sorted(story.prune(list(STORIES.values())), key=lambda s: -s["created"])  # kept ones never go
         for s in list(STORIES):
             if STORIES[s] not in keep:
                 STORIES.pop(s, None)
@@ -750,6 +750,7 @@ def _story_view(s, text=True):
     v = {k: x for k, x in s.items() if k != "cancel"}
     if not text:
         v["text"] = (s.get("text") or "")[:300]
+        v.pop("prev_text", None)
     return v
 
 
@@ -844,6 +845,23 @@ def cancel_story(sid: str):
     if not s:
         raise HTTPException(404, "Unknown story.")
     s["cancel"] = True
+    return _story_view(s)
+
+
+@app.patch("/api/story/{sid}", dependencies=[Depends(auth)])
+def patch_story(sid: str, body: dict = Body(...)):
+    """{title?, text?, kept?: in the Library, bookmark?: paragraph index or null} -> the story. A text edit
+    keeps the previous text (prev_text). Not while the story is being written."""
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    if s["status"] in story.RUNNING:
+        raise HTTPException(409, "This story is still being written: wait for it or stop it first.")
+    try:
+        story.patch(s, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    _save_stories()
     return _story_view(s)
 
 
@@ -1779,15 +1797,32 @@ def image_thumb(name: str):
     return FileResponse(t, media_type="image/jpeg")
 
 
+@app.post("/api/images/delete", dependencies=[Depends(auth)])
+def delete_images(body: dict = Body(...)):
+    """{names: [...]} -> {deleted: [...], failed: [...]}: several gallery items at once."""
+    deleted, failed = [], []
+    for name in [str(n) for n in (body.get("names") or [])][:1000]:
+        try:
+            _delete_image_files(name)
+            deleted.append(name)
+        except HTTPException:
+            failed.append(name)
+    return {"deleted": deleted, "failed": failed}
+
+
 @app.delete("/api/images/{name}", dependencies=[Depends(auth)])
 def delete_image(name: str):
+    _delete_image_files(name)
+    return Response(status_code=204)
+
+
+def _delete_image_files(name):
     p = image_path(name)
     p.unlink()
     (THUMBS / (name[:-4] + ".jpg")).unlink(missing_ok=True)
     if p.suffix == ".mp4":
         p.with_suffix(".jpg").unlink(missing_ok=True)
         p.with_name(p.name + ".json").unlink(missing_ok=True)
-    return Response(status_code=204)
 
 
 # ---- The web app (colabimagegen/web, built with `npm run build`), served at /app/ ----
