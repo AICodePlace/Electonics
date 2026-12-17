@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, LibraryBig, Pencil, Save, Square, Trash2, X } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, LibraryBig, Pause, Pencil, Play, Save, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useApp, A } from "../store";
-import { Story, storyParagraphs, storyRunning } from "../api";
-import { Btn, Card, Dialog, Field, IconBtn, Progress, SmallAction } from "./common";
+import { Story, isReady, storyParagraphs, storyRunning } from "../api";
+import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Thumb } from "./common";
 import { ContinueRow, progressOf, statusText } from "./StoryScreen";
 import { fmtDay } from "./MultiScreen";
 
@@ -28,6 +28,7 @@ export function LibraryScreen() {
           : <p className="small muted">No stories here yet. Open a story on the Story tab and tap Keep: kept stories stay on the server for good, and you can read, edit and bookmark them here.</p>}
         {kept.map((s) => (
           <div key={s.id} className="row nowrap" style={{ cursor: "pointer", padding: "6px 0" }} onClick={() => A.showLibraryStory(s.id)}>
+            {s.cover ? <Thumb name={s.cover} className="story-cover" /> : <span className="story-cover empty"><LibraryBig size={20} /></span>}
             <div className="grow col">
               <span className="title-s ellipsis">{s.title || "Story"}</span>
               <span className="small muted">{fmtDay(s.created)} · {storyRunning(s) ? statusText(s) : s.model}{s.edited ? " · edited" : ""}</span>
@@ -41,15 +42,30 @@ export function LibraryScreen() {
   );
 }
 
+// ---- reading settings, kept on this device
+const SIZES = [14, 16, 18, 21, 24];
+const SPACINGS: [string, number][] = [["Tight", 1.4], ["Normal", 1.65], ["Wide", 1.9]];
+const THEMES = ["dark", "sepia", "light"] as const;
+const SPEEDS = [18, 30, 45, 65, 95];  // pixels per second at the normal size
+interface ReadPrefs { size: number; spacing: number; theme: string; speed: number }
+const RP = "imagegen.read";
+const loadPrefs = (): ReadPrefs => { try { return { size: 1, spacing: 1, theme: "dark", speed: 1, ...JSON.parse(localStorage.getItem(RP) || "{}") }; } catch { return { size: 1, spacing: 1, theme: "dark", speed: 1 }; } };
+
 function LibraryReader({ s }: { s: Story }) {
   const busy = useApp((x) => x.actionBusy);
+  const ready = useApp((x) => isReady(x.state));
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(s.title);
   const [text, setText] = useState(s.text);
   const [confirm, setConfirm] = useState(false);
+  const [showAa, setShowAa] = useState(false);
+  const [prefs, setPrefs] = useState<ReadPrefs>(loadPrefs);
+  const [progress, setProgress] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const paras = storyParagraphs(s.text);
   const running = storyRunning(s);
+  const pref = (p: Partial<ReadPrefs>) => setPrefs((o) => { const n = { ...o, ...p }; localStorage.setItem(RP, JSON.stringify(n)); return n; });
 
   const goTo = (i: number) => {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-p="${i}"]`);
@@ -67,9 +83,41 @@ function LibraryReader({ s }: { s: Story }) {
     const hit = els.find((el) => el.getBoundingClientRect().bottom > top);
     return hit ? Number(hit.dataset.p) : Math.max(0, els.length - 1);
   };
+  const onScroll = () => {
+    const b = scroller.current;
+    if (b) setProgress(b.scrollHeight <= b.clientHeight ? 1 : b.scrollTop / (b.scrollHeight - b.clientHeight));
+  };
 
-  const startEdit = () => { setTitle(s.title); setText(s.text); setEditing(true); };
+  useEffect(() => { requestAnimationFrame(onScroll); }, [prefs.size, prefs.spacing, s.text]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Play: scrolls smoothly; stops at the end and bookmarks the last paragraph. The screen stays on meanwhile.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = 0, last = performance.now(), carry = 0, lock: { release: () => Promise<void> } | null = null;
+    (navigator as any).wakeLock?.request("screen").then((l: any) => { lock = l; }).catch(() => {});
+    const step = (now: number) => {
+      const b = scroller.current;
+      if (!b) return;
+      carry += ((now - last) / 1000) * SPEEDS[prefs.speed] * (SIZES[prefs.size] / 16);
+      last = now;
+      if (carry >= 1) { b.scrollTop += Math.floor(carry); carry -= Math.floor(carry); }
+      if (b.scrollTop + b.clientHeight >= b.scrollHeight - 2) {
+        setPlaying(false);
+        if (paras.length) A.bookmarkStory(s.id, paras.length - 1);
+        return;
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => { cancelAnimationFrame(raf); lock?.release().catch(() => {}); };
+  }, [playing, prefs.speed, prefs.size]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const startEdit = () => { setPlaying(false); setTitle(s.title); setText(s.text); setEditing(true); };
   const save = () => { A.patchStory(s.id, { title, text }, "Saved"); setEditing(false); };
+  const play = () => {
+    if (!playing && s.bookmark != null && scroller.current && scroller.current.scrollTop < 4) goTo(s.bookmark);
+    setPlaying(!playing);
+  };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -87,7 +135,7 @@ function LibraryReader({ s }: { s: Story }) {
         <div className="col" style={{ padding: "0 16px 16px", maxWidth: 760, margin: "0 auto", width: "100%", gap: 12 }}>
           <Field label="Title" value={title} onChange={setTitle} />
           <Field label="Story" rows={24} value={text} onChange={setText} />
-          <p className="small muted">The previous text is kept on the server when you save.</p>
+          <p className="small muted">The previous text is kept on the server when you save: Restore brings it back.</p>
           <div className="row nowrap" style={{ justifyContent: "flex-end" }}>
             <Btn kind="text" icon={X} onClick={() => setEditing(false)}>Cancel</Btn>
             <Btn icon={Save} disabled={busy || !text.trim()} onClick={save}>Save</Btn>
@@ -102,6 +150,18 @@ function LibraryReader({ s }: { s: Story }) {
               <Btn kind="text" icon={Square} disabled={busy} onClick={() => A.cancelStory(s.id)}>Stop</Btn></div>
           </>}
           <ContinueRow s={s} />
+          {!running && s.hasPrevious && (
+            <div className="row nowrap"><span className="small grow muted">The text before the last edit is kept.</span>
+              <Btn kind="text" icon={Undo2} disabled={busy} onClick={() => A.patchStory(s.id, { restore: true }, "Restored the previous version")}>Restore previous version</Btn></div>
+          )}
+          {!running && (
+            <div className="row nowrap">
+              {s.cover && <Thumb name={s.cover} className="story-cover" />}
+              <span className={"small grow " + (s.coverStatus?.startsWith("failed") ? "err" : "muted")}>
+                {s.coverStatus === "making" ? "Making the cover…" : s.coverStatus?.startsWith("failed") ? `Cover ${s.coverStatus}` : s.cover ? "Cover picture" : ready ? "No cover yet." : "Start the GPU session to make a cover."}</span>
+              <Btn kind="text" icon={ImagePlus} disabled={busy || !ready || s.coverStatus === "making"} onClick={() => A.makeCover(s.id)}>{s.cover ? "New cover" : "Make cover"}</Btn>
+            </div>
+          )}
           {!running && paras.length > 0 && (
             <div className="row nowrap">
               <span className="small grow muted">{s.bookmark != null ? `Bookmark at paragraph ${s.bookmark + 1} of ${paras.length}` : "No bookmark yet"}</span>
@@ -110,15 +170,38 @@ function LibraryReader({ s }: { s: Story }) {
               {s.bookmark != null && <IconBtn icon={BookmarkMinus} label="Remove the bookmark" onClick={() => A.bookmarkStory(s.id, null)} />}
             </div>
           )}
+          {paras.length > 0 && (
+            <div className="row nowrap read-controls">
+              <Btn kind={playing ? "filled" : "outlined"} icon={playing ? Pause : Play} onClick={play}>{playing ? "Pause" : "Play"}</Btn>
+              <Chips>{SPEEDS.map((_, i) => <Chip key={i} on={prefs.speed === i} onClick={() => pref({ speed: i })}>{i + 1}×</Chip>)}</Chips>
+              <span className="grow" />
+              <IconBtn icon={Type} label="Text size and colours" onClick={() => setShowAa(true)} />
+            </div>
+          )}
         </div>
-        <div ref={scroller} style={{ flex: 1, minHeight: 0, overflowY: "auto", position: "relative" }}>
-          <div className="story-text">
+        <div className="read-progress"><span style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+        <div ref={scroller} onScroll={onScroll} onPointerDown={() => playing && setPlaying(false)}
+          className={"read-page read-" + prefs.theme} style={{ flex: 1, minHeight: 0, overflowY: "auto", position: "relative" }}>
+          <div className="story-text" style={{ fontSize: SIZES[prefs.size], lineHeight: SPACINGS[prefs.spacing][1] }}>
             {paras.length ? paras.map((p, i) => (
               <p key={i} data-p={i} className={i === s.bookmark ? "bookmarked" : undefined} style={{ margin: "0 0 1em" }}>{p}</p>
             )) : (running ? "The story appears here as it is written…" : "")}
           </div>
         </div>
+        <span className="small muted" style={{ textAlign: "center", padding: 4 }}>{Math.round(progress * 100)}% read{playing ? " · tap the text to pause" : ""}</span>
       </>}
+      {showAa && (
+        <Dialog title="Reading" onClose={() => setShowAa(false)} actions={<Btn kind="text" onClick={() => setShowAa(false)}>Done</Btn>}>
+          <span className="small">Text size</span>
+          <Chips>{SIZES.map((px, i) => <Chip key={px} on={prefs.size === i} onClick={() => pref({ size: i })}><span style={{ fontSize: 11 + i * 2 }}>A</span></Chip>)}</Chips>
+          <span className="small">Page</span>
+          <Chips>{THEMES.map((t) => <Chip key={t} on={prefs.theme === t} onClick={() => pref({ theme: t })}>{t[0].toUpperCase() + t.slice(1)}</Chip>)}</Chips>
+          <span className="small">Line spacing</span>
+          <Chips>{SPACINGS.map(([l], i) => <Chip key={l} on={prefs.spacing === i} onClick={() => pref({ spacing: i })}>{l}</Chip>)}</Chips>
+          <span className="small">Play speed</span>
+          <Chips>{SPEEDS.map((_, i) => <Chip key={i} on={prefs.speed === i} onClick={() => pref({ speed: i })}>{i + 1}×</Chip>)}</Chips>
+        </Dialog>
+      )}
       {confirm && (
         <Dialog title="Delete this story?" onClose={() => setConfirm(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirm(false)}>Cancel</Btn>

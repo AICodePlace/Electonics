@@ -30,6 +30,16 @@ h1, h2, h3 { margin: 0; }
 .mode-switch { display: flex; margin: 4px 16px 6px; padding: 3px; border-radius: 999px; background: var(--surface-variant); max-width: 928px; width: calc(100% - 32px); align-self: center; }
 .mode-switch button { flex: 1; border: 0; background: transparent; padding: 7px 0; border-radius: 999px; font-weight: 600; color: var(--on-surface-variant); cursor: pointer; }
 .mode-switch button.on { background: var(--primary); color: var(--on-primary); }
+.thumb-cell .fav-mark { position: absolute; right: 6px; top: 6px; color: #f43f5e; filter: drop-shadow(0 1px 2px #000); pointer-events: none; }
+.small-action.fav-on { color: #f43f5e; }
+.story-cover { width: 48px; height: 48px; flex: none; border-radius: 8px; object-fit: cover; }
+.story-cover.empty { display: flex; align-items: center; justify-content: center; background: var(--surface-variant); color: var(--on-surface-variant); }
+.read-controls { flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+.read-progress { height: 3px; background: var(--surface-variant); flex: none; }
+.read-progress span { display: block; height: 100%; background: var(--primary); transition: width .2s; }
+.read-page.read-sepia { background: #f4ecd8; color: #4b3b2a; }
+.read-page.read-light { background: #fafafa; color: #1a1a1a; }
+.read-page .story-text { font-size: inherit; }
 .files-switch { margin-top: 10px; max-width: 420px; }
 .content { flex: 1; overflow-y: auto; overflow-x: hidden; }
 .page { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }

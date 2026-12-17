@@ -39,13 +39,14 @@ export function errorText(e: unknown): string {
 
 function makeClient(url: string, key: string) { return key.trim() ? new ApiClient(url, key.trim()) : null; }
 
+let queryTimer: ReturnType<typeof setTimeout> | undefined;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface S {
   client: ApiClient | null; page: Page; tab: Tab; state: ServerState | null; connError: string | null; actionBusy: boolean;
   gpu: string; mode: string; messages: { id: number; text: string }[];
   draft: Draft; job: Job | null; results: string[];
-  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; infoCache: Record<string, ImageInfo>;
+  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; galleryQuery: string; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number;
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
@@ -71,7 +72,7 @@ export const useApp = create<S>(() => ({
   tab: "SESSION", state: null, connError: null, actionBusy: false,
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
-  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), infoCache: {}, viewer: null,
+  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), galleryQuery: "", infoCache: {}, viewer: null,
   events: [], unseenProblems: 0, lastEventId: -1,
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
@@ -315,6 +316,14 @@ export const A = {
   patchStory(id: string, body: StoryPatch, done?: string) {
     action(async () => { putStory(await call((c) => c.patchStory(id, body)), false); if (done) say(done); });
   },
+  /** A cover picture from the story's characters and plot (needs the GPU; follows Multi's rules). */
+  makeCover(id: string) {
+    action(async () => {
+      if (!isReady(get().state)) return say("Start the GPU session first.");
+      putStory(await call((c) => c.makeCover(id)), false);
+      say("Making the cover: it appears here when it is ready.");
+    });
+  },
   /** A bookmark is saved quietly (no busy state), so it never blocks the reader. */
   async bookmarkStory(id: string, bookmark: number | null) {
     try { putStory(await call((c) => c.patchStory(id, { bookmark })), false); say(bookmark == null ? "Bookmark removed" : "Bookmarked"); }
@@ -329,7 +338,8 @@ export const A = {
     for (const key of ["openStory", "libraryStory"] as const) {
       const o = get()[key];
       if (!o) continue;
-      if (storyRunning(o) || get().stories.find((x) => x.id === o.id)?.status !== o.status) {
+      const listed = get().stories.find((x) => x.id === o.id);
+      if (storyRunning(o) || o.coverStatus === "making" || listed?.status !== o.status || listed?.coverStatus !== o.coverStatus) {
         try { const st = await call((c) => c.story(o.id)); if (get()[key]?.id === st.id) set({ [key]: st } as Partial<S>); } catch { /* next time */ }
       }
     }
@@ -529,7 +539,25 @@ export const A = {
   openViewer(names: string[], index: number) { set({ viewer: { names, index } }); },
   closeViewer() { set({ viewer: null }); },
   refreshGallery() { loadGallery(true); },
-  /** All, only photos or only videos. */
+  /** Words that must be in the prompt; the list reloads shortly after typing stops. */
+  setGalleryQuery(q: string) {
+    set({ galleryQuery: q });
+    clearTimeout(queryTimer);
+    queryTimer = setTimeout(() => { set({ gallery: [], galleryTotal: 0 }); loadGallery(true); }, 400);
+  },
+  /** A heart on a picture or video; in the ♥ view an un-hearted item leaves the list. */
+  async toggleFav(name: string) {
+    const was = get().infoCache[name]?.fav ?? get().gallery.find((g) => g.name === name)?.fav ?? false;
+    try { await call((c) => c.favorite(name, !was)); } catch (e) { return say(errorText(e)); }
+    const s = get();
+    const upd = (g: ImageInfo) => (g.name === name ? { ...g, fav: !was } : g);
+    const cache = { ...s.infoCache };
+    if (cache[name]) cache[name] = { ...cache[name], fav: !was };
+    set({ infoCache: cache, gallery: s.galleryKind === "fav" && was ? s.gallery.filter((g) => g.name !== name) : s.gallery.map(upd),
+      galleryTotal: s.galleryKind === "fav" && was ? Math.max(0, s.galleryTotal - 1) : s.galleryTotal });
+    say(was ? "Removed from favourites" : "Added to favourites");
+  },
+  /** All, only photos, only videos or only favourites. */
   setGalleryKind(kind: string) { if (kind === get().galleryKind) return; set({ galleryKind: kind, gallery: [], galleryTotal: 0 }); save("gallery_kind", kind); loadGallery(true); },
   loadMoreGallery() { const s = get(); if (!s.galleryLoading && s.gallery.length < s.galleryTotal) loadGallery(false); },
   deleteImage(name: string) {
@@ -656,9 +684,9 @@ function resumeJobs() {
 function loadGallery(reset: boolean) {
   if (!get().client) return;
   set({ galleryLoading: true });
-  const kind = get().galleryKind;
-  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind)).then((p) => {
-    if (get().galleryKind !== kind) return;  // the filter changed meanwhile
+  const kind = get().galleryKind, q = get().galleryQuery;
+  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind, q)).then((p) => {
+    if (get().galleryKind !== kind || get().galleryQuery !== q) return;  // the filter changed meanwhile
     const cache = { ...get().infoCache };
     p.images.forEach((i) => { cache[i.name] = i; });
     set({ infoCache: cache, gallery: reset ? p.images : [...get().gallery, ...p.images], galleryTotal: p.total });

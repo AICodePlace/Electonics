@@ -124,6 +124,8 @@ export interface ImageInfo {
   name: string; time: number; prompt: string; negativePrompt: string | null; model: string | null; loras: [string, number][];
   seed: number | null; steps: number | null; cfg: number | null; width: number | null; height: number | null; scheduler: string | null;
   frames: number | null; fps: number | null; startImage: string | null;
+  /** A heart (favourite), kept on the server. */
+  fav: boolean;
 }
 export const infoSeconds = (i: ImageInfo) => (i.frames != null && i.fps ? i.frames / i.fps : null);
 function parseImage(o: any): ImageInfo {
@@ -131,7 +133,7 @@ function parseImage(o: any): ImageInfo {
   const loras: [string, number][] = Array.isArray(m.loras) ? m.loras.map((x: any) =>
     Array.isArray(x) ? [String(x[0]), num(x[1], 1)] : [String(x.name), num(x.weight, 1)]) : [];
   const n = (k: string) => (m[k] == null ? null : +m[k]);
-  return { name: o.name, time: num(o.time, 0), prompt: m.prompt ?? "", negativePrompt: str(m, "negative_prompt"), model: str(m, "model"),
+  return { name: o.name, fav: o.fav === true, time: num(o.time, 0), prompt: m.prompt ?? "", negativePrompt: str(m, "negative_prompt"), model: str(m, "model"),
     loras, seed: n("seed"), steps: n("steps"), cfg: n("cfg"), width: n("width"), height: n("height"), scheduler: str(m, "scheduler"),
     frames: n("frames"), fps: n("fps"), startImage: str(m, "start_image") };
 }
@@ -178,8 +180,10 @@ export interface Story {
   part: number; parts: number; progress: string; text: string; error: string | null; notes: string; length: string | null;
   /** In the Library (never removed by the server); the bookmarked paragraph; when the text was last edited. */
   kept: boolean; bookmark: number | null; edited: number | null;
+  /** The cover picture (a gallery name); "making" or "failed: …" while/if it is being made; an edit can be restored. */
+  cover: string | null; coverStatus: string | null; hasPrevious: boolean;
 }
-export interface StoryPatch { title?: string; text?: string; kept?: boolean; bookmark?: number | null }
+export interface StoryPatch { title?: string; text?: string; kept?: boolean; bookmark?: number | null; restore?: boolean }
 /** The story's paragraphs, as the server counts them for bookmarks (split on blank lines). */
 export const storyParagraphs = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p);
 export const storyRunning = (s: Story) => ["waiting", "starting", "writing"].includes(s.status);
@@ -189,7 +193,8 @@ export const STORY_MORE: [string, string, number][] = [["short", "A little", 500
 const parseStory = (o: any): Story => ({ id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "", title: o.title ?? "", women: o.women ?? "",
   men: o.men ?? "", plot: o.plot ?? "", words: num(o.words, 0), model: o.model ?? "", part: num(o.part, 0), parts: num(o.parts, 1),
   progress: o.progress ?? "", text: o.text ?? "", error: str(o, "error"), notes: o.notes ?? "", length: str(o, "length"),
-  kept: o.kept === true, bookmark: typeof o.bookmark === "number" ? o.bookmark : null, edited: typeof o.edited === "number" ? o.edited : null });
+  kept: o.kept === true, bookmark: typeof o.bookmark === "number" ? o.bookmark : null, edited: typeof o.edited === "number" ? o.edited : null,
+  cover: str(o, "cover"), coverStatus: str(o, "cover_status"), hasPrevious: !!o.prev_text });
 export function storyAsText(s: Story) {
   let t = s.title + "\n\n";
   if (s.women.trim()) t += "Woman / women: " + s.women.trim() + "\n";
@@ -409,12 +414,14 @@ export class ApiClient {
   cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 
-  /** kind: all | image | video. */
-  images = async (offset = 0, limit = 100, kind = "all") => {
-    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}`);
+  /** kind: all | image | video | fav; q: words in the prompt. */
+  images = async (offset = 0, limit = 100, kind = "all", q = "") => {
+    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}`);
     return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
   };
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };
+  favorite = async (name: string, on: boolean) => { await this.request("POST", `/api/images/${enc(name)}/favorite`, { on }); };
+  makeCover = async (id: string) => parseStory(await this.request("POST", `/api/story/${enc(id)}/cover`, {}));
   deleteImages = async (names: string[]): Promise<{ deleted: string[]; failed: string[] }> => {
     const r = await this.request("POST", "/api/images/delete", { names });
     return { deleted: strings(r.deleted), failed: strings(r.failed) };

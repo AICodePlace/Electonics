@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Film, Info, RotateCcw, Share2, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Film, Heart, Info, RotateCcw, Share2, Trash2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName, videoModels } from "../api";
 import { Btn, Dialog, IconBtn, SmallAction, Spinner, VideoPlayer, useBlob } from "./common";
@@ -40,6 +40,8 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
         {i < names.length - 1 && <IconBtn icon={ChevronRight} label="Next" className="viewer-nav next" onClick={() => go(1)} />}
       </div>
       <div className="viewer-bar">
+        <button type="button" className={"small-action" + (info?.fav ? " fav-on" : "")} onClick={() => A.toggleFav(current)}>
+          <Heart size={22} fill={info?.fav ? "currentColor" : "none"} /><span>{info?.fav ? "Favourite" : "Favourite"}</span></button>
         <SmallAction icon={Download} label="Save" onClick={() => A.saveToDevice(current)} />
         <SmallAction icon={Share2} label="Share" onClick={() => A.share(current)} />
         {!isVideoName(current) && hasVideo && <SmallAction icon={Film} label="Animate" onClick={() => A.animate(current)} />}
