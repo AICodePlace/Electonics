@@ -114,6 +114,8 @@ data class Story(val id: String, val created: Double, val status: String, val ti
     companion object {
         /** Story lengths: id, label, about how many words. */
         val LENGTHS = listOf(Triple("short", "Short", 1000), Triple("medium", "Medium", 2500), Triple("long", "Long", 5000))
+        /** How much a Continue adds: id, label, about how many words. */
+        val MORE = listOf(Triple("short", "A little", 500), Triple("medium", "Some", 1000), Triple("long", "A lot", 2000))
         fun parse(o: JSONObject) = Story(
             id = o.optString("id"), created = o.optDouble("created"), status = o.optString("status"),
             title = o.optString("title"), women = o.optString("women"), men = o.optString("men"),
@@ -729,6 +731,9 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun stories(): List<Story> = request("GET", "/api/story").optJSONArray("stories")?.let { a ->
         (0 until a.length()).map { Story.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun story(id: String) = Story.parse(request("GET", "/api/story/${enc(id)}"))
+    fun continueStory(id: String, length: String, notes: String, model: String?) = Story.parse(request(
+        "POST", "/api/story/${enc(id)}/continue", JSONObject().put("length", length).put("notes", notes)
+            .apply { if (model != null) put("model", model) }))
     fun cancelStory(id: String) { request("POST", "/api/story/${enc(id)}/cancel", JSONObject()) }
     fun deleteStory(id: String) { request("DELETE", "/api/story/${enc(id)}") }
 

@@ -11,6 +11,8 @@ import rules
 from promptai import MINOR_RE, NONCONSENT_RE, VIOLENCE_RE, PromptAIError
 
 LENGTHS = {"short": 1000, "medium": 2500, "long": 5000}
+# How much a Continue adds: id -> about how many words.
+MORE = {"short": 500, "medium": 1000, "long": 2000}
 PART_WORDS = 1000
 
 # Sexual content between relatives (step-family included) is never written. The words, and the writer's
@@ -117,6 +119,20 @@ def finish_messages(women, men, plot, words, so_far, notes=""):
             {"role": "user", "content": "The story stopped before its ending. Write only its last few "
                                         "paragraphs (under 250 words), continuing exactly where it stops, "
                                         "and close the story."}]
+
+
+def continue_messages(women, men, plot, words, so_far, more, notes="", direction=""):
+    """Continue: the reader asks for about `more` words after the text so far (often a story cut short)."""
+    ask = (f"Continue the story from exactly where the text stops, about {more} words. Keep the same characters, "
+           "names, style, tense and point of view. Do not repeat or summarise what was already written, and do "
+           "not start with a heading.")
+    if direction.strip():
+        ask += ("\n\nWhat the reader wants next (the rules above still apply):\n" + direction.strip())
+    ask += "\n\nBring it to a clear, satisfying ending; the last paragraph must close the story."
+    return [{"role": "system", "content": system()},
+            {"role": "user", "content": brief(women, men, plot, words, notes)},
+            {"role": "assistant", "content": tail(so_far)},
+            {"role": "user", "content": ask}]
 
 
 def tail(text, max_words=2500):

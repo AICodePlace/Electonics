@@ -150,6 +150,11 @@ How a story is made:
 Lengths are Short (~1,000 words), Medium (~2,500) and Long (~5,000). On a T4 a Long story takes 20–40 minutes.
 Stories are kept on the server (last 30), can be read while being written, saved as .txt and deleted.
 
+**Continue.** When a story stopped too early (or you want more), open it and tap **Continue**: pick how much
+more (A little ~500, Some ~1,000, A lot ~2,000 words) and, optionally, what should happen next. The writer goes
+on from exactly where the text stops (mid-sentence too) and closes the story; the new text is added to the
+same story. The same content checks apply to "what should happen next".
+
 ```bash
 curl -s -X POST "$IMGGEN_URL/api/story" -H "$H" -H "Content-Type: application/json" -d '{
   "women": "Elena, 32, tall brunette, confident hotel manager",
@@ -158,6 +163,8 @@ curl -s -X POST "$IMGGEN_URL/api/story" -H "$H" -H "Content-Type: application/js
   "notes": "Told by her, first person, slow build, happy ending.",
   "length": "medium", "model": "rocinante-12b"}'
 curl -s "$IMGGEN_URL/api/story/<id>" -H "$H"        # status, part of parts, text so far
+curl -s -X POST "$IMGGEN_URL/api/story/<id>/continue" -H "$H" -H "Content-Type: application/json" \
+  -d '{"length": "medium", "notes": "optional: what happens next"}'   # goes on from where it stops
 curl -s -X DELETE "$IMGGEN_URL/api/story/<id>" -H "$H"
 ```
 

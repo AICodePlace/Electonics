@@ -179,6 +179,8 @@ export interface Story {
 }
 export const storyRunning = (s: Story) => ["waiting", "starting", "writing"].includes(s.status);
 export const STORY_LENGTHS: [string, string, number][] = [["short", "Short", 1000], ["medium", "Medium", 2500], ["long", "Long", 5000]];
+/** How much a Continue adds: id, label, about how many words. */
+export const STORY_MORE: [string, string, number][] = [["short", "A little", 500], ["medium", "Some", 1000], ["long", "A lot", 2000]];
 const parseStory = (o: any): Story => ({ id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "", title: o.title ?? "", women: o.women ?? "",
   men: o.men ?? "", plot: o.plot ?? "", words: num(o.words, 0), model: o.model ?? "", part: num(o.part, 0), parts: num(o.parts, 1),
   progress: o.progress ?? "", text: o.text ?? "", error: str(o, "error"), notes: o.notes ?? "", length: str(o, "length") });
@@ -395,6 +397,8 @@ export class ApiClient {
     parseStory(await this.request("POST", "/api/story", { women, men, plot, notes, length, ...(model ? { model } : {}) }));
   stories = async (): Promise<Story[]> => ((await this.request("GET", "/api/story")).stories ?? []).map(parseStory);
   story = async (id: string) => parseStory(await this.request("GET", `/api/story/${enc(id)}`));
+  continueStory = async (id: string, length: string, notes: string, model: string | null) =>
+    parseStory(await this.request("POST", `/api/story/${enc(id)}/continue`, { length, notes, ...(model ? { model } : {}) }));
   cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 

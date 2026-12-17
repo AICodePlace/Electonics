@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, FileDown, Library, NotebookPen, Sparkles, Square, Trash2 } from "lucide-react";
+import { ArrowLeft, FileDown, Library, NotebookPen, PenLine, Sparkles, Square, Trash2 } from "lucide-react";
 import { useApp, A, currentChatModel } from "../store";
-import { STORY_LENGTHS, Story, isReady, llmReady, storyRunning } from "../api";
+import { STORY_LENGTHS, STORY_MORE, Story, isReady, llmReady, storyRunning } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction } from "./common";
 import { fmtDay } from "./MultiScreen";
 
@@ -75,7 +75,12 @@ function statusText(s: Story) {
 
 function StoryReader({ s }: { s: Story }) {
   const busy = useApp((x) => x.actionBusy);
+  const ready = useApp((x) => isReady(x.state));
+  const otherRunning = useApp((x) => x.stories.some((o) => o.id !== s.id && storyRunning(o)));
   const [confirm, setConfirm] = useState(false);
+  const [more, setMore] = useState(false);
+  const [moreLength, setMoreLength] = useState("medium");
+  const [moreNotes, setMoreNotes] = useState("");
   const words = s.text.split(/\s+/).filter((w) => w).length;
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -92,6 +97,10 @@ function StoryReader({ s }: { s: Story }) {
           <div className="row nowrap"><span className="small grow">Writing: you can close the page.</span>
             <Btn kind="text" icon={Square} disabled={busy} onClick={() => A.cancelStory(s.id)}>Stop</Btn></div>
         </>}
+        {!storyRunning(s) && !!s.text.trim() && (
+          <div className="row nowrap"><span className="small grow muted">{ready ? "Did it stop too early? The AI can go on from where it ends." : "Start the GPU session to continue this story."}</span>
+            <Btn kind="text" icon={PenLine} disabled={busy || !ready || otherRunning} onClick={() => setMore(true)}>Continue</Btn></div>
+        )}
       </div>
       <div className="story-text">{s.text || (storyRunning(s) ? "The story appears here as it is written…" : "")}</div>
       {confirm && (
@@ -99,6 +108,17 @@ function StoryReader({ s }: { s: Story }) {
           <Btn kind="text" onClick={() => setConfirm(false)}>Cancel</Btn>
           <Btn kind="text" onClick={() => { setConfirm(false); A.deleteStory(s.id); }}>Delete</Btn>
         </>}><p className="body">It is removed from the server. Save it first if you want to keep it.</p></Dialog>
+      )}
+      {more && (
+        <Dialog title="Continue the story" onClose={() => setMore(false)} actions={<>
+          <Btn kind="text" onClick={() => setMore(false)}>Cancel</Btn>
+          <Btn kind="text" icon={PenLine} onClick={() => { setMore(false); A.continueStory(s.id, moreLength, moreNotes); }}>Continue</Btn>
+        </>}>
+          <p className="small muted">The AI goes on from exactly where the text stops and brings the story to an ending.</p>
+          <span className="small">How much more</span>
+          <Chips>{STORY_MORE.map(([id, label, w]) => <Chip key={id} on={moreLength === id} onClick={() => setMoreLength(id)}>{label} (~{w})</Chip>)}</Chips>
+          <Field label="What should happen next (optional)" rows={3} value={moreNotes} onChange={setMoreNotes} placeholder="They move to the balcony; end with them watching the sunrise…" />
+        </Dialog>
       )}
     </div>
   );

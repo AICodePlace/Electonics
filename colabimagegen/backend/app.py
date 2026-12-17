@@ -766,17 +766,7 @@ def start_story(body: dict = Body(...)):
         raise HTTPException(400, str(e))
     length = body.get("length") if body.get("length") in story.LENGTHS else None
     words = story.words_for(length, body.get("words"))
-    llms = {m["name"]: m for m in llm_view() if m["role"] == "chat"}
-    name = body.get("model")
-    if name not in llms:
-        name = next((n for n, m in llms.items() if m["state"] == "ready"), None) or next(iter(llms), None)
-    if not name:
-        raise HTTPException(400, "There is no chat model on the server.")
-    excl = (B.remote.get("llm") or {}).get("exclusive")
-    if excl and excl != name:
-        raise HTTPException(409, f"{excl} is using the whole GPU: pick it, or stop it in the Chat tab first.")
-    if any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()):
-        raise HTTPException(409, "A story is already being written: wait for it or cancel it.")
+    name = _story_writer(body.get("model"))
     sid = uuid.uuid4().hex[:10]
     s = STORIES[sid] = {
         "id": sid, "created": time.time(), "status": "waiting", "title": story.title_of(plot, women, men),
@@ -787,6 +777,49 @@ def start_story(body: dict = Body(...)):
     B.last_activity = time.time()
     threading.Thread(target=_run_story, args=(sid,), daemon=True).start()
     event("info", "chat", f"Story started: {words} words with {name}")
+    return _story_view(s)
+
+
+def _story_writer(name):
+    """The chat model to write with (the one asked for, else a ready one, else the first); 409 when busy."""
+    llms = {m["name"]: m for m in llm_view() if m["role"] == "chat"}
+    if name not in llms:
+        name = next((n for n, m in llms.items() if m["state"] == "ready"), None) or next(iter(llms), None)
+    if not name:
+        raise HTTPException(400, "There is no chat model on the server.")
+    excl = (B.remote.get("llm") or {}).get("exclusive")
+    if excl and excl != name:
+        raise HTTPException(409, f"{excl} is using the whole GPU: pick it, or stop it in the Chat tab first.")
+    if any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()):
+        raise HTTPException(409, "A story is already being written: wait for it or cancel it.")
+    return name
+
+
+@app.post("/api/story/{sid}/continue", dependencies=[Depends(auth)])
+def continue_story(sid: str, body: dict = Body(default={})):
+    """{length?: short|medium|long (about 500/1000/2000 more words), notes?: what should happen next,
+    model?} -> the story, writing again: the chat model goes on from where the text stops and brings it to
+    an ending. Follow GET /api/story/{id} as for a new story."""
+    _need_gpu()
+    s = STORIES.get(sid)
+    if not s:
+        raise HTTPException(404, "Unknown story.")
+    if s["status"] in ("waiting", "starting", "writing"):
+        raise HTTPException(409, "This story is still being written.")
+    if not (s.get("text") or "").strip():
+        raise HTTPException(400, "This story has no text to continue: create a new one.")
+    direction = str(body.get("notes") or "")
+    try:
+        story.check(s["women"], s["men"], s["plot"], direction)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    more = story.MORE.get(body.get("length"), story.MORE["medium"])
+    name = _story_writer(body.get("model") or s.get("model"))
+    s.update(status="waiting", model=name, part=0, progress="", error=None, cancel=False,
+             continued=int(s.get("continued") or 0) + 1)
+    B.last_activity = time.time()
+    threading.Thread(target=_run_story, args=(sid, {"words": more, "notes": direction}), daemon=True).start()
+    event("info", "chat", f"Story continued: about {more} more words with {name}")
     return _story_view(s)
 
 
@@ -830,7 +863,8 @@ def _llm_state(name):
     return next((m for m in llm_view() if m["name"] == name), {}).get("state", "off")
 
 
-def _run_story(sid):
+def _run_story(sid, more=None):
+    """Writes a new story, or with `more` ({words, notes}) continues one from where its text stops."""
     s = STORIES[sid]
     try:
         name = s["model"]
@@ -856,7 +890,7 @@ def _run_story(sid):
         args = (s["women"], s["men"], s["plot"], s["words"])
         notes = s.get("notes") or ""
 
-        def write(msgs, max_tokens, prefix):
+        def write(msgs, max_tokens, prefix, glue="\n\n"):
             """One chat call; the story text grows live as prefix + the new text."""
             cj = _start_chat(name, msgs, {"temperature": 0.85, "num_predict": max_tokens,
                                           "repeat_penalty": 1.08})["job"]
@@ -864,13 +898,17 @@ def _run_story(sid):
                 j = CHAT_JOBS.get(cj) or {}
                 piece = story.clean(j.get("text") or "")
                 if prefix is not None:
-                    s["text"] = (prefix + "\n\n" + piece).strip() if piece else prefix
+                    s["text"] = (prefix + glue + piece).strip() if piece else prefix
                 if j.get("status") in ("done", "error") or s["cancel"]:
                     break
                 time.sleep(2)
             if j.get("status") == "error":
                 raise RuntimeError(j.get("error") or "The chat model failed.")
             return story.clean(j.get("text") or "")
+
+        if more is not None:
+            _continue_story(s, write, args, notes, more)
+            return
 
         beats = None
         if s["parts"] > 1 and not s["cancel"]:
@@ -906,6 +944,26 @@ def _run_story(sid):
         event("error", "chat", f"Story failed: {e}")
     finally:
         _save_stories()
+
+
+def _continue_story(s, write, args, notes, more):
+    """Goes on from where the text stops (mid-sentence too), then closes the story if the piece was cut off."""
+    base = (s.get("text") or "").rstrip()
+    glue = "\n\n" if story.ends_cleanly(base) else " "  # a sentence left open goes on
+    s.update(status="writing", progress="writing the continuation")
+    piece = write(story.continue_messages(*args, base, more["words"], notes, more["notes"]),
+                  int(more["words"] * 1.7) + 300, base, glue)
+    done = (base + glue + story.whole_sentences(piece)).strip() if piece else base
+    s["text"] = done
+    if not s["cancel"] and piece and not story.ends_cleanly(piece):
+        s["progress"] = "writing the ending"
+        glue = "\n\n" if story.ends_cleanly(done) else " "
+        piece = write(story.finish_messages(*args, done, notes), 450, done, glue)
+        done = (done + glue + story.whole_sentences(piece)).strip() if piece else done
+        s["text"] = done
+    s.update(status="cancelled" if s["cancel"] else "done", progress="")
+    event("info", "chat", f"Story {'continuation cancelled' if s['cancel'] else 'continued'}: "
+                          f"{len(s['text'].split())} words")
 
 
 @app.get("/api/jobs", dependencies=[Depends(auth)])

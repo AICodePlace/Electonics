@@ -159,6 +159,11 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
         if (uri != null) vm.exportStory(context, uri, st)
     }
     var confirmDelete by remember { mutableStateOf(false) }
+    var more by remember { mutableStateOf(false) }
+    var moreLength by remember { mutableStateOf("medium") }
+    var moreNotes by remember { mutableStateOf("") }
+    val ready = vm.state?.isReady == true
+    val otherRunning = vm.stories.any { it.id != st.id && it.isRunning }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ vm.openStory = null }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
@@ -177,6 +182,16 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
                     TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
             }
+            if (!st.isRunning && st.text.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (ready) "Did it stop too early? The AI can go on from where it ends."
+                        else "Start the GPU session to continue this story.", Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton({ more = true }, enabled = ready && !otherRunning && !vm.actionBusy) {
+                        IconLabel(Icons.Outlined.EditNote, "Continue")
+                    }
+                }
+            }
         }
         SelectionContainer(Modifier.weight(1f)) {
             Text(st.text.ifBlank { if (st.isRunning) "The story appears here as it is written…" else "" },
@@ -184,7 +199,28 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
                 style = MaterialTheme.typography.bodyLarge)
         }
     }
-    if (confirmDelete) AlertDialog(
+    if (more) AlertDialog(
+        onDismissRequest = { more = false },
+        title = { Text("Continue the story") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The AI goes on from exactly where the text stops and brings the story to an ending.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("How much more", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Story.MORE.forEach { (id, label, words) ->
+                        FilterChip(moreLength == id, { moreLength = id }, label = { Text("$label (~$words)") })
+                    }
+                }
+                OutlinedTextField(moreNotes, { moreNotes = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 6,
+                    label = { Text("What should happen next (optional)") },
+                    placeholder = { Text("They move to the balcony; end with them watching the sunrise…") })
+            }
+        },
+        confirmButton = { TextButton({ more = false; vm.continueStory(st.id, moreLength, moreNotes) }) { Text("Continue") } },
+        dismissButton = { TextButton({ more = false }) { Text("Cancel") } },
+    )
+        if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this story?") },
         text = { Text("It is removed from the server. Save it first if you want to keep it.") },

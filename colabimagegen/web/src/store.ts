@@ -292,6 +292,14 @@ export const A = {
       say(`Writing the story with ${st.model}: you can close the page and come back.`);
     });
   },
+  continueStory(id: string, length: string, notes: string) {
+    action(async () => {
+      if (!isReady(get().state)) return say("Start the GPU session first.");
+      const st = await call((c) => c.continueStory(id, length, notes, currentChatModel()?.name ?? null));
+      set({ stories: get().stories.map((x) => (x.id === st.id ? st : x)), openStory: st });
+      say(`Continuing the story with ${st.model}: you can close the page and come back.`);
+    });
+  },
   cancelStory(id: string) { action(async () => { await call((c) => c.cancelStory(id)); await A.refreshStories(); }); },
   deleteStory(id: string) {
     action(async () => { await call((c) => c.deleteStory(id)); if (get().openStory?.id === id) set({ openStory: null }); await A.refreshStories(); });

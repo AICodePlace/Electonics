@@ -527,6 +527,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say("Writing the story with ${st.model}: you can close the app and come back.")
     }
 
+    /** The AI goes on from where the story's text stops (about 500/1000/2000 more words) and ends it. */
+    fun continueStory(id: String, length: String, notes: String) = action {
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        val st = call { it.continueStory(id, length, notes, currentChatModel?.name) }
+        stories = stories.map { if (it.id == st.id) st else it }
+        openStory = st
+        say("Continuing the story with ${st.model}: you can close the app and come back.")
+    }
+
     fun cancelStory(id: String) = action { call { it.cancelStory(id) }; refreshStories() }
 
     fun deleteStory(id: String) = action {
