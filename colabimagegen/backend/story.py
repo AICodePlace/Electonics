@@ -231,3 +231,109 @@ def cover_idea(s):
     if (s.get("plot") or "").strip():
         parts.append("Scene from the plot: " + " ".join(s["plot"].split())[:600])
     return " ".join(parts)
+
+
+# ------------------------------------------------------------ cast, templates, chapters, illustrations
+GENDERS = ("woman", "man")
+
+
+def validate_character(c):
+    """A Cast character, cleaned: {name, gender, age (21+), looks, personality, style}; ValueError if not valid."""
+    name = " ".join(str(c.get("name") or "").split())[:60]
+    if not name:
+        raise ValueError("Give the character a name.")
+    gender = str(c.get("gender") or "").lower()
+    if gender not in GENDERS:
+        raise ValueError("Pick woman or man.")
+    try:
+        age = int(c.get("age"))
+    except (TypeError, ValueError):
+        raise ValueError("Give the character's age (21 or older).")
+    if age < 21 or age > 99:
+        raise ValueError("Characters are 21 or older.")
+    out = {"name": name, "gender": gender, "age": age}
+    for k in ("looks", "personality", "style"):
+        out[k] = " ".join(str(c.get(k) or "").split())[:400]
+    if c.get("id"):
+        out["id"] = str(c["id"])
+    return out
+
+
+def character_text(c):
+    """'Elena, 32, woman: tall, green eyes; confident; wears …' for a story field or a prompt."""
+    rest = "; ".join(x for x in (c.get("looks"), c.get("personality"),
+                                 ("wears " + c["style"]) if c.get("style") else "") if x)
+    return f"{c['name']}, {c['age']}, {c['gender']}" + (f": {rest}" if rest else "")
+
+
+def slots_of(prompt):
+    """The {slot} names in a template, in order, once each."""
+    out = []
+    for m in re.finditer(r"\{(\w+)\}", prompt or ""):
+        if m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def fill_template(prompt, values):
+    """Puts the values into the {slots}; an empty slot disappears with its comma."""
+    text = re.sub(r"\{(\w+)\}", lambda m: str(values.get(m.group(1)) or "").strip(), prompt or "")
+    text = re.sub(r"\s*,(\s*,)+", ",", text)          # ", ," -> ","
+    text = re.sub(r"\s+(in|at|with|on|wearing)\s*(,|$)", r"\2", text)  # a preposition left without its slot
+    text = re.sub(r"\s+,", ",", text)
+    text = re.sub(r"^\s*,\s*|\s*,\s*$", "", text)
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def chapter_title(title, n):
+    base = re.sub(r"\s+—\s+Part\s+\d+$", "", (title or "Story").strip())
+    return f"{base} — Part {n}"
+
+
+def with_previous(notes, previous_end):
+    """The writer's extra instructions for a next chapter: the end of the previous part as context."""
+    if not (previous_end or "").strip():
+        return notes or ""
+    ctx = ("This is the next part of a series: a new episode with the same characters and world, not a retelling. "
+           "How the previous part ended:\n" + previous_end.strip())
+    return (notes.strip() + "\n\n" + ctx) if (notes or "").strip() else ctx
+
+
+def scenes_messages(women, men, text, count, max_paras=60, words_each=40):
+    """Asks the model for `count` scenes to illustrate, from the story's paragraphs (shortened to fit)."""
+    paras = paragraphs(text)
+    step = max(1, -(-len(paras) // max_paras))
+    lines = []
+    for i in range(0, len(paras), step):
+        w = paras[i].split()
+        lines.append(f"{i}. " + " ".join(w[:words_each]) + ("…" if len(w) > words_each else ""))
+    cast = "\n".join(x for x in (f"Women: {women.strip()}" if women.strip() else "",
+                                 f"Men: {men.strip()}" if men.strip() else "") if x)
+    return [{"role": "system", "content": "You choose moments of a story to illustrate. All characters are adults "
+                                          "(21+). Answer with JSON only."},
+            {"role": "user", "content": (cast + "\n\nThe story's paragraphs (number. start of the paragraph):\n"
+                                         + "\n".join(lines)
+                                         + f"\n\nPick {count} moments spread over the story. For each give the "
+                                           "paragraph number and one sentence describing the picture (place, who, "
+                                           "what they do, light). Answer as a JSON list: "
+                                           '[{"p": 3, "scene": "..."}]')}]
+
+
+def parse_scenes(text, n_paras, count):
+    """[{p, scene}] from the model's answer (JSON, or 'number. scene' lines), valid paragraphs only."""
+    out = []
+    m = re.search(r"\[.*\]", text or "", re.S)
+    items = []
+    if m:
+        try:
+            import json
+            items = [(int(x.get("p")), str(x.get("scene") or "")) for x in json.loads(m.group(0)) if isinstance(x, dict)]
+        except Exception:
+            items = []
+    if not items:
+        items = [(int(a), b) for a, b in re.findall(r"(?m)^\s*(\d+)\s*[.:)\-]\s*(.+)$", text or "")]
+    for p, scene in items:
+        scene = " ".join(scene.split())
+        if 0 <= p < n_paras and scene and len(out) < count:
+            out.append({"p": p, "scene": scene[:300]})
+    return out
