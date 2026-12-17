@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, LibraryBig, Pause, Pencil, Play, Save, Square, Trash2, Type, Undo2, X } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, LibraryBig, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { Story, isReady, storyParagraphs, storyRunning } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Thumb } from "./common";
@@ -59,6 +59,9 @@ function LibraryReader({ s }: { s: Story }) {
   const [text, setText] = useState(s.text);
   const [confirm, setConfirm] = useState(false);
   const [showAa, setShowAa] = useState(false);
+  // The extras (status, Continue, Restore, cover, bookmark, play speed, Aa) are hidden until Options is tapped.
+  const [opts, setOpts] = useState(() => localStorage.getItem("imagegen.read_opts") === "1");
+  const toggleOpts = () => setOpts((o) => { localStorage.setItem("imagegen.read_opts", o ? "0" : "1"); return !o; });
   const [prefs, setPrefs] = useState<ReadPrefs>(loadPrefs);
   const [progress, setProgress] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -129,6 +132,7 @@ function LibraryReader({ s }: { s: Story }) {
           <SmallAction icon={FileDown} label=".txt" disabled={!s.text.trim()} onClick={() => A.exportStory(s, "txt")} />
           <SmallAction icon={FileCode} label=".md" disabled={!s.text.trim()} onClick={() => A.exportStory(s, "md")} />
           <SmallAction icon={Trash2} label="Delete" disabled={running} onClick={() => setConfirm(true)} />
+          <SmallAction icon={SlidersHorizontal} label={opts ? "Hide" : "Options"} onClick={toggleOpts} />
         </>}
       </div>
       {editing ? (
@@ -143,12 +147,13 @@ function LibraryReader({ s }: { s: Story }) {
         </div>
       ) : <>
         <div className="col" style={{ padding: "0 16px", maxWidth: 760, margin: "0 auto", width: "100%" }}>
-          <p className={"small " + (s.status === "error" ? "err" : "muted")}>{statusText(s)} · {wordsIn(s.text)} words{s.edited ? " · edited" : ""}</p>
+          {(opts || running) && <p className={"small " + (s.status === "error" ? "err" : "muted")}>{statusText(s)} · {wordsIn(s.text)} words{s.edited ? " · edited" : ""}</p>}
           {running && <>
             <Progress value={progressOf(s)} />
             <div className="row nowrap"><span className="small grow">Writing: you can close the page.</span>
               <Btn kind="text" icon={Square} disabled={busy} onClick={() => A.cancelStory(s.id)}>Stop</Btn></div>
           </>}
+          {opts && <>
           <ContinueRow s={s} />
           {!running && s.hasPrevious && (
             <div className="row nowrap"><span className="small grow muted">The text before the last edit is kept.</span>
@@ -178,8 +183,10 @@ function LibraryReader({ s }: { s: Story }) {
               <IconBtn icon={Type} label="Text size and colours" onClick={() => setShowAa(true)} />
             </div>
           )}
+          </>}
         </div>
         <div className="read-progress"><span style={{ width: `${Math.round(progress * 100)}%` }} /></div>
+        <div style={{ flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column" }}>
         <div ref={scroller} onScroll={onScroll} onPointerDown={() => playing && setPlaying(false)}
           className={"read-page read-" + prefs.theme} style={{ flex: 1, minHeight: 0, overflowY: "auto", position: "relative" }}>
           <div className="story-text" style={{ fontSize: SIZES[prefs.size], lineHeight: SPACINGS[prefs.spacing][1] }}>
@@ -187,6 +194,11 @@ function LibraryReader({ s }: { s: Story }) {
               <p key={i} data-p={i} className={i === s.bookmark ? "bookmarked" : undefined} style={{ margin: "0 0 1em" }}>{p}</p>
             )) : (running ? "The story appears here as it is written…" : "")}
           </div>
+        </div>
+        {paras.length > 0 && !running && (
+          <button type="button" className="play-fab" aria-label={playing ? "Pause" : "Play"} onClick={play}>
+            {playing ? <Pause size={24} /> : <Play size={24} />}</button>
+        )}
         </div>
         <span className="small muted" style={{ textAlign: "center", padding: 4 }}>{Math.round(progress * 100)}% read{playing ? " · tap the text to pause" : ""}</span>
       </>}

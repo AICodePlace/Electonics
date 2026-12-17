@@ -595,6 +595,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var readSpeed by mutableStateOf(prefs.getInt("read_speed", 1))
         private set
+    /** The reader's extras (status, Continue, Restore, cover, bookmark, play speed, Aa): hidden until Options. */
+    var readOptions by mutableStateOf(prefs.getBoolean("read_options", false))
+        private set
+    fun toggleReadOptions() { readOptions = !readOptions; prefs.edit().putBoolean("read_options", readOptions).apply() }
+
     fun setReading(size: Int = readSize, theme: String = readTheme, spacing: Int = readSpacing, speed: Int = readSpeed) {
         readSize = size; readTheme = theme; readSpacing = spacing; readSpeed = speed
         prefs.edit().putInt("read_size", size).putString("read_theme", theme).putInt("read_spacing", spacing)

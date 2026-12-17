@@ -34,6 +34,7 @@ h1, h2, h3 { margin: 0; }
 .small-action.fav-on { color: #f43f5e; }
 .story-cover { width: 48px; height: 48px; flex: none; border-radius: 8px; object-fit: cover; }
 .story-cover.empty { display: flex; align-items: center; justify-content: center; background: var(--surface-variant); color: var(--on-surface-variant); }
+.play-fab { position: absolute; right: 16px; bottom: 16px; width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(0,0,0,.45); cursor: pointer; opacity: .9; }
 .read-controls { flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 .read-progress { height: 3px; background: var(--surface-variant); flex: none; }
 .read-progress span { display: block; height: 100%; background: var(--primary); transition: width .2s; }

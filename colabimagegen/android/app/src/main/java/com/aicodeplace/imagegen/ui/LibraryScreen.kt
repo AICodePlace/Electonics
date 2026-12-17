@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -199,6 +200,11 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
             throw e
         } finally { view.keepScreenOn = false }
     }
+    val togglePlay: () -> Unit = {
+        if (!playing && st.bookmark != null && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0)
+            scope.launch { list.scrollToItem((st.bookmark ?: 0).coerceAtMost(paras.size - 1)); playing = true }
+        else playing = !playing
+    }
     val (pageBg, pageFg) = when (vm.readTheme) {
         "sepia" -> Color(0xFFF4ECD8) to Color(0xFF4B3B2A)
         "light" -> Color(0xFFFAFAFA) to Color(0xFF1A1A1A)
@@ -219,6 +225,7 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                 SmallAction(Icons.Outlined.FileDownload, ".txt", st.text.isNotBlank()) { txt.launch(vm.storyFileName(st, "txt")) }
                 SmallAction(Icons.Outlined.Description, ".md", st.text.isNotBlank()) { md.launch(vm.storyFileName(st, "md")) }
                 SmallAction(Icons.Outlined.Delete, "Delete", !st.isRunning) { confirmDelete = true }
+                SmallAction(Icons.Outlined.Tune, if (vm.readOptions) "Hide" else "Options") { vm.toggleReadOptions() }
             }
         }
         if (editing) {
@@ -238,7 +245,7 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             val small = MaterialTheme.typography.bodySmall
             val muted = MaterialTheme.colorScheme.onSurfaceVariant
-            Text("${statusText(st)} · ${st.wordCount} words" + (if (st.edited != null) " · edited" else ""), style = small,
+            if (vm.readOptions || st.isRunning) Text("${statusText(st)} · ${st.wordCount} words" + (if (st.edited != null) " · edited" else ""), style = small,
                 color = if (st.status == "error") MaterialTheme.colorScheme.error else muted)
             if (st.isRunning) {
                 LinearProgressIndicator({ progressOf(st) }, Modifier.fillMaxWidth())
@@ -247,6 +254,7 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                     TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
             }
+            if (vm.readOptions) {
             ContinueRow(vm, st)
             if (!st.isRunning && st.hasPrevious) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("The text before the last edit is kept.", Modifier.weight(1f), style = small, color = muted)
@@ -279,19 +287,17 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
             }
             if (paras.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalButton({
-                    if (!playing && st.bookmark != null && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0)
-                        scope.launch { list.scrollToItem((st.bookmark ?: 0).coerceAtMost(paras.size - 1)); playing = true }
-                    else playing = !playing
-                }) { IconLabel(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play") }
+                FilledTonalButton(togglePlay) { IconLabel(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play") }
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SPEEDS.indices.forEach { i -> FilterChip(vm.readSpeed == i, { vm.setReading(speed = i) }, label = { Text("${i + 1}×") }) }
                 }
                 IconButton({ showAa = true }) { Icon(Icons.Outlined.FormatSize, "Text size and colours") }
             }
+            }
         }
         LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
-        SelectionContainer(Modifier.weight(1f)) {
+        Box(Modifier.weight(1f)) {
+        SelectionContainer(Modifier.fillMaxSize()) {
             LazyColumn(
                 Modifier.fillMaxSize().background(pageBg).pointerInput(playing) {
                     if (playing) awaitEachGesture { awaitFirstDown(requireUnconsumed = false); playing = false }
@@ -311,6 +317,11 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                         color = pageFg, fontSize = size.sp, lineHeight = (size * SPACINGS[vm.readSpacing].second).sp)
                 }
             }
+        }
+        if (paras.isNotEmpty() && !st.isRunning) androidx.compose.material3.SmallFloatingActionButton(togglePlay,
+            Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+            Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play")
+        }
         }
         Text("${(progress * 100).toInt()}% read" + if (playing) " · tap the text to pause" else "",
             Modifier.fillMaxWidth().padding(4.dp), style = MaterialTheme.typography.labelSmall,

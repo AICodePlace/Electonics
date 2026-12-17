@@ -157,7 +157,7 @@ text (**Edit**; the server keeps the previous text), export it as .txt or .md, a
 the paragraph you are at: next time the story opens there, on the phone and on the web alike (**Resume** jumps
 back to it). **Delete** removes the story, or only takes it out of Files → Stories.
 
-**Reading.** In Files → Stories, **Aa** sets the text size, the page (Dark / Sepia / Light) and line spacing
+**Reading.** In Files → Stories the story fills the screen; **Options** (next to Delete) shows or hides the extras (status, Continue, Restore, cover, bookmark, play speed, **Aa**), and the round ▶ button starts or pauses Play. **Aa** sets the text size, the page (Dark / Sepia / Light) and line spacing
 (kept on each device). **Play** scrolls the story by itself (5 speeds; tap the text to pause); at the end it
 bookmarks the last paragraph. The bar shows how much you have read. After an edit, **Restore previous version**
 swaps the text back (and again, to undo). **Make cover** makes a cover picture from the characters and plot
