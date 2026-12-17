@@ -157,6 +157,21 @@ text (**Edit**; the server keeps the previous text), export it as .txt or .md, a
 the paragraph you are at: next time the story opens there, on the phone and on the web alike (**Resume** jumps
 back to it). **Delete** removes the story, or only takes it out of Files → Stories.
 
+**Reading.** In Files → Stories, **Aa** sets the text size, the page (Dark / Sepia / Light) and line spacing
+(kept on each device). **Play** scrolls the story by itself (5 speeds; tap the text to pause); at the end it
+bookmarks the last paragraph. The bar shows how much you have read. After an edit, **Restore previous version**
+swaps the text back (and again, to undo). **Make cover** makes a cover picture from the characters and plot
+(a one-idea Multi run with every check; needs the GPU); it also lands in the Gallery.
+Every story now stays until you delete it (no limit); **Keep** puts it in Files → Stories.
+
+**Gallery: favourites and search.** Tap ♥ in the viewer; the **♥** filter shows only favourites. The search
+box finds pictures whose prompt has all the words you type.
+
+**Phone.** Work started from the phone (story, Continue, Multi, video, cover) shows a small "Working…"
+notification and then a "done" one (title or count only). **App lock** (Settings, on by default): fingerprint or
+the phone's PIN on opening and after a minute away; while it is on, recent apps hide the app and screenshots
+are blocked.
+
 **Gallery: delete several.** Tap the select icon above the grid (on the phone, or long-press a picture), tick
 the pictures and videos, then **Delete**.
 
@@ -177,6 +192,9 @@ curl -s -X PATCH "$IMGGEN_URL/api/story/<id>" -H "$H" -H "Content-Type: applicat
   -d '{"title": "New title", "kept": true, "bookmark": 12}'   # also text; POST works too
 curl -s -X POST "$IMGGEN_URL/api/images/delete" -H "$H" -H "Content-Type: application/json" \
   -d '{"names": ["a.png", "b.mp4"]}'                            # -> {deleted, failed}
+curl -s "$IMGGEN_URL/api/images?kind=fav&q=beach" -H "$H"      # favourites whose prompt has "beach"
+curl -s -X POST "$IMGGEN_URL/api/images/<name>/favorite" -H "$H" -H "Content-Type: application/json" -d '{"on": true}'
+curl -s -X POST "$IMGGEN_URL/api/story/<id>/cover" -H "$H"      # cover picture (needs the GPU)
 curl -s -X POST "$IMGGEN_URL/api/story/<id>/continue" -H "$H" -H "Content-Type: application/json" \
   -d '{"length": "medium", "notes": "optional: what happens next"}'   # goes on from where it stops
 curl -s -X DELETE "$IMGGEN_URL/api/story/<id>" -H "$H"
