@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, FileDown, Library, NotebookPen, PenLine, Sparkles, Square, Trash2 } from "lucide-react";
+import { ArrowLeft, BookmarkCheck, FileDown, Library, LibraryBig, NotebookPen, PenLine, Sparkles, Square, Trash2 } from "lucide-react";
 import { useApp, A, currentChatModel } from "../store";
 import { STORY_LENGTHS, STORY_MORE, Story, isReady, llmReady, storyRunning } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction } from "./common";
@@ -75,12 +75,7 @@ function statusText(s: Story) {
 
 function StoryReader({ s }: { s: Story }) {
   const busy = useApp((x) => x.actionBusy);
-  const ready = useApp((x) => isReady(x.state));
-  const otherRunning = useApp((x) => x.stories.some((o) => o.id !== s.id && storyRunning(o)));
   const [confirm, setConfirm] = useState(false);
-  const [more, setMore] = useState(false);
-  const [moreLength, setMoreLength] = useState("medium");
-  const [moreNotes, setMoreNotes] = useState("");
   const words = s.text.split(/\s+/).filter((w) => w).length;
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
@@ -97,9 +92,10 @@ function StoryReader({ s }: { s: Story }) {
           <div className="row nowrap"><span className="small grow">Writing: you can close the page.</span>
             <Btn kind="text" icon={Square} disabled={busy} onClick={() => A.cancelStory(s.id)}>Stop</Btn></div>
         </>}
+        <ContinueRow s={s} />
         {!storyRunning(s) && !!s.text.trim() && (
-          <div className="row nowrap"><span className="small grow muted">{ready ? "Did it stop too early? The AI can go on from where it ends." : "Start the GPU session to continue this story."}</span>
-            <Btn kind="text" icon={PenLine} disabled={busy || !ready || otherRunning} onClick={() => setMore(true)}>Continue</Btn></div>
+          <div className="row nowrap"><span className="small grow muted">{s.kept ? "In your Library: read, edit and bookmark it there." : "Keep it in your Library to edit, bookmark and keep it for good."}</span>
+            <Btn kind="text" icon={s.kept ? BookmarkCheck : LibraryBig} disabled={busy} onClick={() => A.patchStory(s.id, { kept: !s.kept }, s.kept ? "Removed from the Library" : "Kept in the Library")}>{s.kept ? "In Library" : "Keep"}</Btn></div>
         )}
       </div>
       <div className="story-text">{s.text || (storyRunning(s) ? "The story appears here as it is written…" : "")}</div>
@@ -109,7 +105,23 @@ function StoryReader({ s }: { s: Story }) {
           <Btn kind="text" onClick={() => { setConfirm(false); A.deleteStory(s.id); }}>Delete</Btn>
         </>}><p className="body">It is removed from the server. Save it first if you want to keep it.</p></Dialog>
       )}
-      {more && (
+    </div>
+  );
+}
+
+/** "Did it stop too early?" + Continue: the AI goes on from where the text stops (Story tab and Library). */
+export function ContinueRow({ s }: { s: Story }) {
+  const busy = useApp((x) => x.actionBusy);
+  const ready = useApp((x) => isReady(x.state));
+  const otherRunning = useApp((x) => x.stories.some((o) => o.id !== s.id && storyRunning(o)));
+  const [more, setMore] = useState(false);
+  const [moreLength, setMoreLength] = useState("medium");
+  const [moreNotes, setMoreNotes] = useState("");
+  if (storyRunning(s) || !s.text.trim()) return null;
+  return <>
+    <div className="row nowrap"><span className="small grow muted">{ready ? "Did it stop too early? The AI can go on from where it ends." : "Start the GPU session to continue this story."}</span>
+      <Btn kind="text" icon={PenLine} disabled={busy || !ready || otherRunning} onClick={() => setMore(true)}>Continue</Btn></div>
+    {more && (
         <Dialog title="Continue the story" onClose={() => setMore(false)} actions={<>
           <Btn kind="text" onClick={() => setMore(false)}>Cancel</Btn>
           <Btn kind="text" icon={PenLine} onClick={() => { setMore(false); A.continueStory(s.id, moreLength, moreNotes); }}>Continue</Btn>
@@ -120,6 +132,7 @@ function StoryReader({ s }: { s: Story }) {
           <Field label="What should happen next (optional)" rows={3} value={moreNotes} onChange={setMoreNotes} placeholder="They move to the balcony; end with them watching the sunrise…" />
         </Dialog>
       )}
-    </div>
-  );
+  </>;
 }
+
+export { progressOf, statusText };

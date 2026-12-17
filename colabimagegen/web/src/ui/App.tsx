@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Bell, BookOpen, Film, Images, Layers, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
+import { Bell, BookOpen, Film, Images, Layers, LibraryBig, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel } from "../api";
 import { IconBtn } from "./common";
@@ -12,6 +12,7 @@ import { MultiScreen } from "./MultiScreen";
 import { StoryScreen } from "./StoryScreen";
 import { ChatScreen } from "./ChatScreen";
 import { GalleryScreen } from "./GalleryScreen";
+import { LibraryScreen } from "./LibraryScreen";
 import { EventsScreen } from "./EventsScreen";
 import { CatalogScreen } from "./CatalogScreen";
 import { SearchScreen } from "./SearchScreen";
@@ -21,6 +22,7 @@ import { Viewer } from "./Viewer";
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["VIDEO", "Video", Film], ["PROMPT_AI", "Prompt", Lightbulb],
   ["MULTI", "Multi", Layers], ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["GALLERY", "Gallery", Images],
+  ["LIBRARY", "Library", LibraryBig],
 ];
 
 export function App() {
@@ -50,7 +52,7 @@ export function App() {
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
 
-  const items = NAV.filter(([t]) => (t !== "MULTI" || mode === "god") && (t !== "STORY" || mode !== "horror"));
+  const items = NAV.filter(([t]) => (t !== "MULTI" || mode === "god") && ((t !== "STORY" && t !== "LIBRARY") || mode !== "horror"));
   return (
     <div className="app">
       <header className="topbar">
@@ -76,6 +78,7 @@ export function App() {
         {tab === "STORY" && <StoryScreen />}
         {tab === "CHAT" && <ChatScreen />}
         {tab === "GALLERY" && <GalleryScreen />}
+        {tab === "LIBRARY" && <LibraryScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>

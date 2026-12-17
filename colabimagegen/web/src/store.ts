@@ -2,13 +2,13 @@
 import { create } from "zustand";
 import {
   ApiClient, ApiError, AppEvent, Batch, Catalog, CatalogEntry, ChatMsg, ColabSessions, ImageInfo, Job, LlmModel, MODES,
-  PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, archOf, chatDone, closestPreset, closestVideoShape,
+  PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
   framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
-  splitIdeas, storyAsText, storyRunning, videoModelsIn, videoShape, infoSeconds,
+  splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
 } from "./api";
 import { Character, STARTER, systemPrompt } from "./characters";
 
-export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "EVENTS";
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "LIBRARY" | "EVENTS";
 export type Page = null | "settings" | "search" | "rules" | "catalog";
 
 export interface Draft {
@@ -52,7 +52,7 @@ interface S {
   catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null;
   multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
   rules: Rules | null;
-  storyWomen: string; storyMen: string; storyPlot: string; storyNotes: string; storyLength: string; stories: Story[]; openStory: Story | null;
+  storyWomen: string; storyMen: string; storyPlot: string; storyNotes: string; storyLength: string; stories: Story[]; openStory: Story | null; libraryStory: Story | null;
   searchSource: string; searchKind: string; searchQuery: string; searchResults: SearchItem[]; searchNext: string | null; searching: boolean;
   searchError: string | null; addedFromSearch: Set<string>;
   characters: Character[]; characterId: string; chatMessages: ChatMsg[]; chatModel: string | null; replying: boolean; replyText: string; replyStatus: string;
@@ -78,7 +78,7 @@ export const useApp = create<S>(() => ({
   multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],
   rules: null,
   storyWomen: load("story_women", ""), storyMen: load("story_men", ""), storyPlot: load("story_plot", ""), storyNotes: load("story_notes", ""),
-  storyLength: load("story_length", "medium"), stories: [], openStory: null,
+  storyLength: load("story_length", "medium"), stories: [], openStory: null, libraryStory: null,
   searchSource: load("search_source", "civitai_red"), searchKind: "loras", searchQuery: "", searchResults: [], searchNext: null, searching: false,
   searchError: null, addedFromSearch: new Set(),
   characters: chars, characterId: charId0, chatMessages: load<ChatMsg[]>("chat_" + charId0, []), chatModel: load("chat_model", null),
@@ -138,13 +138,13 @@ export const currentCharacter = (s: S = get()) => s.characters.find((c) => c.id 
 
 // ------------------------------------------------------------ settings and polling
 export const A = {
-  setTab(t: Tab) { set({ tab: t }); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); },
+  setTab(t: Tab) { set({ tab: t }); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
   selectMode(m: string) {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
     save("mode", m);
     const tab = get().tab;
-    set({ mode: m, tab: (m !== "god" && tab === "MULTI") || (m === "horror" && tab === "STORY") ? "SESSION" : tab });
+    set({ mode: m, tab: (m !== "god" && tab === "MULTI") || (m === "horror" && (tab === "STORY" || tab === "LIBRARY")) ? "SESSION" : tab });
   },
 
   connect(url: string, key: string, remember: boolean) {
@@ -296,25 +296,47 @@ export const A = {
     action(async () => {
       if (!isReady(get().state)) return say("Start the GPU session first.");
       const st = await call((c) => c.continueStory(id, length, notes, currentChatModel()?.name ?? null));
-      set({ stories: get().stories.map((x) => (x.id === st.id ? st : x)), openStory: st });
+      putStory(st, true);
       say(`Continuing the story with ${st.model}: you can close the page and come back.`);
     });
   },
   cancelStory(id: string) { action(async () => { await call((c) => c.cancelStory(id)); await A.refreshStories(); }); },
   deleteStory(id: string) {
-    action(async () => { await call((c) => c.deleteStory(id)); if (get().openStory?.id === id) set({ openStory: null }); await A.refreshStories(); });
+    action(async () => {
+      await call((c) => c.deleteStory(id));
+      if (get().openStory?.id === id) set({ openStory: null });
+      if (get().libraryStory?.id === id) set({ libraryStory: null });
+      await A.refreshStories();
+    });
   },
+  /** Rename, edit, keep in the Library or bookmark; the server keeps the previous text on an edit. */
+  patchStory(id: string, body: StoryPatch, done?: string) {
+    action(async () => { putStory(await call((c) => c.patchStory(id, body)), false); if (done) say(done); });
+  },
+  /** A bookmark is saved quietly (no busy state), so it never blocks the reader. */
+  async bookmarkStory(id: string, bookmark: number | null) {
+    try { putStory(await call((c) => c.patchStory(id, { bookmark })), false); say(bookmark == null ? "Bookmark removed" : "Bookmarked"); }
+    catch (e) { say(errorText(e)); }
+  },
+  showLibraryStory(id: string) { action(async () => { set({ libraryStory: await call((c) => c.story(id)) }); }); },
+  closeLibraryStory() { set({ libraryStory: null }); },
   showStory(id: string) { action(async () => { set({ openStory: await call((c) => c.story(id)) }); }); },
   closeStory() { set({ openStory: null }); },
   async refreshStories() {
     try { set({ stories: await call((c) => c.stories()) }); } catch { return; }
-    const o = get().openStory;
-    if (!o) return;
-    if (storyRunning(o) || get().stories.find((x) => x.id === o.id)?.status !== o.status) {
-      try { const st = await call((c) => c.story(o.id)); if (get().openStory?.id === st.id) set({ openStory: st }); } catch { /* next time */ }
+    for (const key of ["openStory", "libraryStory"] as const) {
+      const o = get()[key];
+      if (!o) continue;
+      if (storyRunning(o) || get().stories.find((x) => x.id === o.id)?.status !== o.status) {
+        try { const st = await call((c) => c.story(o.id)); if (get()[key]?.id === st.id) set({ [key]: st } as Partial<S>); } catch { /* next time */ }
+      }
     }
   },
-  exportStory(st: Story) { downloadText((st.title.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 50) || "Story") + ".txt", storyAsText(st)); say("Story saved"); },
+  exportStory(st: Story, format: "txt" | "md" = "txt") {
+    const base = st.title.replace(/[^A-Za-z0-9 _-]/g, "").trim().slice(0, 50) || "Story";
+    downloadText(base + "." + format, format === "md" ? storyAsMarkdown(st) : storyAsText(st), format === "md" ? "text/markdown" : "text/plain");
+    say("Story saved");
+  },
 
   // -- search
   setSearch(p: Partial<Pick<S, "searchSource" | "searchKind" | "searchQuery">>) { set(p); },
@@ -517,6 +539,18 @@ export const A = {
       say("Deleted");
     });
   },
+  /** Several gallery items at once (the grid's Select mode). */
+  deleteImages(names: string[]) {
+    action(async () => {
+      const r = await call((c) => c.deleteImages(names));
+      const gone = new Set(r.deleted);
+      const s = get();
+      set({ gallery: s.gallery.filter((g) => !gone.has(g.name)), galleryTotal: Math.max(0, s.galleryTotal - gone.size),
+        results: s.results.filter((x) => !gone.has(x)), videoResult: s.videoResult && gone.has(s.videoResult) ? null : s.videoResult });
+      if (s.videoDraft.startImage && gone.has(s.videoDraft.startImage)) A.updateVideoDraft({ ...s.videoDraft, startImage: null });
+      say(r.failed.length ? `Deleted ${r.deleted.length}; ${r.failed.length} could not be deleted` : `Deleted ${r.deleted.length}`);
+    });
+  },
   saveToDevice(name: string) {
     action(async () => {
       const blob = await call((c) => c.imageBlob(name, false));
@@ -668,9 +702,22 @@ function chatAsText() {
   return t.trimEnd() + "\n";
 }
 
-function downloadText(name: string, text: string) {
+/** A changed story into the list and into whichever reader shows it (or, with open, the Story tab's reader). */
+function putStory(st: Story, open: boolean) {
+  const s = get();
+  const p: Partial<S> = { stories: s.stories.some((x) => x.id === st.id) ? s.stories.map((x) => (x.id === st.id ? st : x)) : [st, ...s.stories] };
+  if (s.libraryStory?.id === st.id) p.libraryStory = st;
+  if (s.openStory?.id === st.id || (open && s.libraryStory?.id !== st.id)) p.openStory = st;
+  set(p);
+}
+
+function storyAsMarkdown(st: Story) {
+  return `# ${st.title || "Story"}\n\n` + storyParagraphs(st.text).join("\n\n") + "\n";
+}
+
+function downloadText(name: string, text: string, type = "text/plain") {
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+  a.href = URL.createObjectURL(new Blob([text], { type: type + ";charset=utf-8" }));
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
 }

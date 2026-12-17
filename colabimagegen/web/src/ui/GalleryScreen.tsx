@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
-import { PlayCircle, RefreshCw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, CheckSquare, PlayCircle, RefreshCw, Trash2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName } from "../api";
-import { IconBtn, Spinner, Thumb } from "./common";
+import { Btn, Dialog, IconBtn, Spinner, Thumb } from "./common";
 
 export function GalleryScreen() {
   const items = useApp((x) => x.gallery);
@@ -17,18 +17,32 @@ export function GalleryScreen() {
     return () => io.disconnect();
   }, [items.length]);
   const names = items.map((i) => i.name);
+  const busy = useApp((x) => x.actionBusy);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirm, setConfirm] = useState(false);
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
+  const toggle = (n: string) => setPicked((p) => { const q = new Set(p); if (q.has(n)) q.delete(n); else q.add(n); return q; });
   return (
     <div className="page wide">
       <div className="row nowrap">
         <span className="label muted grow">{items.length ? `${total} images and videos, kept on your server` : loading ? "" : "No images yet."}</span>
-        {loading ? <Spinner /> : <IconBtn icon={RefreshCw} label="Refresh" onClick={() => A.refreshGallery()} />}
+        {selecting ? <>
+          <span className="label">{picked.size} selected</span>
+          <Btn kind="text" icon={Trash2} disabled={!picked.size || busy} onClick={() => setConfirm(true)}>Delete</Btn>
+          <IconBtn icon={X} label="Done selecting" onClick={stopSelecting} />
+        </> : <>
+          {items.length > 0 && <IconBtn icon={CheckSquare} label="Select to delete" onClick={() => setSelecting(true)} />}
+          {loading ? <Spinner /> : <IconBtn icon={RefreshCw} label="Refresh" onClick={() => A.refreshGallery()} />}
+        </>}
       </div>
       <div className="thumb-grid">
         {items.map((info, i) => {
           const secs = infoSeconds(info);
           return (
-            <div key={info.name} className="thumb-cell" title={info.prompt}>
-              <Thumb name={info.name} alt={info.prompt} onClick={() => A.openViewer(names, i)} />
+            <div key={info.name} className={"thumb-cell" + (picked.has(info.name) ? " selected" : "")} title={info.prompt}>
+              <Thumb name={info.name} alt={info.prompt} onClick={() => (selecting ? toggle(info.name) : A.openViewer(names, i))} />
+              {selecting && <span className="tick">{picked.has(info.name) && <Check size={16} />}</span>}
               {isVideoName(info.name) && <>
                 <span className="play"><PlayCircle size={36} /></span>
                 {secs != null && <span className="secs">{secs.toFixed(0)} s</span>}
@@ -38,6 +52,12 @@ export function GalleryScreen() {
         })}
       </div>
       <div ref={end} style={{ height: 1 }} />
+      {confirm && (
+        <Dialog title={`Delete ${picked.size} item${picked.size === 1 ? "" : "s"}?`} onClose={() => setConfirm(false)} actions={<>
+          <Btn kind="text" onClick={() => setConfirm(false)}>Cancel</Btn>
+          <Btn kind="danger" onClick={() => { setConfirm(false); A.deleteImages([...picked]); stopSelecting(); }}>Delete</Btn>
+        </>}><p className="body">They are removed from your server for good.</p></Dialog>
+      )}
     </div>
   );
 }

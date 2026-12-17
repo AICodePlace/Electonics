@@ -176,14 +176,20 @@ const parseBatch = (o: any): Batch => ({ id: o.id ?? "", created: num(o.created,
 export interface Story {
   id: string; created: number; status: string; title: string; women: string; men: string; plot: string; words: number; model: string;
   part: number; parts: number; progress: string; text: string; error: string | null; notes: string; length: string | null;
+  /** In the Library (never removed by the server); the bookmarked paragraph; when the text was last edited. */
+  kept: boolean; bookmark: number | null; edited: number | null;
 }
+export interface StoryPatch { title?: string; text?: string; kept?: boolean; bookmark?: number | null }
+/** The story's paragraphs, as the server counts them for bookmarks (split on blank lines). */
+export const storyParagraphs = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p);
 export const storyRunning = (s: Story) => ["waiting", "starting", "writing"].includes(s.status);
 export const STORY_LENGTHS: [string, string, number][] = [["short", "Short", 1000], ["medium", "Medium", 2500], ["long", "Long", 5000]];
 /** How much a Continue adds: id, label, about how many words. */
 export const STORY_MORE: [string, string, number][] = [["short", "A little", 500], ["medium", "Some", 1000], ["long", "A lot", 2000]];
 const parseStory = (o: any): Story => ({ id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "", title: o.title ?? "", women: o.women ?? "",
   men: o.men ?? "", plot: o.plot ?? "", words: num(o.words, 0), model: o.model ?? "", part: num(o.part, 0), parts: num(o.parts, 1),
-  progress: o.progress ?? "", text: o.text ?? "", error: str(o, "error"), notes: o.notes ?? "", length: str(o, "length") });
+  progress: o.progress ?? "", text: o.text ?? "", error: str(o, "error"), notes: o.notes ?? "", length: str(o, "length"),
+  kept: o.kept === true, bookmark: typeof o.bookmark === "number" ? o.bookmark : null, edited: typeof o.edited === "number" ? o.edited : null });
 export function storyAsText(s: Story) {
   let t = s.title + "\n\n";
   if (s.women.trim()) t += "Woman / women: " + s.women.trim() + "\n";
@@ -399,6 +405,7 @@ export class ApiClient {
   story = async (id: string) => parseStory(await this.request("GET", `/api/story/${enc(id)}`));
   continueStory = async (id: string, length: string, notes: string, model: string | null) =>
     parseStory(await this.request("POST", `/api/story/${enc(id)}/continue`, { length, notes, ...(model ? { model } : {}) }));
+  patchStory = async (id: string, body: StoryPatch) => parseStory(await this.request("PATCH", `/api/story/${enc(id)}`, body));
   cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 
@@ -407,6 +414,10 @@ export class ApiClient {
     return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
   };
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };
+  deleteImages = async (names: string[]): Promise<{ deleted: string[]; failed: string[] }> => {
+    const r = await this.request("POST", "/api/images/delete", { names });
+    return { deleted: strings(r.deleted), failed: strings(r.failed) };
+  };
   /** The image or video (or its thumbnail) as a Blob: <img> can't send the key, so pictures are fetched. */
   imageBlob = async (name: string, thumb: boolean) => (await this.open("GET", `/api/images/${enc(name)}${thumb ? "/thumb" : ""}`, undefined, { timeoutMs: 180_000 })).blob();
 }
