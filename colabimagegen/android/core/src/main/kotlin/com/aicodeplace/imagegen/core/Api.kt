@@ -99,7 +99,9 @@ data class Story(val id: String, val created: Double, val status: String, val ti
                  val parts: Int, val progress: String, val text: String, val error: String?,
                  val notes: String = "", val length: String? = null,
                  /** In the Library (never removed by the server); the bookmarked paragraph; when last edited. */
-                 val kept: Boolean = false, val bookmark: Int? = null, val edited: Double? = null) {
+                 val kept: Boolean = false, val bookmark: Int? = null, val edited: Double? = null,
+                 /** The cover picture (a gallery name); "making" or "failed: …"; an edit that can be restored. */
+                 val cover: String? = null, val coverStatus: String? = null, val hasPrevious: Boolean = false) {
     val isRunning get() = status in setOf("waiting", "starting", "writing")
     /** The paragraphs, as the server counts them for bookmarks (split on blank lines). */
     val paragraphs: List<String> get() = text.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -132,6 +134,7 @@ data class Story(val id: String, val created: Double, val status: String, val ti
             length = o.str("length"), kept = o.optBoolean("kept", false),
             bookmark = if (o.has("bookmark") && !o.isNull("bookmark")) o.optInt("bookmark") else null,
             edited = if (o.has("edited") && !o.isNull("edited")) o.optDouble("edited") else null,
+            cover = o.str("cover"), coverStatus = o.str("cover_status"), hasPrevious = !o.str("prev_text").isNullOrEmpty(),
         )
     }
 }
@@ -586,6 +589,8 @@ data class ImageInfo(
     val frames: Int? = null,
     val fps: Int? = null,
     val startImage: String? = null,
+    /** A heart (favourite), kept on the server. */
+    val fav: Boolean = false,
 ) {
     val isVideo get() = name.endsWith(".mp4")
     val seconds get() = if (frames != null && fps != null && fps > 0) frames.toDouble() / fps else null
@@ -609,6 +614,7 @@ data class ImageInfo(
                 }
             } ?: emptyList()
             return ImageInfo(
+                fav = o.optBoolean("fav", false),
                 name = o.getString("name"),
                 time = o.optLong("time"),
                 prompt = m.str("prompt") ?: "",
@@ -745,11 +751,12 @@ class ApiClient(baseUrl: String, private val key: String) {
             .apply { if (model != null) put("model", model) }))
     /** Rename, edit, keep in the Library or bookmark. Pass only what changes; bookmark = JSONObject.NULL clears it. */
     fun patchStory(id: String, title: String? = null, text: String? = null, kept: Boolean? = null,
-                   bookmark: Any? = null) = Story.parse(request("POST", "/api/story/${enc(id)}", JSONObject().apply {  // PATCH: HttpURLConnection cannot
+                   bookmark: Any? = null, restore: Boolean = false) = Story.parse(request("POST", "/api/story/${enc(id)}", JSONObject().apply {  // PATCH: HttpURLConnection cannot
         title?.let { put("title", it) }
         text?.let { put("text", it) }
         kept?.let { put("kept", it) }
         bookmark?.let { put("bookmark", it) }
+        if (restore) put("restore", true)
     }))
     fun cancelStory(id: String) { request("POST", "/api/story/${enc(id)}/cancel", JSONObject()) }
     fun deleteStory(id: String) { request("DELETE", "/api/story/${enc(id)}") }
@@ -802,8 +809,8 @@ class ApiClient(baseUrl: String, private val key: String) {
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))
 
     /** kind: all | image | video. */
-    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all"): ImagePage {
-        val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}")
+    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all", q: String = ""): ImagePage {
+        val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}&q=${enc(q)}")
         val a = o.getJSONArray("images")
         return ImagePage(o.optInt("total"), (0 until a.length()).map { ImageInfo.parse(a.getJSONObject(it)) })
     }
@@ -812,6 +819,8 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun thumbUrl(name: String) = "$base/api/images/${enc(name)}/thumb"
     fun deleteImage(name: String) { request("DELETE", "/api/images/${enc(name)}") }
     /** Several gallery items at once: (deleted, failed) names. */
+    fun favorite(name: String, on: Boolean) { request("POST", "/api/images/${enc(name)}/favorite", JSONObject().put("on", on)) }
+    fun makeCover(id: String) = Story.parse(request("POST", "/api/story/${enc(id)}/cover", JSONObject()))
     fun deleteImages(names: List<String>): Pair<List<String>, List<String>> {
         val r = request("POST", "/api/images/delete", JSONObject().put("names", JSONArray(names)))
         fun list(k: String) = r.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()

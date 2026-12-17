@@ -83,6 +83,18 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
             if (vm.client != null) {
                 TextButton(onClick = { vm.showSettings = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
             }
+            vm.appLock?.let { lock ->
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("App lock", style = MaterialTheme.typography.titleSmall)
+                        Text(if (lock.available) "Fingerprint or your phone's PIN when the app opens and after a minute away. " +
+                            "While it is on, the app is hidden in recent apps and screenshots are blocked."
+                            else "Set up a fingerprint or a screen lock on the phone to use it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(lock.enabled, { lock.setOn(it) }, enabled = lock.available)
+                }
+            }
         }
         SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
     }

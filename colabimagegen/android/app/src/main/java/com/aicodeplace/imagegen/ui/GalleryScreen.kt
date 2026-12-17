@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -65,7 +67,7 @@ fun GalleryScreen(vm: AppViewModel) {
         Modifier.fillMaxSize()) {
         if (items.isEmpty() && !vm.galleryLoading) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
+                Text(if (vm.galleryQuery.isNotBlank()) "Nothing matches." else when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; "fav" -> "No favourites yet: tap ♥ on a picture."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -76,15 +78,21 @@ fun GalleryScreen(vm: AppViewModel) {
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("all" to "All", "image" to "Photos", "video" to "Videos").forEach { (k, l) ->
+                    listOf("all" to "All", "image" to "Photos", "video" to "Videos", "fav" to "♥").forEach { (k, l) ->
                         FilterChip(vm.galleryKind == k, { stop(); vm.setGalleryKindTo(k) }, label = { Text(l) })
                     }
                 }
             }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                androidx.compose.material3.OutlinedTextField(vm.galleryQuery, vm::setGalleryQueryTo,
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp), singleLine = true,
+                    placeholder = { Text("Search prompts… (e.g. beach sunset)") },
+                    leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.Search, null) })
+            }
             if (items.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (selecting) "${picked.size} selected" else "${vm.galleryTotal} " + when (vm.galleryKind) { "image" -> "photos"; "video" -> "videos"; else -> "photos and videos" },
+                        Text(if (selecting) "${picked.size} selected" else "${vm.galleryTotal} " + when (vm.galleryKind) { "image" -> "photos"; "video" -> "videos"; "fav" -> "favourites"; else -> "photos and videos" },
                             Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (selecting) {
@@ -113,6 +121,8 @@ fun GalleryScreen(vm: AppViewModel) {
                                 onLongClick = { selecting = true; picked = picked + info.name },
                             ),
                     )
+                    if (!selecting && info.name in vm.favs) Icon(Icons.Filled.Favorite, "Favourite", tint = Color(0xFFF43F5E),
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp))
                     if (selecting) Icon(if (info.name in picked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                         null, tint = if (info.name in picked) MaterialTheme.colorScheme.primary else Color.White,
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp)

@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -136,6 +138,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                         .navigationBarsPadding().padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
+                    Action(if (current in vm.favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favourite") { vm.toggleFav(current) }
                     Action(Icons.Outlined.Download, "Save") { vm.saveToPhone(current) }
                     Action(Icons.Outlined.Share, "Share") { vm.share(current) }
                     if (!isVideoName(current) && vm.state?.videoModels?.isNotEmpty() == true) {

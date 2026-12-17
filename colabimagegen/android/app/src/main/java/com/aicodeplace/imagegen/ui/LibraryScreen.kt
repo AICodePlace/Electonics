@@ -30,6 +30,30 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -86,7 +110,8 @@ fun LibraryScreen(vm: AppViewModel) {
                 val time = SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date((st.created * 1000).toLong()))
                 Row(Modifier.fillMaxWidth().clickable { vm.showLibraryStory(st.id) }.padding(vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                    StoryCover(vm, st.cover)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(st.title.ifBlank { "Story" }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
                         Text("$time · " + (if (st.isRunning) statusText(st) else st.model) + (if (st.edited != null) " · edited" else ""),
@@ -101,10 +126,27 @@ fun LibraryScreen(vm: AppViewModel) {
     }
 }
 
+/** A story's cover picture, or an empty tile. */
+@Composable
+private fun StoryCover(vm: AppViewModel, name: String?) {
+    val c = vm.client
+    val mod = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+    if (name != null && c != null) AsyncImage(model = c.thumbUrl(name), imageLoader = vm.imageLoader, contentDescription = "Cover",
+        contentScale = ContentScale.Crop, modifier = mod)
+    else Box(mod, contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.CollectionsBookmark, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private val SIZES = listOf(14, 16, 18, 21, 24)
+private val SPACINGS = listOf("Tight" to 1.4f, "Normal" to 1.65f, "Wide" to 1.9f)
+private val SPEEDS = listOf(18f, 30f, 45f, 65f, 95f)  // dp per second at the normal size
+
 @Composable
 private fun LibraryReader(vm: AppViewModel, st: Story) {
     var editing by remember(st.id) { mutableStateOf(false) }
-    BackHandler { if (editing) editing = false else vm.libraryStory = null }
+    var playing by remember(st.id) { mutableStateOf(false) }
+    BackHandler { if (editing) editing = false else { playing = false; vm.libraryStory = null } }
     val context = LocalContext.current
     val txt = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) vm.exportStory(context, uri, st)
@@ -115,22 +157,64 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
     var title by remember(st.id) { mutableStateOf(st.title) }
     var text by remember(st.id) { mutableStateOf(st.text) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showAa by remember { mutableStateOf(false) }
     val paras = st.paragraphs
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val ready = vm.state?.isReady == true
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val view = LocalView.current
+    val progress by remember(paras.size) {
+        derivedStateOf {
+            if (paras.isEmpty()) 0f
+            else if (!list.canScrollForward) 1f
+            else {
+                val first = list.layoutInfo.visibleItemsInfo.firstOrNull()
+                val frac = first?.let { if (it.size > 0) list.firstVisibleItemScrollOffset.toFloat() / it.size else 0f } ?: 0f
+                ((list.firstVisibleItemIndex + frac) / paras.size).coerceIn(0f, 1f)
+            }
+        }
+    }
     // Opens at the bookmark, once.
     LaunchedEffect(st.id) { st.bookmark?.let { if (it < paras.size) list.scrollToItem(it) } }
+    // Play: scrolls smoothly; the screen stays on; at the end it stops and bookmarks the last paragraph.
+    LaunchedEffect(playing, vm.readSpeed, vm.readSize) {
+        view.keepScreenOn = playing
+        if (!playing) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        var carry = 0f
+        try {
+            while (playing) {
+                val now = withFrameNanos { it }
+                carry += (now - last) / 1e9f * with(density) { SPEEDS[vm.readSpeed].dp.toPx() } * SIZES[vm.readSize] / 16f
+                last = now
+                if (carry >= 1f) { list.scrollBy(carry); carry = 0f }
+                if (!list.canScrollForward) {
+                    playing = false
+                    if (paras.isNotEmpty()) vm.bookmarkStory(st.id, paras.size - 1)
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            if (playing && list.isScrollInProgress) playing = false  // the finger took over
+            throw e
+        } finally { view.keepScreenOn = false }
+    }
+    val (pageBg, pageFg) = when (vm.readTheme) {
+        "sepia" -> Color(0xFFF4ECD8) to Color(0xFF4B3B2A)
+        "light" -> Color(0xFFFAFAFA) to Color(0xFF1A1A1A)
+        else -> MaterialTheme.colorScheme.surface to MaterialTheme.colorScheme.onSurface
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ if (editing) editing = false else vm.libraryStory = null }) {
+            IconButton({ if (editing) editing = false else { playing = false; vm.libraryStory = null } }) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
             }
             Text(st.title.ifBlank { "Story" }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!editing) {
                 SmallAction(Icons.Outlined.Edit, "Edit", !st.isRunning && !vm.actionBusy) {
-                    title = st.title; text = st.text; editing = true
+                    playing = false; title = st.title; text = st.text; editing = true
                 }
                 SmallAction(Icons.Outlined.FileDownload, ".txt", st.text.isNotBlank()) { txt.launch(vm.storyFileName(st, "txt")) }
                 SmallAction(Icons.Outlined.Description, ".md", st.text.isNotBlank()) { md.launch(vm.storyFileName(st, "md")) }
@@ -141,8 +225,8 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
             Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") })
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().weight(1f), label = { Text("Story") })
-                Text("The previous text is kept on the server when you save.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("The previous text is kept on the server when you save: Restore brings it back.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.End) {
                     TextButton({ editing = false }) { IconLabel(Icons.Outlined.Close, "Cancel") }
                     Button({ vm.patchStory(st.id, title = title, text = text, done = "Saved"); editing = false },
@@ -151,50 +235,110 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
             }
             return@Column
         }
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("${statusText(st)} · ${st.wordCount} words" + (if (st.edited != null) " · edited" else ""),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (st.status == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val small = MaterialTheme.typography.bodySmall
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant
+            Text("${statusText(st)} · ${st.wordCount} words" + (if (st.edited != null) " · edited" else ""), style = small,
+                color = if (st.status == "error") MaterialTheme.colorScheme.error else muted)
             if (st.isRunning) {
                 LinearProgressIndicator({ progressOf(st) }, Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Writing: you can close the app.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    Text("Writing: you can close the app.", Modifier.weight(1f), style = small)
                     TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
             }
             ContinueRow(vm, st)
+            if (!st.isRunning && st.hasPrevious) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("The text before the last edit is kept.", Modifier.weight(1f), style = small, color = muted)
+                TextButton({ vm.restoreStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Restore, "Restore") }
+            }
+            if (!st.isRunning) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (st.cover != null) { StoryCover(vm, st.cover); androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp)) }
+                val failed = st.coverStatus?.startsWith("failed") == true
+                Text(when {
+                    st.coverStatus == "making" -> "Making the cover…"
+                    failed -> "Cover ${st.coverStatus}"
+                    st.cover != null -> "Cover picture"
+                    ready -> "No cover yet."
+                    else -> "Start the GPU session to make a cover."
+                }, Modifier.weight(1f), style = small, color = if (failed) MaterialTheme.colorScheme.error else muted)
+                TextButton({ vm.makeCover(st.id) }, enabled = ready && !vm.actionBusy && st.coverStatus != "making") {
+                    IconLabel(Icons.Outlined.AddPhotoAlternate, if (st.cover != null) "New cover" else "Make cover")
+                }
+            }
             if (!st.isRunning && paras.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(st.bookmark?.let { "Bookmark: paragraph ${it + 1} of ${paras.size}" } ?: "No bookmark yet",
-                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(st.bookmark?.let { "Bookmark: ${it + 1} of ${paras.size}" } ?: "No bookmark yet",
+                    Modifier.weight(1f), style = small, color = muted)
                 st.bookmark?.let { b ->
                     TextButton({ scope.launch { list.animateScrollToItem(b.coerceAtMost(paras.size - 1)) } }) {
                         IconLabel(Icons.Outlined.Bookmark, "Resume")
                     }
                     IconButton({ vm.bookmarkStory(st.id, null) }) { Icon(Icons.Outlined.BookmarkRemove, "Remove the bookmark") }
                 }
-                TextButton({ vm.bookmarkStory(st.id, list.firstVisibleItemIndex) }) {
-                    IconLabel(Icons.Outlined.BookmarkAdd, "Here")
+                TextButton({ vm.bookmarkStory(st.id, list.firstVisibleItemIndex) }) { IconLabel(Icons.Outlined.BookmarkAdd, "Here") }
+            }
+            if (paras.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilledTonalButton({
+                    if (!playing && st.bookmark != null && list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset == 0)
+                        scope.launch { list.scrollToItem((st.bookmark ?: 0).coerceAtMost(paras.size - 1)); playing = true }
+                    else playing = !playing
+                }) { IconLabel(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, if (playing) "Pause" else "Play") }
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SPEEDS.indices.forEach { i -> FilterChip(vm.readSpeed == i, { vm.setReading(speed = i) }, label = { Text("${i + 1}×") }) }
                 }
+                IconButton({ showAa = true }) { Icon(Icons.Outlined.FormatSize, "Text size and colours") }
             }
         }
+        LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 4.dp))
         SelectionContainer(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize(), state = list) {
+            LazyColumn(
+                Modifier.fillMaxSize().background(pageBg).pointerInput(playing) {
+                    if (playing) awaitEachGesture { awaitFirstDown(requireUnconsumed = false); playing = false }
+                },
+                state = list,
+            ) {
                 if (paras.isEmpty()) item {
                     Text(if (st.isRunning) "The story appears here as it is written…" else "",
-                        Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+                        Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge, color = pageFg)
                 }
                 itemsIndexed(paras) { i, p ->
                     val marked = i == st.bookmark
-                    Surface(color = if (marked) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        else MaterialTheme.colorScheme.surface) {
-                        Text(p, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.bodyLarge)
-                    }
+                    val size = SIZES[vm.readSize]
+                    Text(p, Modifier.fillMaxWidth()
+                        .background(if (marked) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        color = pageFg, fontSize = size.sp, lineHeight = (size * SPACINGS[vm.readSpacing].second).sp)
                 }
             }
         }
+        Text("${(progress * 100).toInt()}% read" + if (playing) " · tap the text to pause" else "",
+            Modifier.fillMaxWidth().padding(4.dp), style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
+    if (showAa) AlertDialog(
+        onDismissRequest = { showAa = false },
+        title = { Text("Reading") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Text size", style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SIZES.indices.forEach { i -> FilterChip(vm.readSize == i, { vm.setReading(size = i) }, label = { Text("A", fontSize = (11 + i * 2).sp) }) }
+                }
+                Text("Page", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("dark" to "Dark", "sepia" to "Sepia", "light" to "Light").forEach { (t, l) ->
+                        FilterChip(vm.readTheme == t, { vm.setReading(theme = t) }, label = { Text(l) })
+                    }
+                }
+                Text("Line spacing", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SPACINGS.forEachIndexed { i, (l, _) -> FilterChip(vm.readSpacing == i, { vm.setReading(spacing = i) }, label = { Text(l) }) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ showAa = false }) { Text("Done") } },
+    )
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Delete this story?") },

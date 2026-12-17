@@ -472,6 +472,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (state?.isReady != true) return@action say("Start the GPU session first.")
         val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount, multiLabel) }
         batches = listOf(b) + batches.filter { it.id != b.id }
+        watch(WatchItem("batch", b.id, "Multi run"))
         say("Started ${ideas.size} ideas: you can close the app, the pictures go to the gallery.")
     }
 
@@ -525,6 +526,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val st = call { it.startStory(storyWomen, storyMen, storyPlot, storyNotes, storyLength, currentChatModel?.name) }
         stories = listOf(st) + stories.filter { it.id != st.id }
         openStory = st
+        watch(WatchItem("story", st.id, st.title))
         say("Writing the story with ${st.model}: you can close the app and come back.")
     }
 
@@ -533,6 +535,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (state?.isReady != true) return@action say("Start the GPU session first.")
         val st = call { it.continueStory(id, length, notes, currentChatModel?.name) }
         putStory(st, open = true)
+        watch(WatchItem("story", st.id, st.title))
         say("Continuing the story with ${st.model}: you can close the app and come back.")
     }
 
@@ -546,6 +549,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showStory(id: String) = action { openStory = call { it.story(id) } }
+
+    // -- app lock (set by MainActivity) and following work in the background
+    var appLock: AppLock? = null
+    /** Follow work started from this phone; a notification says when it is done. */
+    fun watch(item: WatchItem) = WatchService.watch(getApplication(), item)
 
     // -- the Files tab: Gallery or Stories, whichever was open last
     fun openFiles() {
@@ -564,6 +572,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             putStory(call { it.patchStory(id, title = title, text = text, kept = kept) }, open = false)
             done?.let { say(it) }
         }
+
+    /** A cover from the story's characters and plot (needs the GPU; Multi's rules apply). */
+    fun makeCover(id: String) = action {
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        putStory(call { it.makeCover(id) }, open = false)
+        say("Making the cover: it appears here when it is ready.")
+        watch(WatchItem("cover", id, "Cover"))
+    }
+
+    fun restoreStory(id: String) = action {
+        putStory(call { it.patchStory(id, restore = true) }, open = false)
+        say("Restored the previous version")
+    }
+
+    // -- reading settings (this phone): text size 0-4, page dark/sepia/light, spacing 0-2, play speed 0-4
+    var readSize by mutableStateOf(prefs.getInt("read_size", 1))
+        private set
+    var readTheme by mutableStateOf(prefs.getString("read_theme", "dark") ?: "dark")
+        private set
+    var readSpacing by mutableStateOf(prefs.getInt("read_spacing", 1))
+        private set
+    var readSpeed by mutableStateOf(prefs.getInt("read_speed", 1))
+        private set
+    fun setReading(size: Int = readSize, theme: String = readTheme, spacing: Int = readSpacing, speed: Int = readSpeed) {
+        readSize = size; readTheme = theme; readSpacing = spacing; readSpeed = speed
+        prefs.edit().putInt("read_size", size).putString("read_theme", theme).putInt("read_spacing", spacing)
+            .putInt("read_speed", speed).apply()
+    }
 
     /** Saved quietly (never blocks the reader); null removes the bookmark. */
     fun bookmarkStory(id: String, paragraph: Int?) = viewModelScope.launch {
@@ -588,7 +624,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { call { it.story(o.id) } }.onSuccess { if (openStory?.id == it.id) openStory = it }
         }
         libraryStory?.let { o ->
-            if (o.isRunning || stories.firstOrNull { it.id == o.id }?.status != o.status)
+            val listed = stories.firstOrNull { it.id == o.id }
+            if (o.isRunning || o.coverStatus == "making" || listed?.status != o.status || listed?.coverStatus != o.coverStatus)
                 runCatching { call { it.story(o.id) } }.onSuccess { if (libraryStory?.id == it.id) libraryStory = it }
         }
     }
@@ -1070,6 +1107,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val id = call { it.generate(params) }
+                watch(WatchItem("video", id, "Video"))
                 followVideo(id)
             } catch (e: Exception) {
                 videoJob = Job("error", "", emptyList(), errorText(e), null, null)
@@ -1134,6 +1172,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ gallery
     fun info(name: String): ImageInfo? = infoCache[name]
 
+    /** Favourites seen so far (the server keeps them); drives the hearts on the grid and in the viewer. */
+    var favs by mutableStateOf(setOf<String>())
+        private set
+    fun toggleFav(name: String) = viewModelScope.launch {
+        val was = name in favs
+        try { call { it.favorite(name, !was) } } catch (e: Exception) { say(errorText(e)); return@launch }
+        favs = if (was) favs - name else favs + name
+        if (galleryKind == "fav" && was) { gallery = gallery.filter { it.name != name }; galleryTotal = (galleryTotal - 1).coerceAtLeast(0) }
+        say(if (was) "Removed from favourites" else "Added to favourites")
+    }
+
+    /** Words that must be in the prompt; reloads shortly after typing stops. */
+    var galleryQuery by mutableStateOf("")
+        private set
+    private var queryJob: kotlinx.coroutines.Job? = null
+    fun setGalleryQueryTo(q: String) {
+        galleryQuery = q
+        queryJob?.cancel()
+        queryJob = viewModelScope.launch { kotlinx.coroutines.delay(400); gallery = emptyList(); galleryTotal = 0; loadGallery(reset = true) }
+    }
+
     fun refreshGallery() = loadGallery(reset = true)
 
     /** All, only photos ("image") or only videos ("video"). */
@@ -1154,8 +1213,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val kind = galleryKind
-                val page = call { it.images(if (reset) 0 else gallery.size, 60, kind) }
-                if (kind != galleryKind) return@launch  // the filter changed meanwhile
+                val q = galleryQuery
+                val page = call { it.images(if (reset) 0 else gallery.size, 60, kind, q) }
+                if (kind != galleryKind || q != galleryQuery) return@launch  // the filter changed meanwhile
+                favs = favs + page.images.filter { it.fav }.map { it.name } - page.images.filter { !it.fav }.map { it.name }.toSet()
                 page.images.forEach { infoCache[it.name] = it }
                 gallery = if (reset) page.images else gallery + page.images
                 galleryTotal = page.total

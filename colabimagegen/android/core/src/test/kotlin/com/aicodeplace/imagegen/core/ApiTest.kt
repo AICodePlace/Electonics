@@ -266,4 +266,21 @@ class ApiTest {
         assertNull(plain.bookmark)
         assertNull(plain.edited)
     }
+
+    @Test
+    fun storyCoverAndPrevious() {
+        val st = Story.parse(JSONObject("""{"id":"a","status":"done","text":"x","cover":"c.png","cover_status":"making","prev_text":"old"}"""))
+        assertEquals("c.png", st.cover)
+        assertEquals("making", st.coverStatus)
+        assertTrue(st.hasPrevious)
+        val plain = Story.parse(JSONObject("""{"id":"b","status":"done","text":"x"}"""))
+        assertNull(plain.cover)
+        assertFalse(plain.hasPrevious)
+    }
+
+    @Test
+    fun imageFavourite() {
+        assertTrue(ImageInfo.parse(JSONObject("""{"name":"a.png","time":1,"meta":{},"fav":true}""")).fav)
+        assertFalse(ImageInfo.parse(JSONObject("""{"name":"a.png","time":1,"meta":{}}""")).fav)
+    }
 }

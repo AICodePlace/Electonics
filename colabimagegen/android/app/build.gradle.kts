@@ -57,4 +57,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     // Image loading for the gallery (thumbnails + full images, with the API key header).
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
 }
