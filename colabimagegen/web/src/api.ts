@@ -140,7 +140,11 @@ function parseImage(o: any): ImageInfo {
 
 export interface ChatMsg { role: string; content: string }
 export interface PromptResult { target: string; model: string; loras: [string, number][]; prompt: string; negativePrompt: string | null; shape: string; seconds: number | null; notes: string }
-export interface ChatJob { status: string; text: string; progress: string; error: string | null; result: PromptResult | null }
+export interface ChatJob { status: string; text: string; progress: string; error: string | null; result: PromptResult | null; raw: any }
+/** The Story tab's answer: the Story creator's fields (plot as numbered parts). */
+export interface StoryPlan { title: string; women: string; men: string; plot: string; notes: string; length: string }
+export const parseStoryPlan = (o: any): StoryPlan => ({ title: o?.title ?? "", women: o?.women ?? "", men: o?.men ?? "", plot: o?.plot ?? "",
+  notes: o?.notes ?? "", length: ["short", "medium", "long"].includes(o?.length) ? o.length : "medium" });
 export const chatDone = (j: ChatJob) => j.status === "done" || j.status === "error";
 function parseResult(o: any): PromptResult {
   return { target: o.target ?? "image", model: o.model ?? "", loras: (o.loras ?? []).map((x: any) => [String(x.name), num(x.weight, 0.8)]),
@@ -441,8 +445,11 @@ export class ApiClient {
     (await this.request("POST", "/api/chat", { model, temperature, max_tokens: maxTokens, messages })).job;
   chatJob = async (id: string): Promise<ChatJob> => {
     const o = await this.request("GET", `/api/chat/${enc(id)}`);
-    return { status: o.status ?? "", text: o.text ?? "", progress: o.progress ?? "", error: str(o, "error"), result: o.result ? parseResult(o.result) : null };
+    return { status: o.status ?? "", text: o.text ?? "", progress: o.progress ?? "", error: str(o, "error"), result: o.result ? parseResult(o.result) : null, raw: o.result ?? null };
   };
+  /** Prompt AI's Story tab: the reader's own words -> the Story creator's fields. -> chat job id */
+  promptStory = async (text: string, parts: number, model: string | null): Promise<string> =>
+    (await this.request("POST", "/api/promptai/story", { text, parts, ...(model ? { model } : {}) })).job;
   promptAi = async (idea: string, target: string, model: string | null, mode: string): Promise<string> =>
     (await this.request("POST", "/api/promptai", { idea, target, mode, ...(model ? { model } : {}) })).job;
   log = async (): Promise<string> => (await this.request("GET", "/api/log")).log ?? "";
@@ -504,8 +511,8 @@ export class ApiClient {
   rules = async () => parseRules(await this.request("GET", "/api/rules"));
   saveRules = async (lists: Record<string, string[]>, texts: Record<string, string>) => parseRules(await this.request("PUT", "/api/rules", { lists, texts }));
 
-  startStory = async (women: string, men: string, plot: string, notes: string, length: string, model: string | null) =>
-    parseStory(await this.request("POST", "/api/story", { women, men, plot, notes, length, ...(model ? { model } : {}) }));
+  startStory = async (women: string, men: string, plot: string, notes: string, length: string, model: string | null, title = "") =>
+    parseStory(await this.request("POST", "/api/story", { women, men, plot, notes, length, ...(model ? { model } : {}), ...(title ? { title } : {}) }));
   stories = async (): Promise<Story[]> => ((await this.request("GET", "/api/story")).stories ?? []).map(parseStory);
   story = async (id: string) => parseStory(await this.request("GET", `/api/story/${enc(id)}`));
   continueStory = async (id: string, length: string, notes: string, model: string | null) =>

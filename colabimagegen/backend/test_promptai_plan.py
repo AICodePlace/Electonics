@@ -58,5 +58,30 @@ class Plan(unittest.TestCase):
             promptai.check_obj("not a dict", "image", promptai.candidates("x", "image", CATALOG, "sex"))
 
 
+class StoryPlan(unittest.TestCase):
+    def test_parts_numbered_and_cleaned(self):
+        seen = []
+        out = promptai.check_story(json.dumps({"title": " A  night ", "women": "Anna, 34", "men": "",
+                                               "plot_parts": ["1. They meet at a bar", "Part 2: they dance", " "],
+                                               "notes": "slow", "length": "huge"}),
+                                   lambda *a: seen.append(a))
+        self.assertEqual(out["plot"], "1. They meet at a bar\n2. they dance")
+        self.assertEqual(out["title"], "A night")
+        self.assertEqual(out["length"], "medium")
+        self.assertEqual(len(seen), 1)
+
+    def test_fixed_part_count_in_schema(self):
+        _, schema = promptai.story_messages("two people meet", 4)
+        self.assertEqual(schema["properties"]["plot_parts"]["minItems"], 4)
+        _, auto = promptai.story_messages("two people meet", 0)
+        self.assertNotIn("minItems", auto["properties"]["plot_parts"])
+
+    def test_check_refusal_passes_through(self):
+        def no(*a):
+            raise promptai.PromptAIError("refused")
+        with self.assertRaises(promptai.PromptAIError):
+            promptai.check_story(json.dumps({"plot_parts": ["x"]}), no)
+
+
 if __name__ == "__main__":
     unittest.main()

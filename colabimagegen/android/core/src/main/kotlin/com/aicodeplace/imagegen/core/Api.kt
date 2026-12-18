@@ -358,12 +358,25 @@ data class PromptResult(
 }
 
 /** A chat reply (or a Prompt AI answer) as it is being written. */
-data class ChatJob(val status: String, val text: String, val progress: String, val error: String?, val result: PromptResult?) {
+data class ChatJob(val status: String, val text: String, val progress: String, val error: String?, val result: PromptResult?,
+                   val storyPlan: StoryPlan? = null) {
     val isDone get() = status == "done" || status == "error"
 
     companion object {
         fun parse(o: JSONObject) = ChatJob(o.optString("status"), o.optString("text"), o.optString("progress"),
-            o.str("error"), o.optJSONObject("result")?.let { PromptResult.parse(it) })
+            o.str("error"), o.optJSONObject("result")?.let { PromptResult.parse(it) },
+            o.optJSONObject("result")?.takeIf { it.has("plot") }?.let { StoryPlan.parse(it) })
+    }
+}
+
+/** Prompt AI's Story tab: the Story creator's fields, the plot as numbered parts. */
+data class StoryPlan(val title: String, val women: String, val men: String, val plot: String, val notes: String, val length: String) {
+    fun toJson(): JSONObject = JSONObject().put("title", title).put("women", women).put("men", men).put("plot", plot)
+        .put("notes", notes).put("length", length)
+    companion object {
+        fun parse(o: JSONObject) = StoryPlan(o.optString("title"), o.optString("women"), o.optString("men"),
+            o.optString("plot"), o.optString("notes"), o.optString("length").takeIf { it in setOf("short", "medium", "long") } ?: "medium")
+        fun fromJson(s: String?): StoryPlan? = try { s?.let { parse(JSONObject(it)) } } catch (_: Exception) { null }
     }
 }
 
@@ -835,6 +848,10 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun promptAi(idea: String, target: String, model: String?, mode: String = "sex"): String =
         request("POST", "/api/promptai", JSONObject().put("idea", idea).put("target", target).put("mode", mode)
             .apply { if (model != null) put("model", model) }).getString("job")
+    /** Prompt AI's Story tab: the reader's own words -> the Story creator's fields. -> chat job id */
+    fun promptStory(text: String, parts: Int, model: String?): String =
+        request("POST", "/api/promptai/story", JSONObject().put("text", text).put("parts", parts)
+            .apply { if (model != null) put("model", model) }).getString("job")
     fun log(): String = request("GET", "/api/log").optString("log")
 
     // -- events and Colab sessions
@@ -913,10 +930,10 @@ class ApiClient(baseUrl: String, private val key: String) {
             .put("texts", JSONObject().apply { texts.forEach { (k, v) -> put(k, v) } })))
 
     // -- stories: written on the server by a chat model
-    fun startStory(women: String, men: String, plot: String, notes: String, length: String, model: String?) = Story.parse(request(
+    fun startStory(women: String, men: String, plot: String, notes: String, length: String, model: String?, title: String = "") = Story.parse(request(
         "POST", "/api/story", JSONObject().put("women", women).put("men", men).put("plot", plot).put("notes", notes)
             .put("length", length)
-            .apply { if (model != null) put("model", model) }))
+            .apply { if (model != null) put("model", model); if (title.isNotBlank()) put("title", title) }))
     fun stories(): List<Story> = request("GET", "/api/story").optJSONArray("stories")?.let { a ->
         (0 until a.length()).map { Story.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun story(id: String) = Story.parse(request("GET", "/api/story/${enc(id)}"))

@@ -81,6 +81,7 @@ fun App(vm: AppViewModel) {
         CatalogScreen(vm, snack)
         return
     }
+    LaunchedEffect(vm.tab) { vm.rememberCreateKind(vm.tab) }
     LaunchedEffect(vm.tab) { if (vm.tab == Tab.GALLERY) { if (vm.gallery.isEmpty()) vm.refreshGallery() else vm.loadAlbums() } }
     BackHandler(enabled = vm.tab != Tab.SESSION) { vm.tab = Tab.SESSION }
 
@@ -116,7 +117,6 @@ fun App(vm: AppViewModel) {
                 listOf(
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
-                    Triple(Tab.VIDEO, "Video", Icons.Outlined.Movie),
                     Triple(Tab.PROMPT_AI, "Prompt", Icons.Outlined.Lightbulb),
                     Triple(Tab.MULTI, "Multi", Icons.Outlined.DynamicFeed),
                     Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
@@ -126,8 +126,15 @@ fun App(vm: AppViewModel) {
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
-                        selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST)),
-                        onClick = { if (t == Tab.GALLERY) vm.openFiles() else vm.tab = t }, alwaysShowLabel = labels,
+                        selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST)) ||
+                            (t == Tab.CREATE && vm.tab == Tab.VIDEO),
+                        onClick = {
+                            when {
+                                t == Tab.GALLERY -> vm.openFiles()
+                                t == Tab.CREATE -> if (vm.tab != Tab.CREATE && vm.tab != Tab.VIDEO) vm.tab = vm.createKind
+                                else -> vm.tab = t
+                            }
+                        }, alwaysShowLabel = labels,
                         icon = { Icon(icon, null) },
                         label = { Text(label, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall) },
                     )

@@ -1,6 +1,6 @@
 // Shared UI pieces: the web versions of the Android app's Common.kt helpers.
 import { ReactNode, useEffect, useState } from "react";
-import { LucideIcon, Zap, X, Loader2 } from "lucide-react";
+import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon } from "lucide-react";
 import { useApp, A } from "../store";
 import { LlmModel, isReady, llmBusy, llmReady } from "../api";
 
@@ -234,6 +234,17 @@ export function VideoPlayer({ name, className }: { name: string; className?: str
   return (
     <div className={"video-box " + (className ?? "")}>
       {err ? <p className="body white">{err}</p> : url ? <video src={url} autoPlay loop controls playsInline /> : <Spinner size={36} />}
+    </div>
+  );
+}
+
+
+/** Create's Photo / Video switch at the top of both screens: they share one bottom-bar icon. */
+export function MediaSwitch({ video }: { video: boolean }) {
+  return (
+    <div className="segmented">
+      <button className={!video ? "on" : ""} onClick={() => A.setCreateKind("CREATE")}><ImageIcon size={18} />Photo</button>
+      <button className={video ? "on" : ""} onClick={() => A.setCreateKind("VIDEO")}><Film size={18} />Video</button>
     </div>
   );
 }

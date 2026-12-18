@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
@@ -143,3 +146,18 @@ fun LoraName(name: String, words: List<String>, on: Boolean, modifier: Modifier 
 /** The prompt with one more comma-separated keyword at the end. */
 fun appendKeyword(prompt: String, word: String) =
     prompt.trimEnd().removeSuffix(",").let { if (it.isBlank()) word else "$it, $word" }
+
+
+/** Create's Photo / Video switch at the top of both screens: they share one bottom-bar icon. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun MediaSwitch(vm: com.aicodeplace.imagegen.AppViewModel, video: Boolean) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        SegmentedButton(!video, { vm.tab = com.aicodeplace.imagegen.Tab.CREATE },
+            SegmentedButtonDefaults.itemShape(0, 2),
+            icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Image, null) }) { Text("Photo") }
+        SegmentedButton(video, { vm.tab = com.aicodeplace.imagegen.Tab.VIDEO },
+            SegmentedButtonDefaults.itemShape(1, 2),
+            icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Movie, null) }) { Text("Video") }
+    }
+}

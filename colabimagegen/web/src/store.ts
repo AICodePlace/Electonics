@@ -5,7 +5,7 @@ import {
   PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
   framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
   splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
-  CastMember, Template, Preset, Album, Plan, PlanItem, planRunning,
+  CastMember, Template, Preset, Album, Plan, PlanItem, planRunning, StoryPlan, parseStoryPlan,
 } from "./api";
 import { Character, STARTER, systemPrompt } from "./characters";
 
@@ -65,6 +65,7 @@ interface S {
   /** Chat tab: "roleplay" (a character, with its persona, scenario, names and first message) or "plain" (only the messages). */
   chatMode: ChatMode;
   aiIdea: string; aiTarget: string; aiModel: string | null; aiAutoSend: boolean; aiBusy: boolean; aiStatus: string; aiResult: PromptResult | null;
+  stText: string; stParts: number; stBusy: boolean; stStatus: string; stPlan: StoryPlan | null; createKind: string;
   aiTab: string; cxIdea: string; cxMulti: boolean; cxCount: number; cxPer: number; plan: Plan | null; planItems: PlanItem[]; planBatch: string | null;
   videoDraft: VideoDraft; videoJob: Job | null; videoResult: string | null;
   resumed: boolean;
@@ -99,6 +100,8 @@ export const useApp = create<S>(() => ({
   replying: false, replyText: "", replyStatus: "",
   aiIdea: load("ai_idea", ""), aiTarget: load("ai_target", "image"), aiModel: load("ai_model", null), aiAutoSend: load("ai_auto", true),
   aiBusy: false, aiStatus: "", aiResult: null,
+  stText: load("st_text", ""), stParts: load("st_parts", 0), stBusy: false, stStatus: "", stPlan: load<StoryPlan | null>("st_plan", null),
+  createKind: load("create_kind", "CREATE"),
   aiTab: load("ai_tab", "simple"), cxIdea: load("cx_idea", ""), cxMulti: load("cx_multi", true), cxCount: load("cx_count", 10), cxPer: load("cx_per", 1),
   plan: null, planItems: load("cx_items", []), planBatch: null,
   videoDraft: { ...EMPTY_VDRAFT, ...load<Partial<VideoDraft>>("vdraft", {}) }, videoJob: null, videoResult: null,
@@ -556,6 +559,53 @@ export const A = {
       } catch (e) { say(errorText(e)); } finally { set({ aiBusy: false, aiStatus: "" }); }
     })();
   },
+  // -- Prompt AI, Story tab: the reader's words -> the Story creator's fields
+  updateSt(p: Partial<Pick<S, "stText" | "stParts">>) { set(p); const s = get(); save("st_text", s.stText); save("st_parts", s.stParts); },
+  planStory() {
+    const s = get();
+    if (!s.stText.trim()) return say("Write what the story should be about first.");
+    if (!isReady(s.state)) return say("Start the GPU session first.");
+    if (s.stBusy) return;
+    const m = currentPromptModel();
+    if (!m) return say("There is no prompt model on the server.");
+    const loading = `loading ${m.name} (first time: a few minutes)`;
+    set({ stBusy: true, stStatus: llmReady(m) ? "planning the story" : loading });
+    (async () => {
+      try {
+        const id = await call((c) => c.promptStory(s.stText, s.stParts, m.name));
+        for (;;) {
+          await sleep(1200);
+          const j = await patient((t) => set({ stStatus: t }), (c) => c.chatJob(id));
+          set({ stStatus: j.progress === "loading model" ? loading : j.text ? `planning the story (${j.text.length} characters)` : get().stStatus });
+          if (chatDone(j)) {
+            if (j.status === "error" || !j.raw) say(j.error ?? "Prompt AI failed: try again.");
+            else { const p = parseStoryPlan(j.raw); set({ stPlan: p }); save("st_plan", p); }
+            break;
+          }
+        }
+        try { setLlms(await call((c) => c.llms())); } catch { /* keep */ }
+      } catch (e) { say(errorText(e)); } finally { set({ stBusy: false, stStatus: "" }); }
+    })();
+  },
+  /** Fills the Story tab with the plan; write: start writing it right away (with its title). */
+  useStoryPlan(write: boolean) {
+    const p = get().stPlan;
+    if (!p) return;
+    A.updateStory("storyWomen", p.women); A.updateStory("storyMen", p.men); A.updateStory("storyPlot", p.plot);
+    A.updateStory("storyNotes", p.notes); A.updateStory("storyLength", p.length);
+    if (!write) { set({ tab: "STORY" }); return say("The Story tab is filled in: check it and tap Write."); }
+    action(async () => {
+      const s = get();
+      if (!isReady(s.state)) return say("Start the GPU session first.");
+      const st = await call((c) => c.startStory(p.women, p.men, p.plot, p.notes, p.length, currentChatModel()?.name ?? null, p.title));
+      set({ stories: [st, ...get().stories.filter((x) => x.id !== st.id)], openStory: st, tab: "STORY" });
+      say(`Writing "${st.title}" with ${st.model}: you can close the page and come back.`);
+    });
+  },
+  editStoryPlan(p: StoryPlan) { set({ stPlan: p }); save("st_plan", p); },
+  /** Create's Photo / Video switch: both live under one bottom-bar icon. */
+  setCreateKind(k: "CREATE" | "VIDEO") { save("create_kind", k); set({ createKind: k, tab: k }); },
+
   // -- Prompt AI, Complex tab
   updateCx(p: Partial<Pick<S, "aiTab" | "cxIdea" | "cxMulti" | "cxCount" | "cxPer">>) {
     set(p);

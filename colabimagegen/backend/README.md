@@ -143,6 +143,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET · PUT | `/api/rules` `{lists?: {id: [words]}, texts?: {id: text}}` | the content checks' built-in words (read only) and the owner's words and extra instructions; see [`../docs/CHECKS.md`](../docs/CHECKS.md) |
 | POST | `/api/promptai` `{idea, target: image\|video, model?, mode?: sex\|bdsm\|horror}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused; it uses only LoRAs of the mode (and `any`), sex and BDSM modes refuse blood, torture, killing and non-consent, and horror mode refuses sexual content |
 | POST | `/api/promptai/plan` `{idea, target, count: 1-30, model?, mode?}` | Complex tab: plans `count` variations of the idea, then writes each prompt with longer guidance. `GET /api/promptai/plan/{id}`: `{status: planning\|writing\|done\|error\|cancelled, progress, variations, items: [Prompt AI results + idea], errors, error}`; `POST …/{id}/cancel` |
+| POST | `/api/promptai/story` `{text, parts?: 0 (auto) or 2-12, model?}` | Story tab: the reader's own words become the Story creator's fields; the chat job's `result`: `{title, women, men, plot (numbered parts), notes, length}`. `POST /api/story` takes an optional `title` |
 
 ### Stuck Colab calls
 The Colab CLI sometimes sends code to the VM and never gets an answer; the next call usually works.

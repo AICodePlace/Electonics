@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
@@ -44,19 +45,27 @@ import com.aicodeplace.imagegen.AppViewModel
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PromptAiScreen(vm: AppViewModel) {
-    val complex = vm.aiTab == "complex"
+    val stories = vm.mode != "horror"
+    val sub = if (vm.aiTab == "story" && !stories) "simple" else vm.aiTab
+    val n = if (stories) 3 else 2
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         GpuNeeded(vm, "Prompt AI")
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            SegmentedButton(!complex, { vm.updateCx(tab = "simple") }, SegmentedButtonDefaults.itemShape(0, 2),
-                icon = { Icon(Icons.Outlined.Lightbulb, null) }) { Text("Simple") }
-            SegmentedButton(complex, { vm.updateCx(tab = "complex") }, SegmentedButtonDefaults.itemShape(1, 2),
-                icon = { Icon(Icons.Outlined.AutoAwesome, null) }) { Text("Complex") }
+            SegmentedButton(sub == "simple", { vm.updateCx(tab = "simple") }, SegmentedButtonDefaults.itemShape(0, n),
+                icon = { Icon(Icons.Outlined.Lightbulb, null) }) { Text("Simple", maxLines = 1) }
+            SegmentedButton(sub == "complex", { vm.updateCx(tab = "complex") }, SegmentedButtonDefaults.itemShape(1, n),
+                icon = { Icon(Icons.Outlined.AutoAwesome, null) }) { Text("Complex", maxLines = 1) }
+            if (stories) SegmentedButton(sub == "story", { vm.updateCx(tab = "story") }, SegmentedButtonDefaults.itemShape(2, n),
+                icon = { Icon(Icons.AutoMirrored.Outlined.MenuBook, null) }) { Text("Story", maxLines = 1) }
         }
-        if (complex) ComplexPrompt(vm) else SimplePrompt(vm)
+        when (sub) {
+            "complex" -> ComplexPrompt(vm)
+            "story" -> StoryPrompt(vm)
+            else -> SimplePrompt(vm)
+        }
         LlmModelCard(
             vm, "Prompt model", vm.llmsFor("prompt"), vm.currentPromptModel,
             "Small enough to run beside images and videos. It loads by itself the first time you write a prompt " +
@@ -176,6 +185,54 @@ private fun ComplexPrompt(vm: AppViewModel) {
                     else "Finished: $made of ${batch.items.size} made" + (if (failed > 0) " ($failed failed)." else "."),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** Story: the reader writes what they want in their own words; the AI fills in the Story creator for them. */
+@Composable
+private fun StoryPrompt(vm: AppViewModel) {
+    val ready = vm.state?.isReady == true
+    val p = vm.stPlan
+    OutlinedTextField(
+        vm.stText, { vm.updateSt(text = it) }, Modifier.fillMaxWidth(), minLines = 8,
+        label = { Text("What should the story be?") },
+        placeholder = { Text("Who the characters are, how they meet, what happens and how it ends. Write as much as you like, in your own words.") },
+        supportingText = { Text("The AI turns it into the Story tab's characters and a plot of numbered parts, which the story then follows part by part.") },
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Parts", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+        listOf(0, 3, 4, 5, 6, 8).forEach { k ->
+            androidx.compose.material3.FilterChip(vm.stParts == k, { vm.updateSt(parts = k) }, { Text(if (k == 0) "Auto" else "$k") },
+                Modifier.padding(start = 4.dp))
+        }
+    }
+    Button({ vm.planStory() }, Modifier.fillMaxWidth().height(56.dp), enabled = ready && vm.stText.isNotBlank() && !vm.stBusy) {
+        IconLabel(Icons.Outlined.AutoFixHigh, if (vm.stBusy) "Planning…" else if (p != null) "Plan it again" else "Plan the story",
+            style = MaterialTheme.typography.titleMedium)
+    }
+    if (vm.stBusy) {
+        Text(vm.stStatus.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    if (p != null && !vm.stBusy) SectionCard("The story plan (edit anything)") {
+        OutlinedTextField(p.title, { vm.editStoryPlan(p.copy(title = it)) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") })
+        OutlinedTextField(p.women, { vm.editStoryPlan(p.copy(women = it)) }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Women") })
+        OutlinedTextField(p.men, { vm.editStoryPlan(p.copy(men = it)) }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Men") })
+        OutlinedTextField(p.plot, { vm.editStoryPlan(p.copy(plot = it)) }, Modifier.fillMaxWidth(), minLines = 5, label = { Text("Plot, part by part") })
+        OutlinedTextField(p.notes, { vm.editStoryPlan(p.copy(notes = it)) }, Modifier.fillMaxWidth(), minLines = 2, label = { Text("Style and tone") })
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Length", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            listOf("short", "medium", "long").forEach { l ->
+                androidx.compose.material3.FilterChip(p.length == l, { vm.editStoryPlan(p.copy(length = l)) },
+                    { Text(l.replaceFirstChar { it.uppercase() }) }, Modifier.padding(start = 4.dp))
+            }
+        }
+        Button({ vm.useStoryPlan(true) }, Modifier.fillMaxWidth().height(56.dp), enabled = ready && !vm.actionBusy) {
+            IconLabel(Icons.Outlined.Edit, "Write the story", style = MaterialTheme.typography.titleMedium)
+        }
+        OutlinedButton({ vm.useStoryPlan(false) }, Modifier.fillMaxWidth()) {
+            IconLabel(Icons.AutoMirrored.Outlined.MenuBook, "Open it in the Story tab")
         }
     }
 }

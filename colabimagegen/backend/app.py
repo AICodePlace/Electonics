@@ -818,12 +818,14 @@ def _story_view(s, text=True):
 @app.post("/api/story", dependencies=[Depends(auth)])
 def start_story(body: dict = Body(...)):
     """{women, men, plot, notes?: extra instructions, length: short|medium|long (or words), model?: a chat
-    model} -> the story. It is planned, then written in parts; follow
+    model, title?} -> the story. It is planned, then written in parts; follow
     GET /api/story/{id}. Starts the chat model if it is off (that frees the GPU of the image model)."""
     _need_gpu()
     women, men, plot, notes = (str(body.get(k) or "") for k in ("women", "men", "plot", "notes"))
     try:
         story.check(women, men, plot, notes)
+        if str(body.get("title") or "").strip():
+            story.check("", "", str(body["title"]))
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
     return _story_view(_create_story(women, men, plot, notes, body))
@@ -836,7 +838,8 @@ def _create_story(women, men, plot, notes, body, **extra):
     name = _story_writer(body.get("model"))
     sid = uuid.uuid4().hex[:10]
     s = STORIES[sid] = {
-        "id": sid, "created": time.time(), "status": "waiting", "title": story.title_of(plot, women, men),
+        "id": sid, "created": time.time(), "status": "waiting",
+        "title": " ".join(str(body.get("title") or "").split())[:120] or story.title_of(plot, women, men),
         "women": women, "men": men, "plot": plot, "notes": notes, "length": length, "words": words,
         "model": name, "part": 0,
         "parts": len(own) or story.parts(words), "progress": "", "text": "", "error": None, "cancel": False,
@@ -1928,6 +1931,31 @@ def _run_plan(pid):
             traceback.print_exc()
         p.update(status="error", error=str(e)[:300])
     p["progress"] = ""
+
+
+@app.post("/api/promptai/story", dependencies=[Depends(auth)])
+def prompt_story(body: dict = Body(...)):
+    """{text: what the reader wants, in their words, parts?: 0 (the AI decides) or 2-12, model?: prompt model}
+    -> {job}. The finished job's result: {title, women, men, plot (numbered parts), notes, length} for the
+    Story tab."""
+    _need_gpu()
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "Write what the story should be about first.")
+    try:
+        story.check("", "", text)  # the same rules as for a story
+        parts = int(body.get("parts") or 0)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "parts must be a number.")
+    llms = {m["name"]: m for m in llm_view()}
+    name = body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    if name not in llms:
+        raise HTTPException(400, "Unknown prompt model.")
+    messages, schema = promptai.story_messages(text[:6000], parts)
+    return _start_chat(name, messages, {"temperature": 0.8, "num_predict": 1800}, schema,
+                       after=lambda t: promptai.check_story(t, story.check))
 
 
 # ------------------------------------------------------------ LoRA training

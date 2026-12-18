@@ -1190,6 +1190,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Put Prompt AI's answer into the Create or Video tab: prompt, model, LoRAs, shape (and length). */
+    // -- Prompt AI, Story tab: the reader's own words -> the Story creator's fields
+    var stText by mutableStateOf(prefs.getString("st_text", "") ?: "")
+        private set
+    var stParts by mutableStateOf(prefs.getInt("st_parts", 0))
+        private set
+    var stBusy by mutableStateOf(false)
+        private set
+    var stStatus by mutableStateOf("")
+        private set
+    var stPlan by mutableStateOf(com.aicodeplace.imagegen.core.StoryPlan.fromJson(prefs.getString("st_plan", null)))
+        private set
+    fun updateSt(text: String = stText, parts: Int = stParts) {
+        stText = text; stParts = parts
+        prefs.edit().putString("st_text", text).putInt("st_parts", parts).apply()
+    }
+    fun editStoryPlan(p: com.aicodeplace.imagegen.core.StoryPlan) { stPlan = p; prefs.edit().putString("st_plan", p.toJson().toString()).apply() }
+    fun planStory() {
+        if (stText.isBlank()) return say("Write what the story should be about first.")
+        if (state?.isReady != true) return say("Start the GPU session first.")
+        if (stBusy) return
+        val m = currentPromptModel ?: return say("There is no prompt model on the server.")
+        val loading = "loading ${m.name} (first time: a few minutes)"
+        stBusy = true; stStatus = if (m.isReady) "planning the story" else loading
+        viewModelScope.launch {
+            try {
+                val id = call { it.promptStory(stText, stParts, m.name) }
+                while (true) {
+                    kotlinx.coroutines.delay(1200)
+                    val j = patient({ stStatus = it }) { it.chatJob(id) }
+                    stStatus = when {
+                        j.progress == "loading model" -> loading
+                        j.text.isNotEmpty() -> "planning the story (${j.text.length} characters)"
+                        else -> stStatus
+                    }
+                    if (j.isDone) {
+                        val p = j.storyPlan
+                        if (j.status == "error" || p == null) say(j.error ?: "Prompt AI failed: try again.") else editStoryPlan(p)
+                        break
+                    }
+                }
+            } catch (e: Exception) { say(errorText(e)) } finally { stBusy = false; stStatus = "" }
+        }
+    }
+    /** Fills the Story tab with the plan; write: starts writing it right away, with its title. */
+    fun useStoryPlan(write: Boolean) {
+        val p = stPlan ?: return
+        updateStoryWomen(p.women); updateStoryMen(p.men); updateStoryPlot(p.plot); updateStoryNotes(p.notes); updateStoryLength(p.length)
+        if (!write) { tab = Tab.STORY; say("The Story tab is filled in: check it and tap Write."); return }
+        action {
+            if (state?.isReady != true) return@action say("Start the GPU session first.")
+            val st = call { it.startStory(p.women, p.men, p.plot, p.notes, p.length, currentChatModel?.name, p.title) }
+            stories = listOf(st) + stories.filter { it.id != st.id }
+            openStory = st
+            tab = Tab.STORY
+            watch(WatchItem("story", st.id, st.title))
+            say("Writing \"${st.title}\" with ${st.model}: you can close the app and come back.")
+        }
+    }
+
+    /** Create's Photo / Video switch: both live under one bottom-bar icon, which reopens the last one used. */
+    var createKind by mutableStateOf(if (prefs.getString("create_kind", "CREATE") == "VIDEO") Tab.VIDEO else Tab.CREATE)
+        private set
+    fun rememberCreateKind(t: Tab) {
+        if (t != Tab.CREATE && t != Tab.VIDEO || t == createKind) return
+        createKind = t; prefs.edit().putString("create_kind", t.name).apply()
+    }
+
     // -- Prompt AI, Complex tab: many different prompts from one idea, then make them all
     var aiTab by mutableStateOf(prefs.getString("ai_tab", "simple") ?: "simple")
         private set

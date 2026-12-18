@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, Play, RefreshCw, Sparkles, Square, Wand2, X } from "lucide-react";
+import { BookOpen, Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, PenLine, Play, RefreshCw, Sparkles, Square, Wand2, X } from "lucide-react";
 import { useApp, A, currentPromptModel, say } from "../store";
 import { isReady, planRunning } from "../api";
 import { Btn, Card, Chip, Chips, Field, GpuNeeded, LlmModelCard, Progress, Slider, Switch } from "./common";
@@ -8,15 +8,17 @@ import { cap } from "./CreateScreen";
 /** Prompt AI: describe an idea, get a finished prompt with the right model and LoRAs, sent to Create or Video. */
 export function PromptAiScreen() {
   const st = useApp();
-  const complex = st.aiTab === "complex";
+  const stories = st.mode !== "horror";
+  const sub = st.aiTab === "story" && !stories ? "simple" : st.aiTab;
   return (
     <div className="page">
       <GpuNeeded what="Prompt AI" />
       <div className="segmented" role="tablist">
-        <button role="tab" className={!complex ? "on" : ""} onClick={() => A.updateCx({ aiTab: "simple" })}><Lightbulb size={18} />Simple</button>
-        <button role="tab" className={complex ? "on" : ""} onClick={() => A.updateCx({ aiTab: "complex" })}><Sparkles size={18} />Complex</button>
+        <button role="tab" className={sub === "simple" ? "on" : ""} onClick={() => A.updateCx({ aiTab: "simple" })}><Lightbulb size={18} />Simple</button>
+        <button role="tab" className={sub === "complex" ? "on" : ""} onClick={() => A.updateCx({ aiTab: "complex" })}><Sparkles size={18} />Complex</button>
+        {stories && <button role="tab" className={sub === "story" ? "on" : ""} onClick={() => A.updateCx({ aiTab: "story" })}><BookOpen size={18} />Story</button>}
       </div>
-      {complex ? <ComplexPrompt /> : <SimplePrompt />}
+      {sub === "complex" ? <ComplexPrompt /> : sub === "story" ? <StoryPrompt /> : <SimplePrompt />}
       <LlmModelCard title="Prompt model" models={(st.state?.llms ?? []).filter((m) => m.role === "prompt")} current={currentPromptModel(st)}
         note="Small enough to run beside images and videos. It loads by itself the first time you write a prompt (a few minutes); Stop frees its GPU memory. The bigger one writes better prompts."
         onPick={(n) => A.updateAi({ aiModel: n })} />
@@ -102,6 +104,39 @@ function ComplexPrompt() {
           : `Finished: ${made} of ${batch.items.length} made${batch.items.some((x) => x.status === "error") ? ` (${batch.items.filter((x) => x.status === "error").length} failed)` : ""}.`}</p>}
       </Card>}
     </>}
+  </>;
+}
+
+/** Story: the reader writes what they want in their own words; the AI fills in the Story creator for them. */
+function StoryPrompt() {
+  const st = useApp();
+  const ready = isReady(st.state);
+  const p = st.stPlan;
+  const edit = (k: keyof NonNullable<typeof p>, v: string) => p && A.editStoryPlan({ ...p, [k]: v });
+  return <>
+    <Field label="What should the story be?" rows={9} value={st.stText} onChange={(v) => A.updateSt({ stText: v })}
+      placeholder={"Who the characters are, how they meet, what happens and how it ends. Write as much as you like, in your own words.\n\n" +
+        "e.g. Anna (34, dark hair, shy) and her new neighbour Mark (38). They keep meeting at the pool, flirt, and one evening she invites him in…"}
+      hint="The AI turns it into the Story tab's characters and a plot of numbered parts, which the story then follows part by part." />
+    <div className="row nowrap">
+      <span className="label grow">Parts</span>
+      <Chips>{[0, 3, 4, 5, 6, 8].map((n) => <Chip key={n} on={st.stParts === n} onClick={() => A.updateSt({ stParts: n })}>{n ? n : "Auto"}</Chip>)}</Chips>
+    </div>
+    <Btn big full icon={Wand2} disabled={!ready || !st.stText.trim() || st.stBusy} onClick={() => A.planStory()}>{st.stBusy ? "Planning…" : p ? "Plan it again" : "Plan the story"}</Btn>
+    {st.stBusy && <><p className="body">{cap(st.stStatus)}</p><Progress /></>}
+    {p && !st.stBusy && <Card title="The story plan (edit anything)">
+      <Field label="Title" value={p.title} onChange={(v) => edit("title", v)} />
+      <Field label="Women" rows={3} value={p.women} onChange={(v) => edit("women", v)} />
+      <Field label="Men" rows={3} value={p.men} onChange={(v) => edit("men", v)} />
+      <Field label="Plot, part by part" rows={8} value={p.plot} onChange={(v) => edit("plot", v)} />
+      <Field label="Style and tone" rows={2} value={p.notes} onChange={(v) => edit("notes", v)} />
+      <div className="row nowrap">
+        <span className="label grow">Length</span>
+        <Chips>{(["short", "medium", "long"] as const).map((l) => <Chip key={l} on={p.length === l} onClick={() => edit("length", l)}>{cap(l)}</Chip>)}</Chips>
+      </div>
+      <Btn big full icon={PenLine} disabled={!ready || st.actionBusy} onClick={() => A.useStoryPlan(true)}>Write the story</Btn>
+      <Btn kind="outlined" full icon={BookOpen} onClick={() => A.useStoryPlan(false)}>Open it in the Story tab</Btn>
+    </Card>}
   </>;
 }
 

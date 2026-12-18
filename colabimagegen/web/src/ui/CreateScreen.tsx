@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Dices, Layers, Sparkles, Zap } from "lucide-rea
 import { useApp, A, createModel } from "../store";
 import { SIZE_PRESETS, archOf, familyLabel, familyOf, imageModelsIn, isReady, jobFinished, lorasFor, modeLabel, presetSize } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
+import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
 
 export function CreateScreen() {
   const s = useApp((x) => x.state);
@@ -24,6 +24,7 @@ export function CreateScreen() {
 
   return (
     <div className="page">
+      <MediaSwitch video={false} />
       {!isReady(s) && (
         <Card>
           <p className="body">{s?.state === "starting" ? "The GPU is still starting. You can write your prompt meanwhile." : "The GPU is not running."}</p>

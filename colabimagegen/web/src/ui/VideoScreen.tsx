@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Dices, Film, Image as ImageIcon, Images, Layers
 import { useApp, A } from "../store";
 import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, videoModelsIn, videoShape } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
+import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
 import { cap } from "./CreateScreen";
 
 const LENGTHS = [2, 3, 4, 5];
@@ -29,6 +29,7 @@ export function VideoScreen() {
 
   return (
     <div className="page">
+      <MediaSwitch video={true} />
       {!isReady(s) && (
         <Card>
           <p className="body">{s?.state === "starting" ? "The GPU is still starting. You can write your prompt meanwhile." : "The GPU is not running."}</p>

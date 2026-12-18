@@ -325,3 +325,53 @@ def check_plan(text, count, mode, idea):
     while len(out) < count:
         out.append(idea.strip())
     return out
+
+
+# ---------------------------------------------------------------- Story tab
+# The reader writes freely what they want (characters, what happens); the prompt model turns it into the Story
+# creator's fields, with the plot as numbered parts so the story follows them. story.check() applies to the text
+# and to the answer, like when a story is started.
+STORY_LENGTHS = ("short", "medium", "long")
+
+
+def story_messages(text, parts=0):
+    """Messages and schema to turn the reader's text into {title, women, men, plot_parts, notes, length}."""
+    n = max(0, min(12, int(parts or 0)))
+    count = f"exactly {n}" if n else "3 to 8 (more for a longer story)"
+    system = (
+        "You help a reader set up an erotic story about consenting adults (all 21+). They wrote what they want in "
+        "their own words. Turn it into the story writer's form, keeping everything they asked for and inventing "
+        "only what they left open, in the same spirit:\n"
+        "- women: each woman, one line each: name, age (21+), looks, personality, what she wants. Empty if none.\n"
+        "- men: each man, the same way. Empty if none.\n"
+        f"- plot_parts: {count} parts in order, one line each (20 to 50 words): where it happens and exactly what "
+        "happens in that part, so the story moves forward step by step to the ending the reader wants.\n"
+        "- notes: the tone, point of view, pace and style the reader asked for (or that suits it), one or two lines.\n"
+        "- length: short, medium or long, from what the reader asked (medium if they did not say).\n"
+        "- title: a short title, 2 to 6 words.\n"
+        "Write in the reader's language. Answer with JSON only.")
+    plot_items = {"type": "array", "items": {"type": "string"}}
+    if n:
+        plot_items.update(minItems=n, maxItems=n)
+    schema = {"type": "object", "properties": {
+        "title": {"type": "string"}, "women": {"type": "string"}, "men": {"type": "string"},
+        "plot_parts": plot_items, "notes": {"type": "string"},
+        "length": {"type": "string", "enum": list(STORY_LENGTHS)}},
+        "required": ["title", "women", "men", "plot_parts", "notes", "length"]}
+    return [{"role": "system", "content": system}, {"role": "user", "content": text.strip()}], schema
+
+
+def check_story(text, check):
+    """The answer as the Story tab's fields: {title, women, men, plot (numbered lines), notes, length}.
+    check: story.check, which raises for what stories may not contain."""
+    r = parse_json(text)
+    clean = lambda v: "\n".join(" ".join(x.split()) for x in str(v or "").splitlines() if x.strip())
+    parts = [" ".join(str(p).split()) for p in r.get("plot_parts") or [] if str(p).strip()][:12]
+    parts = [re.sub(r"^(part\s*)?\d+[.):]\s*", "", p, flags=re.I) for p in parts]
+    if not parts:
+        raise PromptAIError("The AI returned no plot: try again.")
+    out = {"title": " ".join(str(r.get("title") or "").split())[:80], "women": clean(r.get("women")),
+           "men": clean(r.get("men")), "plot": "\n".join(f"{i}. {p}" for i, p in enumerate(parts, 1)),
+           "notes": clean(r.get("notes")), "length": r.get("length") if r.get("length") in STORY_LENGTHS else "medium"}
+    check(out["women"], out["men"], out["plot"], out["notes"])
+    return out
