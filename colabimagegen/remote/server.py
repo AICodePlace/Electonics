@@ -305,7 +305,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 4
+SERVER_VERSION = 5
 
 
 class Engine:
@@ -439,6 +439,8 @@ class Engine:
         if LLM.exclusive:
             raise RuntimeError(f"The chat model {LLM.exclusive} is using the whole GPU: stop it in the Chat tab "
                                "to make images or videos.")
+        if TRAIN.busy():
+            raise RuntimeError("A LoRA is training on the GPU: wait for it or stop it (GPU tab → Train).")
         with self.lock:
             try:
                 want = params.get("model") or self.model or CFG["default_model"]
@@ -611,6 +613,108 @@ def _ensure_video_packages():
 
 
 ENGINE = Engine()
+
+
+# ---------------------------------------------------------------- LoRA training
+class Trainer:
+    """One LoRA training at a time, in its own process (train_lora.py), with the image model unloaded."""
+
+    def __init__(self):
+        self.job = None  # {id, name, state, ...}
+        self.proc = None
+        self.lock = threading.Lock()
+
+    def busy(self):
+        return bool(self.job) and self.job.get("status") in ("preparing", "loading", "caching", "training", "saving")
+
+    def view(self):
+        if not self.job:
+            return None
+        j = dict(self.job)
+        st = Path(j.pop("status_file", ""))
+        if j.get("status") not in ("preparing",) and st.is_file():
+            try:
+                j.update(json.loads(st.read_text()))
+            except ValueError:
+                pass
+        if self.proc is not None and self.proc.poll() is not None and j.get("status") not in (
+                "done", "error", "cancelled"):
+            j.update(status="error", error=j.get("error") or "The trainer stopped: " + _tail(self.job["log"]))
+        if j.get("status") in ("done", "error", "cancelled"):
+            self.job["status"] = j["status"]  # settled: GPU free again
+        j.pop("log", None)
+        return j
+
+    def start(self, body):
+        with self.lock:
+            if self.busy():
+                raise RuntimeError("A LoRA is already training.")
+            if LLM.exclusive:
+                raise RuntimeError(f"{LLM.exclusive} is using the whole GPU: stop it in the Chat tab first.")
+            model = body["model"]
+            m = CFG["models"].get(model)
+            if not m or m.get("arch", "sdxl") != "sdxl":
+                raise ValueError("Train on an SDXL, Pony or Illustrious model.")
+            tid = _safe(body["id"])
+            home = BASE / "train" / tid
+            if home.exists():
+                shutil.rmtree(home)
+            (home / "data").mkdir(parents=True)
+            shutil.unpack_archive(body["zip"], home / "data")
+            out = LORAS_DIR / f"{_safe(body['name'])}.safetensors"
+            self.job = {"id": body["id"], "name": body["name"], "status": "preparing", "step": 0,
+                        "total": int(body["steps"]), "out": str(out), "status_file": str(home / "status.json"),
+                        "log": str(home / "train.log"), "started": time.time()}
+            threading.Thread(target=self._run, args=(body, m, home, out), daemon=True).start()
+            return self.view()
+
+    def _run(self, body, m, home, out):
+        try:
+            self.job["progress"] = "downloading the model"
+            src = m["source"]
+            path = str(fetch(src, MODELS_DIR, body["model"])) if _is_file_source(src) else src
+            with ENGINE.lock:  # wait for an image in progress, then free the GPU
+                ENGINE.unload()
+            self.job.pop("progress", None)
+            job = {"model_path": path, "vae": m.get("vae"), "data": str(home / "data"), "out": str(out),
+                   "status": self.job["status_file"], "steps": int(body["steps"]), "rank": int(body.get("rank", 16)),
+                   "lr": float(body.get("lr", 1e-4)), "resolution": int(body.get("resolution", 1024)),
+                   "save_every": int(body.get("save_every") or 0)}
+            (home / "job.json").write_text(json.dumps(job))
+            if out.exists():
+                out.unlink()
+            self.job["status"] = "loading"
+            self.proc = subprocess.Popen([sys.executable, str(BASE / "train_lora.py"), str(home / "job.json")],
+                                         cwd=str(BASE), stdout=open(self.job["log"], "a"), stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, env=self._env())
+            self.proc.wait()
+        except Exception as e:
+            traceback.print_exc()
+            self.job.update(status="error", error=str(e)[:300])
+        finally:
+            ENGINE.last_activity = time.time()
+
+    @staticmethod
+    def _env():
+        env = {k: v for k, v in os.environ.items() if k != "HF_TOKEN"}
+        if HF_TOKEN:  # the newest token (the backend can change it while running)
+            env["HF_TOKEN"] = HF_TOKEN
+        return env
+
+    def cancel(self):
+        if self.job and self.busy():
+            Path(self.job["status_file"]).parent.joinpath("cancel").touch()
+        return self.view()
+
+
+def _tail(path, n=600):
+    try:
+        return Path(path).read_text()[-n:]
+    except OSError:
+        return "no log"
+
+
+TRAIN = Trainer()
 TUNNEL = {"url": None}
 
 
@@ -835,7 +939,8 @@ def api_status():
             "loras": {k: {"arch": v.get("arch", "sdxl"), "default_weight": v.get("default_weight", 1.0)}
                       for k, v in CFG["loras"].items()},
             "default_model": CFG["default_model"], "defaults": CFG["defaults"],
-            "idle_seconds": 0 if ENGINE.status.startswith(("generating", "loading")) else
+            "train": TRAIN.view(),
+            "idle_seconds": 0 if ENGINE.status.startswith(("generating", "loading")) or TRAIN.busy() else
             int(time.time() - ENGINE.last_activity),
             "schedulers": list(SCHEDULERS), "llm": LLM.view(), "server_version": SERVER_VERSION,
             "downloads": PREFETCH.view(), "on_disk": PREFETCH.on_disk_list(),
@@ -882,8 +987,29 @@ def api_job(job: str, wait: float = 0):
         time.sleep(0.25)
 
 
+@api.post("/train/start")
+def api_train_start(body: dict = Body(...)):
+    """{id, name, model, zip: the dataset on this VM, steps, rank?, lr?, resolution?} -> the training."""
+    try:
+        return {"train": TRAIN.start(body)}
+    except (ValueError, RuntimeError, KeyError) as e:
+        return {"error": str(e)}
+
+
+@api.get("/train/status")
+def api_train_status():
+    return {"train": TRAIN.view()}
+
+
+@api.post("/train/cancel")
+def api_train_cancel():
+    return {"train": TRAIN.cancel()}
+
+
 @api.post("/llm/start")
 def api_llm_start(body: dict = Body(...)):
+    if TRAIN.busy():
+        return {"state": "error", "error": "A LoRA is training on the GPU: wait for it or stop it first."}
     try:
         return LLM.start(body["name"])
     except (ValueError, RuntimeError) as e:

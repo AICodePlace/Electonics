@@ -151,6 +151,7 @@ def write_remote_files():
     files = {
         f"{REMOTE_HOME}/server.py": (HERE / "remote" / "server.py").read_bytes(),
         f"{REMOTE_HOME}/bootstrap.sh": (HERE / "remote" / "bootstrap.sh").read_bytes(),
+        f"{REMOTE_HOME}/train_lora.py": (HERE / "remote" / "train_lora.py").read_bytes(),
         f"{REMOTE_HOME}/config.json": config,
     }
     payload = {k: base64.b64encode(v).decode() for k, v in files.items()}

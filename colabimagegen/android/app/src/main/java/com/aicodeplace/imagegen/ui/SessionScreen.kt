@@ -91,61 +91,15 @@ fun SessionScreen(vm: AppViewModel) {
                 Text(it, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        StatusCard(s)
-        if (s?.stuck == true) StuckCard(vm, s)
-
-        when (s?.state) {
-            "ready" -> ReadyActions(vm, s, onStop = { confirmStop = true })
-            "starting" -> OutlinedButton(
-                onClick = { confirmStop = true }, modifier = Modifier.fillMaxWidth(), enabled = !vm.actionBusy,
-            ) { IconLabel(Icons.Outlined.Cancel, "Cancel and delete the session") }
-            "stopping" -> {}
-            null -> {}
-            else -> StartCard(vm, s)
-        }
-
-        if (s?.isReady == true) DownloadCard(vm, s)
-
-        ColabSessionsCard(vm, onDelete = { confirmDelete = it }, onJoin = { confirmJoin = it })
-
-        if (s != null) {
-            SectionCard("Models & LoRAs", icon = Icons.Outlined.Layers) {
-                if (s.isReady) {
-                    Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
-                        text = { "$it  (${s.models[it] ?: ""})" }) { if (it != s.model) vm.loadModel(it) }
-                } else {
-                    Text("Starts with: ${s.defaultModel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
-                }
-                Text("${s.models.size} models · ${s.loras.size} LoRAs, kept on your server",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton(onClick = { vm.openCatalog() }, modifier = Modifier.fillMaxWidth()) {
-                    IconLabel(Icons.Outlined.Tune, "Manage models & LoRAs")
-                }
-                OutlinedButton(onClick = { vm.openRules() }, modifier = Modifier.fillMaxWidth()) {
-                    IconLabel(Icons.Outlined.Rule, "Rules & keywords")
-                }
+        SubTabs(vm.gpuSub) { vm.updateGpuSub(it) }
+        when (vm.gpuSub) {
+            "manage" -> ManageSection(vm, s)
+            "train" -> {
+                if (s?.isReady != true) GpuLine(s)
+                TrainSection(vm)
             }
-        }
-
-        if (s != null) {
-            SectionCard("Auto-stop", icon = Icons.Outlined.Timer) {
-                Text("Stop the GPU by itself when no image has been made for:",
-                    style = MaterialTheme.typography.bodyMedium)
-                val opts = listOf(0.0, 15.0, 30.0, 60.0, 120.0, 240.0)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    opts.forEach { m ->
-                        FilterChip(
-                            selected = s.autoStopMinutes == m, enabled = !vm.actionBusy,
-                            onClick = { vm.setAutoStop(m) },
-                            label = { Text(if (m == 0.0) "Never" else minutesText(m)) },
-                        )
-                    }
-                }
-            }
-        }
-
-        if (s != null && s.state != "off") {
-            TextButton(onClick = { scope.launch { log = "Loading…"; log = vm.fetchLog() } }) { IconLabel(Icons.Outlined.Description, "Show server log") }
+            else -> ServerSection(vm, s, onStop = { confirmStop = true }, onDelete = { confirmDelete = it },
+                onJoin = { confirmJoin = it }, onLog = { scope.launch { log = "Loading…"; log = vm.fetchLog() } })
         }
         Spacer(Modifier.height(24.dp))
     }
@@ -215,6 +169,104 @@ fun SessionScreen(vm: AppViewModel) {
             },
             confirmButton = { TextButton({ log = null }) { Text("Close") } },
         )
+    }
+}
+
+@Composable
+private fun SubTabs(sub: String, onPick: (String) -> Unit) {
+    val tabs = listOf(Triple("server", "Server", Icons.Outlined.Dns), Triple("manage", "Manage", Icons.Outlined.Layers),
+        Triple("train", "Train", Icons.Outlined.FitnessCenter))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        tabs.forEachIndexed { i, (id, label, icon) ->
+            SegmentedButton(
+                selected = sub == id, onClick = { onPick(id) },
+                shape = SegmentedButtonDefaults.itemShape(i, tabs.size),
+                icon = { Icon(icon, null, Modifier.size(18.dp)) },
+            ) { Text(label) }
+        }
+    }
+}
+
+/** One line on the GPU, for the tabs that need it running. */
+@Composable
+private fun GpuLine(s: ServerState?) {
+    Text(
+        when (s?.state) {
+            "ready" -> "GPU ready"
+            "starting" -> "Starting the GPU…"
+            null -> "Connecting…"
+            else -> "No GPU running: start one on Server"
+        },
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ServerSection(vm: AppViewModel, s: ServerState?, onStop: () -> Unit, onDelete: (ColabSession) -> Unit,
+                          onJoin: (ColabSession) -> Unit, onLog: () -> Unit) {
+    StatusCard(s)
+    if (s?.stuck == true) StuckCard(vm, s)
+
+    when (s?.state) {
+        "ready" -> ReadyActions(vm, s, onStop = onStop)
+        "starting" -> OutlinedButton(
+            onClick = onStop, modifier = Modifier.fillMaxWidth(), enabled = !vm.actionBusy,
+        ) { IconLabel(Icons.Outlined.Cancel, "Cancel and delete the session") }
+        "stopping" -> {}
+        null -> {}
+        else -> StartCard(vm, s)
+    }
+
+    ColabSessionsCard(vm, onDelete = onDelete, onJoin = onJoin)
+
+    if (s != null) {
+        SectionCard("Auto-stop", icon = Icons.Outlined.Timer) {
+            Text("Stop the GPU by itself when no image has been made for:",
+                style = MaterialTheme.typography.bodyMedium)
+            val opts = listOf(0.0, 15.0, 30.0, 60.0, 120.0, 240.0)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                opts.forEach { m ->
+                    FilterChip(
+                        selected = s.autoStopMinutes == m, enabled = !vm.actionBusy,
+                        onClick = { vm.setAutoStop(m) },
+                        label = { Text(if (m == 0.0) "Never" else minutesText(m)) },
+                    )
+                }
+            }
+        }
+    }
+
+    if (s != null && s.state != "off") {
+        TextButton(onClick = onLog) { IconLabel(Icons.Outlined.Description, "Show server log") }
+    }
+}
+
+@Composable
+private fun ManageSection(vm: AppViewModel, s: ServerState?) {
+    if (s?.isReady != true) GpuLine(s)
+    if (s != null) {
+        SectionCard("Models & LoRAs", icon = Icons.Outlined.Layers) {
+            if (s.isReady) {
+                Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
+                    text = { "$it  (${s.models[it] ?: ""})" }) { if (it != s.model) vm.loadModel(it) }
+            } else {
+                Text("Starts with: ${s.defaultModel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
+            }
+            Text("${s.models.size} models · ${s.loras.size} LoRAs, kept on your server",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = { vm.openCatalog() }, modifier = Modifier.fillMaxWidth()) {
+                IconLabel(Icons.Outlined.Tune, "Manage models & LoRAs")
+            }
+            OutlinedButton(onClick = { vm.openRules() }, modifier = Modifier.fillMaxWidth()) {
+                IconLabel(Icons.Outlined.Rule, "Rules & keywords")
+            }
+        }
+    }
+
+    if (s?.isReady == true) DownloadCard(vm, s)
+    else if (s != null) {
+        Text("Start the GPU to put models and LoRAs on it ahead of time.", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

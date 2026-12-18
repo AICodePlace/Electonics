@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import {
-  Ban, Bell, Cpu, Download, ExternalLink, FileText, Layers, Link2, Play, Power, RefreshCw, ScrollText, SlidersHorizontal, Sparkles, Timer, Trash2, Copy, Globe,
+  Ban, Bell, Cpu, Dumbbell, Server, Download, ExternalLink, FileText, Layers, Link2, Play, Power, RefreshCw, ScrollText, SlidersHorizontal, Sparkles, Timer, Trash2, Copy, Globe,
 } from "lucide-react";
 import { useApp, A } from "../store";
 import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, modeLabel, modelCategory } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, IconBtn, Picker, Progress, Spinner, minutesText } from "./common";
 import { stateColor } from "./App";
+import { TrainScreen } from "./TrainScreen";
+
+type Sub = "server" | "manage" | "train";
+const SUBS: [Sub, string, typeof Server][] = [["server", "Server", Server], ["manage", "Manage", Layers], ["train", "Train", Dumbbell]];
 
 export function SessionScreen() {
   const s = useApp((x) => x.state);
@@ -17,17 +21,19 @@ export function SessionScreen() {
   const [confirmDelete, setConfirmDelete] = useState<ColabSession | null>(null);
   const [confirmJoin, setConfirmJoin] = useState<ColabSession | null>(null);
   useEffect(() => { if (!useApp.getState().colabSessions) A.refreshColabSessions(); }, [client]);
+  // Three parts: the GPU and its sessions; the catalog and what is on the VM; training LoRAs.
+  const [sub, setSubRaw] = useState<Sub>(() => (localStorage.getItem("imagegen.gpu_sub") as Sub) || "server");
+  const setSub = (v: Sub) => { localStorage.setItem("imagegen.gpu_sub", v); setSubRaw(v); };
 
   return (
     <div className="page">
+      <div className="segmented">{SUBS.map(([id, label, Icon]) => (
+        <button key={id} className={sub === id ? "on" : ""} onClick={() => setSub(id)}><Icon size={18} />{label}</button>
+      ))}</div>
       {connError && <Card><p className="title-m err">Can't reach your server</p><p className="body">{connError}</p></Card>}
-      <StatusCard s={s} />
-      {s?.stuck && <StuckCard s={s} />}
-      {s?.state === "ready" && <ReadyActions s={s} onStop={() => setConfirmStop(true)} />}
-      {s?.state === "starting" && <Btn kind="outlined" icon={Ban} full disabled={busy} onClick={() => setConfirmStop(true)}>Cancel and delete the session</Btn>}
-      {s && !["ready", "starting", "stopping"].includes(s.state) && <StartCard s={s} />}
-      {isReady(s) && s && <DownloadCard s={s} />}
-      <ColabSessionsCard onDelete={setConfirmDelete} onJoin={setConfirmJoin} />
+      {sub !== "server" && s && <p className="small muted">{({ ready: "GPU ready", starting: "The GPU is starting…", stopping: "Stopping…", error: "The GPU has a problem: see Server", off: "No GPU running: start one on Server" } as Record<string, string>)[s.state] ?? ""}{isReady(s) && s.gpu ? ` · ${s.gpu}` : ""}</p>}
+      {sub === "train" && <TrainScreen />}
+      {sub === "manage" && <>
       {s && (
         <Card title="Models & LoRAs" icon={Layers}>
           {isReady(s) ? (
@@ -39,6 +45,16 @@ export function SessionScreen() {
           <Btn kind="outlined" icon={ScrollText} full onClick={() => A.openRules()}>Rules & keywords</Btn>
         </Card>
       )}
+      {isReady(s) && s && <DownloadCard s={s} />}
+      {s && !isReady(s) && <p className="small muted">Start the GPU to put models and LoRAs on it ahead of time.</p>}
+      </>}
+      {sub === "server" && <>
+      <StatusCard s={s} />
+      {s?.stuck && <StuckCard s={s} />}
+      {s?.state === "ready" && <ReadyActions s={s} onStop={() => setConfirmStop(true)} />}
+      {s?.state === "starting" && <Btn kind="outlined" icon={Ban} full disabled={busy} onClick={() => setConfirmStop(true)}>Cancel and delete the session</Btn>}
+      {s && !["ready", "starting", "stopping"].includes(s.state) && <StartCard s={s} />}
+      <ColabSessionsCard onDelete={setConfirmDelete} onJoin={setConfirmJoin} />
       {s && (
         <Card title="Auto-stop" icon={Timer}>
           <p className="body">Stop the GPU by itself when no image has been made for:</p>
@@ -48,6 +64,7 @@ export function SessionScreen() {
         </Card>
       )}
       {s && s.state !== "off" && <div><Btn kind="text" icon={FileText} onClick={async () => { setLog("Loading…"); setLog(await A.fetchLog()); }}>Show server log</Btn></div>}
+      </>}
 
       {confirmStop && (
         <Dialog title="Stop and delete the session?" onClose={() => setConfirmStop(false)} actions={<>

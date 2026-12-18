@@ -47,6 +47,16 @@ class ApiTest {
             val (code, out) = when {
                 path == "/api/health" -> 200 to """{"ok":true}"""
                 !authed -> 401 to """{"detail":"Wrong API key."}"""
+                path == "/api/train/t1/images" && ex.requestMethod == "POST" ->
+                    if (ex.requestHeaders.getFirst("Content-Type") != "application/octet-stream") 400 to """{"detail":"bad type"}"""
+                    else 200 to """{"train":{"id":"t1","created":5,"status":"draft","name":"red-ball","trigger":"r3db4ll",
+                        "caption":"a red ball","model":"juggernaut-xl","strength":"normal","rank":16,"resolution":1024,
+                        "category":"sex","images":["img_001.jpg"],"captions":{"img_001.jpg":"r3db4ll, close"},
+                        "image_count":1,"steps":1500,"step":0,"total":null,"loss":null,"eta_s":null,"error":null}}"""
+                path == "/api/train" && ex.requestMethod == "POST" ->
+                    200 to """{"id":"t1","created":5,"status":"training","name":"${JSONObject(body).getString("name")}",
+                        "trigger":"r3db4ll","model":"juggernaut-xl","images":[],"captions":{},"image_count":6,"steps":1500,
+                        "step":300,"total":1500,"loss":0.081,"eta_s":1500.0,"progress":"step 300"}"""
                 path == "/api/state" -> 200 to stateJson
                 path == "/api/generate" && ex.requestMethod == "POST" ->
                     if (JSONObject(body).getString("prompt").isBlank()) 400 to """{"detail":"Prompt is empty."}"""
@@ -308,4 +318,20 @@ class ApiTest {
         assertEquals(0.5, t.loras["l"]!!, 0.0)
         assertEquals("video", t.kind)
     }
+
+    @Test
+    fun trainingUploadAndParse() {
+        val t = api.addTrainImage("t1", byteArrayOf(1, 2, 3, 4))
+        assertEquals("POST", requests.last().first)
+        assertEquals(4, requests.last().third.length)
+        assertEquals(listOf("img_001.jpg"), t.images)
+        assertEquals("r3db4ll, close", t.captions["img_001.jpg"])
+        assertNull(t.total); assertNull(t.loss); assertFalse(t.running)
+        val n = api.newTrain(TrainFields(name = "red-ball", trigger = "r3db4ll", rank = 16))
+        val sent = JSONObject(requests.last().third)
+        assertEquals(16, sent.getInt("rank")); assertFalse(sent.has("caption"))
+        assertTrue(n.running); assertEquals(1500, n.total); assertEquals(0.081, n.loss!!, 1e-9)
+        assertTrue(api.trainImageUrl("t1", "img_001.jpg").endsWith("/api/train/t1/images/img_001.jpg?size=256"))
+    }
+
 }

@@ -35,6 +35,8 @@ import com.aicodeplace.imagegen.core.GenParams
 import com.aicodeplace.imagegen.core.ImageInfo
 import com.aicodeplace.imagegen.core.Job
 import com.aicodeplace.imagegen.core.ServerState
+import com.aicodeplace.imagegen.core.Train
+import com.aicodeplace.imagegen.core.TrainFields
 import com.aicodeplace.imagegen.core.SizePreset
 import com.aicodeplace.imagegen.core.VideoShape
 import com.aicodeplace.imagegen.core.framesFor
@@ -825,6 +827,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoStop(minutes: Double) = action { state = call { it.setAutoStop(minutes) } }
 
     suspend fun fetchLog(): String = try { call { it.log() } } catch (e: Exception) { errorText(e) }
+
+    // ------------------------------------------------------------ GPU tab: sub-tabs and LoRA training
+    /** Which part of the GPU tab shows: server, manage or train. */
+    var gpuSub by mutableStateOf(prefs.getString("gpu_sub", "server") ?: "server")
+        private set
+    fun updateGpuSub(sub: String) { gpuSub = sub; prefs.edit().putString("gpu_sub", sub).apply() }
+
+    var trains by mutableStateOf<List<Train>?>(null)
+        private set
+    /** "Uploading 3 of 8…" for the training whose pictures are being sent. */
+    var trainUpload by mutableStateOf<Pair<String, String>?>(null)
+        private set
+
+    private fun putTrain(t: Train) {
+        trains = (listOf(t) + trains.orEmpty().filter { it.id != t.id }).sortedByDescending { it.created }
+    }
+
+    suspend fun refreshTrains() {
+        try { trains = call { it.trains() } } catch (e: Exception) { if (trains == null) say(errorText(e)) }
+    }
+
+    private fun trainCall(block: suspend () -> Unit) {
+        viewModelScope.launch { try { block() } catch (e: Exception) { say(errorText(e)) } }
+    }
+
+    fun newTrain(f: TrainFields, done: () -> Unit) = trainCall { putTrain(call { it.newTrain(f) }); done() }
+    fun editTrain(id: String, f: TrainFields, done: () -> Unit = {}) = trainCall { putTrain(call { it.editTrain(id, f) }); done() }
+    fun removeTrainImage(id: String, file: String) = trainCall { putTrain(call { it.removeTrainImage(id, file) }) }
+    fun startTrain(id: String) = trainCall {
+        putTrain(call { it.startTrain(id) })
+        say("Training started: it runs on the server, you can close the app.")
+    }
+    fun cancelTrain(id: String) = trainCall { putTrain(call { it.cancelTrain(id) }) }
+    fun deleteTrain(id: String) = trainCall { call { it.deleteTrain(id) }; trains = trains.orEmpty().filter { it.id != id } }
+
+    /** Sends the picked pictures one by one; a bad one is reported and skipped. */
+    fun addTrainImages(id: String, uris: List<android.net.Uri>) {
+        if (uris.isEmpty() || trainUpload != null) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            try {
+                uris.forEachIndexed { i, uri ->
+                    trainUpload = id to "Uploading ${i + 1} of ${uris.size}…"
+                    try {
+                        val bytes = withContext(Dispatchers.IO) {
+                            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        } ?: throw IOException("Can't read the picture.")
+                        putTrain(call { it.addTrainImage(id, bytes) })
+                    } catch (e: Exception) { say("Picture ${i + 1}: ${errorText(e)}") }
+                }
+            } finally { trainUpload = null }
+        }
+    }
 
     private fun action(block: suspend () -> Unit) {
         if (actionBusy) return
