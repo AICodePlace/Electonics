@@ -101,7 +101,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | DELETE | `/api/images/{name}` | delete an image or video |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
-| POST | `/api/batch` `{ideas: [..] (up to 150), mode?, model?, count?, label?}` | multi generator (`label`: print the model and LoRAs under each picture): each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed) |
+| POST | `/api/batch` `{ideas: [..] (up to 150), mode?, model?, count?, label?, target?: image\|video, seconds?: 2-5}` | multi generator (`label`: print the model and LoRAs under each picture): each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed); `target: video` makes one clip per idea, `seconds` fixes its length (else Prompt AI picks it) |
 | GET | `/api/batch` | the last multi generations with each idea's state, prompt, model and images |
 | POST | `/api/batch/{id}/cancel` | stop after the idea that is running |
 | POST | `/api/downloads/cancel` | drop the queued downloads (the running one finishes) |

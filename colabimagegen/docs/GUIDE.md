@@ -61,7 +61,7 @@ God mode lists everything, and adds the Multi tab.
 | **Create** | prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
 | **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
 | **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video |
-| **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; optional label with the model and LoRAs under each picture |
+| **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
 | **Chat** | roleplay with your own characters on a chat model; save the chat as .txt |
@@ -114,6 +114,9 @@ Prompt AI is a small uncensored chat model (Qwen 3.5 9B or 4B) running next to t
 4. its JSON answer is checked and repaired: real names only, LoRAs that fit, keywords present, weights 0.2–1.2.
 
 **Multi** runs up to 150 ideas in turn on the server, Prompt AI first, then the picture. The app can be closed.
+Switch it to **Videos** to make one clip per idea instead: Prompt AI picks the video model, its LoRAs (the
+`wan5b` ones) and the shape, and the length too unless you pick 2–5 s. A clip takes minutes, so a long list
+runs for hours; the clips land in the Gallery.
 Example ideas:
 
 ```text

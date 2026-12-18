@@ -468,15 +468,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var multiLabel by mutableStateOf(prefs.getBoolean("multi_label", true))
         private set
     fun updateMultiLabel(on: Boolean) { multiLabel = on; prefs.edit().putBoolean("multi_label", on).apply() }
+    /** Multi makes video clips instead of pictures. */
+    var multiVideo by mutableStateOf(prefs.getBoolean("multi_video", false))
+        private set
+    fun updateMultiVideo(on: Boolean) { multiVideo = on; prefs.edit().putBoolean("multi_video", on).apply() }
+    /** Length of each clip in seconds; 0: Prompt AI picks it. */
+    var multiSeconds by mutableStateOf(prefs.getInt("multi_seconds", 0))
+        private set
+    fun updateMultiSeconds(n: Int) { multiSeconds = n; prefs.edit().putInt("multi_seconds", n).apply() }
 
     fun startBatch() = action {
         val ideas = splitIdeas(multiText)
         if (ideas.isEmpty()) return@action say("Write one idea per paragraph first.")
         if (state?.isReady != true) return@action say("Start the GPU session first.")
-        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount, multiLabel) }
+        val video = multiVideo
+        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount, multiLabel, video,
+            multiSeconds.takeIf { s -> s > 0 }) }
         batches = listOf(b) + batches.filter { it.id != b.id }
-        watch(WatchItem("batch", b.id, "Multi run"))
-        say("Started ${ideas.size} ideas: you can close the app, the pictures go to the gallery.")
+        watch(WatchItem("batch", b.id, if (video) "Multi video run" else "Multi run"))
+        say("Started ${ideas.size} ideas: you can close the app, the ${if (video) "videos" else "pictures"} go to the gallery.")
     }
 
     fun cancelBatch(id: String) = action {

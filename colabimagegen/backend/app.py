@@ -608,6 +608,13 @@ def stamp(path, text):
 # made. It goes on with the app closed; the pictures land in the gallery.
 BATCHES = {}
 SHAPE_SIZES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
+VIDEO_SIZES = {"portrait": (480, 832), "landscape": (832, 480), "square": (640, 640)}  # as the Video tab
+TARGETS = ("image", "video")
+
+
+def video_frames(seconds, fps=24):
+    """Wan wants 4k+1 frames; the same count as the apps' Video tab."""
+    return int(seconds * fps) // 4 * 4 + 1
 
 
 def _batch_view(b):
@@ -617,20 +624,32 @@ def _batch_view(b):
 @app.post("/api/batch", dependencies=[Depends(auth)])
 def start_batch(body: dict = Body(...)):
     """{ideas: [text, ...], mode?: sex|bdsm|horror|god, model?: prompt model, count?: images per idea (1-4),
-    label?: print the model and LoRAs under each picture}
-    -> the batch. Each idea goes to Prompt AI, then its image is made; see GET /api/batch."""
+    label?: print the model and LoRAs under each picture, target?: image|video, seconds?: video length 2-5
+    (empty: Prompt AI picks it)}
+    -> the batch. Each idea goes to Prompt AI, then its image (or one video clip) is made; see GET /api/batch."""
     _need_gpu()
     ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:150]
     if not ideas:
         raise HTTPException(400, "Write at least one idea (one per paragraph).")
+    target = str(body.get("target") or "image")
+    if target not in TARGETS:
+        raise HTTPException(400, "target must be image or video.")
+    seconds = None
+    if target == "video" and body.get("seconds") not in (None, "", 0):
+        try:
+            seconds = max(2, min(5, int(body["seconds"])))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "seconds must be 2 to 5.")
+    if target == "video" and not any(CATALOG.is_video_model(m["name"]) for m in CATALOG.listing()["models"]):
+        raise HTTPException(400, "There is no video model on the server.")
     b = _new_batch(ideas, str(body.get("mode") or "god"), body.get("count") or 1, bool(body.get("label", True)),
-                   body.get("model"))
-    event("info", "job", f"Multi generator started: {len(ideas)} ideas")
+                   body.get("model"), target=target, seconds=seconds)
+    event("info", "job", f"Multi generator started: {len(ideas)} {'video ' if target == 'video' else ''}ideas")
     return _batch_view(b)
 
 
-def _new_batch(ideas, mode, count, label, model):
-    """Starts a multi generation (Prompt AI writes each prompt, then the image is made) and returns it."""
+def _new_batch(ideas, mode, count, label, model, target="image", seconds=None):
+    """Starts a multi generation (Prompt AI writes each prompt, then the image or video is made) and returns it."""
     llms = {m["name"]: m for m in llm_view()}
     name = model if model in llms else \
         next((n for n, m in llms.items() if m["role"] == "prompt"), None)
@@ -640,9 +659,10 @@ def _new_batch(ideas, mode, count, label, model):
         raise HTTPException(409, "A multi generation is already running: wait for it or cancel it.")
     bid = uuid.uuid4().hex[:10]
     b = BATCHES[bid] = {
-        "id": bid, "created": time.time(), "status": "running", "mode": mode,
-        "count": max(1, min(4, int(count or 1))), "prompt_model": name, "cancel": False,
-        "label": label,  # on unless the app turns it off
+        "id": bid, "created": time.time(), "status": "running", "mode": mode, "target": target,
+        "seconds": seconds,  # videos: a fixed length, or None for Prompt AI's choice
+        "count": 1 if target == "video" else max(1, min(4, int(count or 1))), "prompt_model": name, "cancel": False,
+        "label": label and target == "image",  # on unless the app turns it off; videos get no band
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }
@@ -681,6 +701,8 @@ def _wait(get, done, limit):
 
 def _run_batch(bid):
     b = BATCHES[bid]
+    target = b.get("target", "image")
+    video = target == "video"
     for it in b["items"]:
         if b["cancel"]:
             it["status"] = "cancelled"
@@ -690,10 +712,10 @@ def _run_batch(bid):
             continue
         try:
             it["status"] = "writing"
-            messages, schema, cands = promptai.build(it["idea"], "image", CATALOG.listing(),
+            messages, schema, cands = promptai.build(it["idea"], target, CATALOG.listing(),
                                                      CATALOG.listing().get("default_model"), b["mode"])
             cj = _start_chat(b["prompt_model"], messages, {"temperature": 0.7, "num_predict": 700}, schema,
-                             after=lambda text, c=cands: promptai.check(text, "image", c))["job"]
+                             after=lambda text, c=cands: promptai.check(text, target, c))["job"]
             j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
             if j["status"] == "error":
                 raise RuntimeError(j.get("error") or "Prompt AI failed")
@@ -702,13 +724,18 @@ def _run_batch(bid):
             if b["cancel"]:
                 it["status"] = "cancelled"
                 continue
-            w, h = SHAPE_SIZES.get(res.get("shape"), SHAPE_SIZES["portrait"])
+            sizes = VIDEO_SIZES if video else SHAPE_SIZES
+            w, h = sizes.get(res.get("shape"), sizes["portrait"])
             params = {"prompt": res["prompt"], "negative_prompt": res.get("negative_prompt"), "model": res["model"],
                       "loras": res["loras"], "width": w, "height": h, "count": b["count"], "label": b.get("label")}
+            if video:
+                secs = b.get("seconds") or res.get("seconds") or 3
+                it["seconds"] = secs
+                params.update(frames=video_frames(secs), fps=24)
             check_generate(params)
             it["status"] = "generating"
             gid = B.generate(params)
-            g = _wait(lambda: B.jobs.get(gid), lambda g: g["status"] in ("done", "error"), 30 * 60)
+            g = _wait(lambda: B.jobs.get(gid), lambda g: g["status"] in ("done", "error"), (60 if video else 30) * 60)
             if g["status"] == "error":
                 raise RuntimeError(g.get("error") or "the image failed")
             it.update(status="done", images=list(g.get("images") or []))
@@ -719,7 +746,7 @@ def _run_batch(bid):
             it.update(status="error", error=str(e)[:300])
     done = sum(i["status"] == "done" for i in b["items"])
     b["status"] = "cancelled" if b["cancel"] else "done"
-    event("info", "job", f"Multi generator finished: {done} of {len(b['items'])} ideas made")
+    event("info", "job", f"Multi generator finished: {done} of {len(b['items'])} {'video ' if video else ''}ideas made")
 
 
 # ------------------------------------------------------------ story writer

@@ -72,7 +72,10 @@ data class SearchPage(val items: List<SearchItem>, val next: String?)
 data class BatchItem(val idea: String, val status: String, val prompt: String?, val model: String?,
                      val images: List<String>, val error: String?)
 
-data class Batch(val id: String, val created: Double, val status: String, val count: Int, val items: List<BatchItem>) {
+/** target: "image" or "video" (one clip per idea). */
+data class Batch(val id: String, val created: Double, val status: String, val count: Int, val items: List<BatchItem>,
+                 val target: String = "image") {
+    val isVideo get() = target == "video"
     val done get() = items.count { it.status == "done" }
     val finished get() = items.count { it.status in setOf("done", "error", "cancelled") }
     val isRunning get() = status == "running"
@@ -81,6 +84,7 @@ data class Batch(val id: String, val created: Double, val status: String, val co
         fun parse(o: JSONObject) = Batch(
             id = o.optString("id"), created = o.optDouble("created"), status = o.optString("status"),
             count = o.optInt("count", 1),
+            target = if (o.optString("target") == "video") "video" else "image",
             items = o.optJSONArray("items")?.let { a ->
                 (0 until a.length()).map { i ->
                     val x = a.getJSONObject(i)
@@ -803,10 +807,12 @@ class ApiClient(baseUrl: String, private val key: String) {
             .apply { family?.let { put("family", it) }; category?.let { put("category", it) } }))
 
     // -- multi generator: ideas run one after another on the server
-    fun startBatch(ideas: List<String>, mode: String, model: String?, count: Int, label: Boolean = false) = Batch.parse(request(
+    /** video: one clip per idea; seconds 2-5, or null for Prompt AI's choice. */
+    fun startBatch(ideas: List<String>, mode: String, model: String?, count: Int, label: Boolean = false,
+                   video: Boolean = false, seconds: Int? = null) = Batch.parse(request(
         "POST", "/api/batch", JSONObject().put("ideas", JSONArray(ideas)).put("mode", mode).put("count", count)
-            .put("label", label)
-            .apply { if (model != null) put("model", model) }))
+            .put("label", label).put("target", if (video) "video" else "image")
+            .apply { if (model != null) put("model", model); if (video && seconds != null) put("seconds", seconds) }))
     fun batches(): List<Batch> = request("GET", "/api/batch").optJSONArray("batches")?.let { a ->
         (0 until a.length()).map { Batch.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun cancelBatch(id: String) { request("POST", "/api/batch/${enc(id)}/cancel", JSONObject()) }

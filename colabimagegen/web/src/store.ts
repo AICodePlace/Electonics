@@ -53,6 +53,8 @@ interface S {
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
   catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null;
   multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
+  /** Multi makes videos instead of pictures; multiSeconds: 0 = Prompt AI picks the length. */
+  multiVideo: boolean; multiSeconds: number;
   rules: Rules | null;
   storyWomen: string; storyMen: string; storyPlot: string; storyNotes: string; storyLength: string; stories: Story[]; openStory: Story | null; libraryStory: Story | null;
   /** The Cast, prompt templates and story presets (kept on the server); null until loaded. */
@@ -80,6 +82,7 @@ export const useApp = create<S>(() => ({
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
   multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],
+  multiVideo: load("multi_video", false), multiSeconds: load("multi_seconds", 0),
   rules: null,
   storyWomen: load("story_women", ""), storyMen: load("story_men", ""), storyPlot: load("story_plot", ""), storyNotes: load("story_notes", ""),
   storyLength: load("story_length", "medium"), stories: [], openStory: null, libraryStory: null,
@@ -268,14 +271,17 @@ export const A = {
   updateMultiText(t: string) { set({ multiText: t }); save("multi_text", t); },
   updateMultiCount(n: number) { set({ multiCount: n }); save("multi_count", n); },
   updateMultiLabel(on: boolean) { set({ multiLabel: on }); save("multi_label", on); },
+  updateMultiVideo(on: boolean) { set({ multiVideo: on }); save("multi_video", on); },
+  updateMultiSeconds(n: number) { set({ multiSeconds: n }); save("multi_seconds", n); },
   startBatch() {
     action(async () => {
       const s = get(), ideas = splitIdeas(s.multiText);
       if (!ideas.length) return say("Write one idea per paragraph first.");
       if (!isReady(s.state)) return say("Start the GPU session first.");
-      const b = await call((c) => c.startBatch(ideas, s.mode, currentPromptModel()?.name ?? null, s.multiCount, s.multiLabel));
+      const b = await call((c) => c.startBatch(ideas, s.mode, currentPromptModel()?.name ?? null, s.multiCount, s.multiLabel,
+        s.multiVideo, s.multiSeconds || null));
       set({ batches: [b, ...get().batches.filter((x) => x.id !== b.id)] });
-      say(`Started ${ideas.length} ideas: you can close the page, the pictures go to the gallery.`);
+      say(`Started ${ideas.length} ideas: you can close the page, the ${s.multiVideo ? "videos" : "pictures"} go to the gallery.`);
     });
   },
   cancelBatch(id: string) { action(async () => { await call((c) => c.cancelBatch(id)); await A.refreshBatches(); }); },

@@ -171,8 +171,10 @@ const parseSessions = (o: any): ColabSessions => ({
 });
 
 export interface BatchItem { idea: string; status: string; prompt: string | null; model: string | null; images: string[]; error: string | null }
-export interface Batch { id: string; created: number; status: string; count: number; items: BatchItem[] }
+/** target: "image" or "video" (one clip per idea). */
+export interface Batch { id: string; created: number; status: string; count: number; target: string; items: BatchItem[] }
 const parseBatch = (o: any): Batch => ({ id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "", count: num(o.count, 1),
+  target: o.target === "video" ? "video" : "image",
   items: (o.items ?? []).map((x: any) => ({ idea: x.idea ?? "", status: x.status ?? "", prompt: str(x, "prompt"), model: str(x, "model"), images: strings(x.images), error: str(x, "error") })) });
 
 export interface Story {
@@ -423,8 +425,10 @@ export class ApiClient {
   setToken = async (which: string, value: string): Promise<Record<string, boolean>> => this.request("PUT", "/api/secrets", { [`${which}_token`]: value.trim() });
   setAutoStop = async (minutes: number) => parseState(await this.request("PUT", "/api/settings", { auto_stop_minutes: minutes }));
 
-  startBatch = async (ideas: string[], mode: string, model: string | null, count: number, label: boolean) =>
-    parseBatch(await this.request("POST", "/api/batch", { ideas, mode, count, label, ...(model ? { model } : {}) }));
+  /** video: one clip per idea; seconds 2-5, or null for Prompt AI's choice. */
+  startBatch = async (ideas: string[], mode: string, model: string | null, count: number, label: boolean, video = false, seconds: number | null = null) =>
+    parseBatch(await this.request("POST", "/api/batch", { ideas, mode, count, label, target: video ? "video" : "image",
+      ...(video && seconds ? { seconds } : {}), ...(model ? { model } : {}) }));
   batches = async (): Promise<Batch[]> => ((await this.request("GET", "/api/batch")).batches ?? []).map(parseBatch);
   cancelBatch = async (id: string) => { await this.request("POST", `/api/batch/${enc(id)}/cancel`, {}); };
 
