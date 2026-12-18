@@ -39,6 +39,8 @@ import story  # noqa: E402
 import favs  # noqa: E402
 import jsonstore  # noqa: E402
 import rules  # noqa: E402
+import train  # noqa: E402
+from catalog import family_of  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -394,7 +396,8 @@ class Backend:
                 any(j["status"] not in ("done", "error") for j in CHAT_JOBS.values()) or \
                 any(d.get("state") in ("queued", "downloading") for d in (self.remote.get("downloads") or {}).values()) or \
                 any(b["status"] == "running" for b in BATCHES.values()) or \
-                any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()):
+                any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) or \
+                any(t["status"] in train.RUNNING for t in TRAINS.jobs.values()):
             return 0  # chat, stories and pre-downloads count as work too
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
@@ -1667,15 +1670,18 @@ class VMLink:
         busy = any(j.get("sent") and j["status"] not in ("done", "error") for j in B.jobs.values()) or \
             any(j.get("sent") and j["status"] not in ("done", "error") for j in CHAT_JOBS.values())
         st = B.remote.get("status") or ""
-        if busy or st.startswith(("generating", "loading")):
-            return
+        if busy or st.startswith(("generating", "loading")) or \
+                any(t["status"] in train.RUNNING for t in TRAINS.jobs.values()):
+            return  # (a training on the VM would be lost)
         self.updating, self.last_update = True, time.time()
         event("info", "session", f"Updating the GPU server code ({why}); the image model loads again (about 1 min).")
         try:
             import base64
-            src = (Path(__file__).resolve().parent.parent / "remote" / "server.py").read_bytes()
+            rdir = Path(__file__).resolve().parent.parent / "remote"
+            src, trainer = (rdir / "server.py").read_bytes(), (rdir / "train_lora.py").read_bytes()
             code = UPDATE_VM_CODE.replace("@HOME@", imggen.REMOTE_HOME).replace(
-                "@SRC@", base64.b64encode(src).decode()).replace("@MARK@", imggen.MARK)
+                "@SRC@", base64.b64encode(src).decode()).replace(
+                "@TRAIN@", base64.b64encode(trainer).decode()).replace("@MARK@", imggen.MARK)
             r = _orig_colab("exec", "-s", imggen.SESSION, *imggen.exec_extra(), capture=True, stdin=code,
                             timeout=150)
             if imggen.MARK not in (r.stdout or ""):
@@ -1690,6 +1696,7 @@ UPDATE_VM_CODE = r"""
 import base64, json, os, signal, subprocess, time
 home = "@HOME@"
 open(home + "/server.py", "wb").write(base64.b64decode("@SRC@"))
+open(home + "/train_lora.py", "wb").write(base64.b64decode("@TRAIN@"))
 pid = open(home + "/server.pid").read().strip() if os.path.exists(home + "/server.pid") else ""
 if not pid or not os.path.exists("/proc/" + pid):
     pid = (subprocess.run(["pgrep", "-f", "python3 server.py"], capture_output=True, text=True).stdout.split()
@@ -1789,6 +1796,291 @@ def prompt_ai(body: dict = Body(...)):
         raise HTTPException(400, "Describe your idea first.")
     return _start_chat(name, messages, {"temperature": 0.7, "num_predict": 700}, schema,
                        after=lambda text: promptai.check(text, target, cands))
+
+
+# ------------------------------------------------------------ LoRA training
+# Pictures and captions stay here until Start: they go to the GPU as a zip, remote/train_lora.py trains
+# an SDXL LoRA there (the image model is unloaded meanwhile), and the LoRA comes back into the catalog.
+TRAINS = train.Store(DATA / "train")
+TRAINED = DATA / "trained"
+
+
+def _train_or_404(tid):
+    try:
+        return TRAINS.get(tid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+
+
+def _train_check(j):
+    """The same rules as for prompts: nothing about minors; sex never with gore or non-consent."""
+    texts = [j.get("name"), j.get("trigger"), j.get("caption"), *(j.get("captions") or {}).values()]
+    try:
+        for t in texts:
+            if t:
+                promptai.refuse_minors(t)
+                promptai.check_mix(t, [j.get("category", "sex")])
+                if j.get("category") in ("sex", "bdsm") and (m := story.FAMILY_RE.search(t)):
+                    raise promptai.PromptAIError(rules.message("story_family", m.group(0)))
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+
+
+def _train_fields(body, j=None):
+    taken = set(CATALOG.state_view()["loras"]) | {x["name"] for x in TRAINS.jobs.values()
+                                                  if x is not j and x["status"] != "error"}
+    model = body.get("model")
+    if model is not None or j is None:
+        e = CATALOG.get("models", model or "")
+        if not e or e.get("arch", "sdxl") != "sdxl":
+            raise HTTPException(400, "Pick an SDXL, Pony or Illustrious model to train on.")
+    return taken
+
+
+@app.get("/api/train", dependencies=[Depends(auth)])
+def list_trains():
+    """Every training, newest first, and the choices: strengths (steps per picture, min, max)."""
+    return {"trains": TRAINS.listing(), "strengths": train.STRENGTHS, "max_images": train.MAX_IMAGES}
+
+
+@app.post("/api/train", dependencies=[Depends(auth)])
+def new_train(body: dict = Body(...)):
+    """{name, trigger, caption?, model, strength?: quick|normal|strong, rank?: 8|16|32, resolution?: 768|1024,
+    category?} -> a draft training. Add pictures next, then start it."""
+    taken = _train_fields(body)
+    try:
+        j = TRAINS.create(body, taken)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    try:
+        _train_check(j)
+    except HTTPException:
+        TRAINS.delete(j["id"])
+        raise
+    return TRAINS.view(j)
+
+
+@app.api_route("/api/train/{tid}", methods=["PATCH", "PUT"], dependencies=[Depends(auth)])
+def edit_train(tid: str, body: dict = Body(...)):
+    """The same fields as when creating, and captions: {file: text} (empty text: back to the shared caption)."""
+    j = _train_or_404(tid)
+    taken = _train_fields(body, j)
+    before = json.loads(json.dumps(j))
+    try:
+        TRAINS.update(j, body, taken)
+        _train_check(j)
+    except ValueError as e:
+        j.clear(); j.update(before)
+        raise HTTPException(400, str(e))
+    except HTTPException:
+        j.clear(); j.update(before)
+        raise
+    if j["status"] in ("error", "cancelled", "done") and not j.get("lora"):
+        j["status"] = "draft"
+    TRAINS.save()
+    return TRAINS.view(j)
+
+
+@app.post("/api/train/{tid}/images", dependencies=[Depends(auth)])
+async def add_train_image(tid: str, request: Request):
+    """The body is one picture's bytes (JPEG, PNG, WebP…). -> {file, train}"""
+    j = _train_or_404(tid)
+    data = await request.body()
+    try:
+        name = TRAINS.add_image(j, data)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"file": name, "train": TRAINS.view(j)}
+
+
+@app.post("/api/train/{tid}/gallery", dependencies=[Depends(auth)])
+def add_train_gallery(tid: str, body: dict = Body(...)):
+    """{names: [gallery picture names]} -> the training, with those pictures copied in."""
+    j = _train_or_404(tid)
+    added, errors = 0, []
+    for n in body.get("names") or []:
+        try:
+            p = image_path(str(n))
+            if p.suffix != ".png":
+                raise ValueError("videos can't be used")
+            TRAINS.add_image(j, p.read_bytes())
+            added += 1
+        except (HTTPException, ValueError) as e:
+            errors.append(f"{n}: {getattr(e, 'detail', None) or e}")
+    return {"added": added, "errors": errors, "train": TRAINS.view(j)}
+
+
+@app.get("/api/train/{tid}/images/{file}", dependencies=[Depends(auth)])
+def train_image(tid: str, file: str, size: int = 256):
+    """A small preview of one training picture (size: 64-1024 px)."""
+    j = _train_or_404(tid)
+    try:
+        p = TRAINS.image_file(j, file)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    with Image.open(p) as im:
+        im.thumbnail((max(64, min(1024, size)),) * 2)
+        buf = io.BytesIO()
+        im.convert("RGB").save(buf, "JPEG", quality=85)
+    return Response(buf.getvalue(), media_type="image/jpeg")
+
+
+@app.delete("/api/train/{tid}/images/{file}", dependencies=[Depends(auth)])
+def remove_train_image(tid: str, file: str):
+    j = _train_or_404(tid)
+    try:
+        TRAINS.remove_image(j, file)
+    except (LookupError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    return TRAINS.view(j)
+
+
+@app.delete("/api/train/{tid}", dependencies=[Depends(auth)])
+def delete_train(tid: str):
+    """Deletes the training's pictures; a LoRA it made stays in the catalog."""
+    try:
+        TRAINS.delete(tid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return Response(status_code=204)
+
+
+@app.post("/api/train/{tid}/start", dependencies=[Depends(auth)])
+def start_train(tid: str, request: Request):
+    """Sends the pictures to the GPU and trains. The image model is unloaded meanwhile: images, videos and
+    chat wait. Follow GET /api/train; when it is done the LoRA is in the catalog under the training's name."""
+    _need_gpu()
+    j = _train_or_404(tid)
+    if j["status"] in train.RUNNING:
+        raise HTTPException(409, "It is already running.")
+    if any(t["status"] in train.RUNNING for t in TRAINS.jobs.values()):
+        raise HTTPException(409, "Another LoRA is training: wait for it or stop it.")
+    if len(j["images"]) < 5:
+        raise HTTPException(400, "Add at least 5 pictures (20-50 is best).")
+    if j["name"] in CATALOG.state_view()["loras"]:
+        raise HTTPException(409, f"A LoRA named '{j['name']}' already exists: rename this training.")
+    if any(b["status"] == "running" for b in BATCHES.values()) or \
+            any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) or \
+            any(x["status"] in ("queued", "running") for x in B.jobs.values()):
+        raise HTTPException(409, "The GPU is busy (a picture, video, Multi run or story): wait for it first.")
+    if (B.remote.get("llm") or {}).get("exclusive"):
+        raise HTTPException(409, "A chat model is using the whole GPU: stop it in the Chat tab first.")
+    _train_check(j)
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    j.update(status="uploading", progress="sending the pictures to the GPU", step=0,
+             steps=train.steps_for(j["strength"], len(j["images"])), total=None, loss=None, eta_s=None,
+             error=None, lora=None, partial=False, started=time.time(), base_url=f"{proto}://{host}", cancel=False)
+    TRAINS.save()
+    threading.Thread(target=_run_train, args=(tid,), daemon=True).start()
+    event("info", "job", f"LoRA training started: {j['name']} ({len(j['images'])} pictures, {j['steps']} steps)")
+    return TRAINS.view(j)
+
+
+@app.post("/api/train/{tid}/cancel", dependencies=[Depends(auth)])
+def cancel_train(tid: str):
+    """Stops a training. What it learned so far is still saved as the LoRA (if it got past the start)."""
+    j = _train_or_404(tid)
+    if j["status"] == "uploading":
+        j["cancel"] = True
+    elif j["status"] in train.RUNNING:
+        background(lambda: send_to_vm("POST", "/train/cancel", {}, "Stopping the training"), "Stop training")
+        j["progress"] = "stopping (saving what it learned)"
+    return TRAINS.view(j)
+
+
+@app.get("/api/trained/{file}")
+def trained_file(file: str, sig: str = ""):
+    """A trained LoRA for the GPU to download. No key: the link carries a signature for this one file."""
+    name = file.removesuffix(".safetensors")
+    p = TRAINED / f"{name}.safetensors"
+    if not train.NAME_RE.match(name) or not train.check_sig(API_KEY, name, sig) or not p.is_file():
+        time.sleep(1)
+        raise HTTPException(404, "Not found.")
+    return FileResponse(p, media_type="application/octet-stream", filename=p.name)
+
+
+def _run_train(tid, resume=False):
+    j = TRAINS.jobs[tid]
+    try:
+        if not resume:
+            zp = TRAINS.zip(j)
+            remote_zip = f"{imggen.REMOTE_HOME}/train_{tid}.zip"
+            r = retry(lambda: imggen.colab("upload", "-s", imggen.SESSION, str(zp), remote_zip, capture=True,
+                                           timeout=1800), "Sending the training pictures", tries=2)
+            if r.returncode != 0:
+                raise RuntimeError("Sending the pictures failed: " + (r.stderr or r.stdout or "").strip()[-200:])
+            if j.get("cancel"):
+                j.update(status="cancelled", progress="")
+                return
+            r = send_to_vm("POST", "/train/start", {"id": tid, "name": j["name"], "model": j["model"],
+                                                    "zip": remote_zip, "steps": j["steps"], "rank": j["rank"],
+                                                    "resolution": j["resolution"]}, "Starting the training")
+            if r.get("error") or r.get("detail"):
+                raise RuntimeError(r.get("error") or r.get("detail"))
+            j.update(status="preparing", progress="")
+        t, since = {}, time.time()
+        while True:
+            time.sleep(10)
+            if B.state != "ready":
+                if resume and time.time() - since < 600:
+                    continue  # this server just restarted: the link to the GPU comes back first
+                raise RuntimeError("The GPU session stopped during the training.")
+            t = send_to_vm("GET", "/train/status", None, "Following the training").get("train") or {}
+            if t.get("id") != tid:
+                raise RuntimeError("The GPU lost the training (did it restart?).")
+            j.update({k: t.get(k) for k in ("status", "step", "total", "loss", "eta_s", "error") if k in t})
+            if "progress" in t or j["status"] != "preparing":
+                j["progress"] = t.get("progress") or ""
+            B.last_activity = time.time()
+            TRAINS.save()
+            if t.get("status") in ("done", "error", "cancelled"):
+                break
+        if t["status"] == "error" or not t.get("saved"):
+            if t["status"] == "error":
+                raise RuntimeError(t.get("error") or "The training failed.")
+            j.update(status="cancelled", progress="")
+            return
+        j.update(status="saving", progress="copying the LoRA from the GPU")
+        TRAINED.mkdir(parents=True, exist_ok=True)
+        dest = TRAINED / f"{j['name']}.safetensors"
+        r = retry(lambda: imggen.colab("download", "-s", imggen.SESSION, t["out"], str(dest), capture=True,
+                                       timeout=900), "Copying the LoRA", tries=2)
+        if r.returncode != 0 or not dest.is_file():
+            raise RuntimeError("Copying the LoRA failed: " + (r.stderr or r.stdout or "").strip()[-200:])
+        m = CATALOG.get("models", j["model"]) or {}
+        _catalog_add("loras", {
+            "name": j["name"], "source": f"{j['base_url']}/api/trained/{j['name']}.safetensors"
+                                         f"?sig={train.sign(API_KEY, j['name'])}",
+            "arch": "sdxl", "weight": 0.8, "trigger_words": [j["trigger"]], "family": family_of(m),
+            "base_model": m.get("base_model"), "category": j["category"],
+            "title": f"{j['name']} (trained on {j['model']}, {len(j['images'])} pictures)",
+            "size_mb": round(dest.stat().st_size / (1 << 20), 1)})
+        j.update(status="done", progress="", lora=j["name"], partial=t["status"] == "cancelled",
+                 finished=time.time())
+        event("info", "job", f"LoRA trained: {j['name']} is in the catalog (trigger word {j['trigger']})")
+    except Exception as e:
+        traceback.print_exc()
+        msg = str(getattr(e, "detail", None) or e)[:300]
+        j.update(status="error", error=msg, progress="")
+        event("error", "job", f"LoRA training failed: {msg}")
+    finally:
+        TRAINS.save()
+
+
+def _resume_trains():
+    """After a restart of this server: follow trainings the GPU is still running."""
+    for tid, j in list(TRAINS.jobs.items()):
+        if j["status"] == "uploading":
+            j.update(status="error", error="The server restarted while sending the pictures: start it again.")
+        elif j["status"] in train.RUNNING:
+            threading.Thread(target=_run_train, args=(tid, True), daemon=True).start()
+    TRAINS.save()
+
+
+_resume_trains()
 
 
 # ------------------------------------------------------------ catalog (models + LoRAs)

@@ -719,6 +719,47 @@ data class ImageInfo(
     }
 }
 
+/** A LoRA training: a draft with pictures until it starts, then its progress on the GPU. */
+data class Train(
+    val id: String, val created: Double, val status: String, val name: String, val trigger: String, val caption: String,
+    val model: String, val strength: String, val rank: Int, val resolution: Int, val category: String,
+    val images: List<String>, val captions: Map<String, String>, val imageCount: Int, val steps: Int, val step: Int,
+    val total: Int?, val loss: Double?, val etaS: Double?, val progress: String, val error: String?, val lora: String?,
+    val partial: Boolean,
+) {
+    val running get() = status in TRAIN_RUNNING
+
+    companion object {
+        val TRAIN_RUNNING = setOf("uploading", "preparing", "loading", "caching", "training", "saving")
+        fun parse(o: JSONObject) = Train(
+            o.optString("id"), o.optDouble("created", 0.0), o.optString("status", "draft"), o.optString("name"),
+            o.optString("trigger"), o.optString("caption"), o.optString("model"), o.optString("strength", "normal"),
+            o.optInt("rank", 16), o.optInt("resolution", 1024), o.optString("category", "sex"),
+            o.optJSONArray("images").strings(),
+            o.optJSONObject("captions")?.let { c -> c.keys().asSequence().associateWith { c.optString(it) } } ?: emptyMap(),
+            o.optInt("image_count", 0), o.optInt("steps", 0), o.optInt("step", 0),
+            if (o.isNull("total") || !o.has("total")) null else o.optInt("total"),
+            if (o.isNull("loss") || !o.has("loss")) null else o.optDouble("loss"),
+            if (o.isNull("eta_s") || !o.has("eta_s")) null else o.optDouble("eta_s"),
+            o.optString("progress"), o.str("error"), o.str("lora"), o.optBoolean("partial"),
+        )
+    }
+}
+
+/** Fields of a training to create or change; null ones are left out. */
+data class TrainFields(
+    val name: String? = null, val trigger: String? = null, val caption: String? = null, val model: String? = null,
+    val strength: String? = null, val rank: Int? = null, val resolution: Int? = null, val category: String? = null,
+    val captions: Map<String, String>? = null,
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        name?.let { put("name", it) }; trigger?.let { put("trigger", it) }; caption?.let { put("caption", it) }
+        model?.let { put("model", it) }; strength?.let { put("strength", it) }; rank?.let { put("rank", it) }
+        resolution?.let { put("resolution", it) }; category?.let { put("category", it) }
+        captions?.let { put("captions", JSONObject(it)) }
+    }
+}
+
 data class ImagePage(val total: Int, val images: List<ImageInfo>)
 
 /** Talks to the Colab ImageGen backend on your server. Blocking: call it off the main thread. */
@@ -937,6 +978,20 @@ class ApiClient(baseUrl: String, private val key: String) {
     }
     fun downloadImage(name: String): ByteArray = open("GET", "/api/images/${enc(name)}", null, true) { it.readBytes() }
 
+    // -- LoRA training
+    fun trains(): List<Train> = request("GET", "/api/train").optJSONArray("trains")?.let { a ->
+        (0 until a.length()).map { Train.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun newTrain(f: TrainFields) = Train.parse(request("POST", "/api/train", f.toJson()))
+    fun editTrain(id: String, f: TrainFields) = Train.parse(request("PATCH", "/api/train/${enc(id)}", f.toJson()))
+    /** One picture's bytes as the body (no JSON). */
+    fun addTrainImage(id: String, bytes: ByteArray): Train = open("POST", "/api/train/${enc(id)}/images", null, true,
+        readTimeoutMs = 300_000, raw = bytes) { Train.parse(JSONObject(it.readBytes().decodeToString()).getJSONObject("train")) }
+    fun trainImageUrl(id: String, file: String, size: Int = 256) = "$base/api/train/${enc(id)}/images/${enc(file)}?size=$size"
+    fun removeTrainImage(id: String, file: String) = Train.parse(request("DELETE", "/api/train/${enc(id)}/images/${enc(file)}"))
+    fun startTrain(id: String) = Train.parse(request("POST", "/api/train/${enc(id)}/start", JSONObject()))
+    fun cancelTrain(id: String) = Train.parse(request("POST", "/api/train/${enc(id)}/cancel", JSONObject()))
+    fun deleteTrain(id: String) { request("DELETE", "/api/train/${enc(id)}") }
+
     private fun request(method: String, path: String, body: JSONObject? = null, auth: Boolean = true,
                         readTimeoutMs: Int = 60_000): JSONObject =
         open(method, path, body, auth, readTimeoutMs) { s ->
@@ -945,7 +1000,7 @@ class ApiClient(baseUrl: String, private val key: String) {
         }
 
     private fun <T> open(method: String, path: String, body: JSONObject?, auth: Boolean,
-                         readTimeoutMs: Int = 60_000, read: (java.io.InputStream) -> T): T {
+                         readTimeoutMs: Int = 60_000, raw: ByteArray? = null, read: (java.io.InputStream) -> T): T {
         val c = URI(base + path).toURL().openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
@@ -957,6 +1012,11 @@ class ApiClient(baseUrl: String, private val key: String) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
+            } else if (raw != null) {
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/octet-stream")
+                c.setFixedLengthStreamingMode(raw.size)
+                c.outputStream.use { it.write(raw) }
             }
             val code = c.responseCode
             if (code !in 200..299) {

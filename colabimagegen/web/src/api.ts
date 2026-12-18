@@ -177,6 +177,23 @@ const parseBatch = (o: any): Batch => ({ id: o.id ?? "", created: num(o.created,
   target: o.target === "video" ? "video" : "image",
   items: (o.items ?? []).map((x: any) => ({ idea: x.idea ?? "", status: x.status ?? "", prompt: str(x, "prompt"), model: str(x, "model"), images: strings(x.images), error: str(x, "error") })) });
 
+/** A LoRA training: a draft with pictures until it starts, then its progress on the GPU. */
+export interface Train {
+  id: string; created: number; status: string; name: string; trigger: string; caption: string; model: string;
+  strength: string; rank: number; resolution: number; category: string; images: string[]; captions: Record<string, string>;
+  imageCount: number; steps: number; step: number; total: number | null; loss: number | null; etaS: number | null;
+  progress: string; error: string | null; lora: string | null; partial: boolean;
+}
+export const TRAIN_RUNNING = ["uploading", "preparing", "loading", "caching", "training", "saving"];
+const parseTrain = (o: any): Train => ({
+  id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "draft", name: o.name ?? "", trigger: o.trigger ?? "",
+  caption: o.caption ?? "", model: o.model ?? "", strength: o.strength ?? "normal", rank: num(o.rank, 16), resolution: num(o.resolution, 1024),
+  category: o.category ?? "sex", images: strings(o.images), captions: o.captions ?? {}, imageCount: num(o.image_count, 0),
+  steps: num(o.steps, 0), step: num(o.step, 0), total: o.total == null ? null : +o.total, loss: o.loss == null ? null : +o.loss,
+  etaS: o.eta_s == null ? null : +o.eta_s, progress: o.progress ?? "", error: str(o, "error"), lora: str(o, "lora"), partial: !!o.partial,
+});
+export type TrainFields = Partial<Pick<Train, "name" | "trigger" | "caption" | "model" | "strength" | "rank" | "resolution" | "category">> & { captions?: Record<string, string> };
+
 export interface Story {
   id: string; created: number; status: string; title: string; women: string; men: string; plot: string; words: number; model: string;
   part: number; parts: number; progress: string; text: string; error: string | null; notes: string; length: string | null;
@@ -355,6 +372,35 @@ export class ApiClient {
     }
     return r;
   }
+
+  // -- LoRA training
+  trains = async (): Promise<Train[]> => ((await this.request("GET", "/api/train")).trains ?? []).map(parseTrain);
+  newTrain = async (f: TrainFields) => parseTrain(await this.request("POST", "/api/train", f));
+  editTrain = async (id: string, f: TrainFields) => parseTrain(await this.request("PATCH", `/api/train/${enc(id)}`, f));
+  /** One picture's bytes as the body (no JSON). */
+  addTrainImage = async (id: string, file: Blob) => {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 300_000);
+    try {
+      const r = await fetch(this.base + `/api/train/${enc(id)}/images`, { method: "POST", body: file, signal: ctl.signal,
+        headers: { Authorization: "Bearer " + this.key, "Content-Type": "application/octet-stream" } });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new ApiError(r.status, typeof j.detail === "string" ? j.detail : `Server error ${r.status}`);
+      return parseTrain(j.train);
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw new ApiError(0, (e as Error).name === "AbortError" ? "The upload took too long." : "Can't reach the server.");
+    } finally { clearTimeout(timer); }
+  };
+  addTrainGallery = async (id: string, names: string[]) => {
+    const j = await this.request("POST", `/api/train/${enc(id)}/gallery`, { names });
+    return { added: num(j.added, 0), errors: strings(j.errors), train: parseTrain(j.train) };
+  };
+  trainImageBlob = async (id: string, file: string) => (await this.open("GET", `/api/train/${enc(id)}/images/${enc(file)}?size=256`)).blob();
+  removeTrainImage = async (id: string, file: string) => parseTrain(await this.request("DELETE", `/api/train/${enc(id)}/images/${enc(file)}`));
+  startTrain = async (id: string) => parseTrain(await this.request("POST", `/api/train/${enc(id)}/start`, {}));
+  cancelTrain = async (id: string) => parseTrain(await this.request("POST", `/api/train/${enc(id)}/cancel`, {}));
+  deleteTrain = async (id: string) => { await this.request("DELETE", `/api/train/${enc(id)}`); };
 
   health = async () => !!(await this.request("GET", "/api/health", undefined, { auth: false })).ok;
   state = async () => parseState(await this.request("GET", "/api/state"));

@@ -57,7 +57,7 @@ God mode lists everything, and adds the Multi tab.
 
 | tab | what it does |
 |---|---|
-| **GPU** | start or stop a Colab GPU (T4, L4, A100, A100 80 GB, with compute units per hour); auto-stop; download models and LoRAs to the VM ahead of time; the loaded model; **Manage models & LoRAs**; **Rules & keywords**; the Colab sessions on the account |
+| **GPU** | three parts at the top. **Server**: start or stop a Colab GPU (T4, L4, A100, A100 80 GB, with compute units per hour), auto-stop, the Colab sessions on the account, the server log. **Manage**: the loaded model, **Manage models & LoRAs**, **Rules & keywords**, download models and LoRAs to the VM ahead of time. **Train**: your own LoRAs from your pictures (see [Training your own LoRA](#training-your-own-lora)) |
 | **Create** | prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
 | **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
 | **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video |
@@ -85,7 +85,7 @@ The app only offers a LoRA with a model of the same family. Family `any` fits ev
 
 Ways to add:
 - **In the app:**
-  - GPU → **Manage models & LoRAs** → **Add from Civitai**, which reads the type, base model and keywords;
+  - GPU → Manage → **Manage models & LoRAs** → **Add from Civitai**, which reads the type, base model and keywords;
   - **Add by hand**, for a link or repo with its kind, family, group and keywords;
   - the **search** screen.
 - **From a terminal:**
@@ -98,12 +98,30 @@ Ways to add:
   python3 backend/imggenctl.py default lustify-v9
   ```
 
-**Downloads ahead of time.** On the GPU tab, **Download to the VM**:
+**Downloads ahead of time.** GPU → Manage, **Download to the VM**:
 1. choose a group and tick the models and LoRAs;
 2. tap **Download selected**.
 
 They are stored on the VM's disk without being loaded, so the first image with them starts at once.
 They are lost when the session is deleted.
+
+### Training your own LoRA
+
+GPU → **Train** teaches an SDXL, Pony or Illustrious model a look, an outfit, a pose or an original
+character from your pictures. Video (Wan) LoRAs can't be trained here.
+
+1. **New LoRA**: a name (as it shows in the catalog), a made-up trigger word (`r3dl4tex`), a caption that
+   says what every picture shows, the model to train on, how hard to train (Quick, Normal, Strong) and the
+   mode it shows in. More options: rank 8/16/32 and 768 or 1024 px.
+2. **Add pictures**: 5 to 150; 20–50 sharp, varied ones work best. Tap a picture to give it its own
+   caption (what is different in it). Captions go through the same checks as prompts.
+3. Start a GPU (an L4 is enough), then **Train**. The button shows the time it should take (Normal on an
+   L4: about 1–2 hours). The image model is unloaded meanwhile; images, videos and chat models wait.
+4. You can close the app. When it is done the LoRA is in the catalog with its trigger word and a weight
+   of 0.8; put the trigger word in the prompt. **Stop** saves what it has learned so far.
+
+The pictures stay on your server until you delete the training. Only use pictures you have the right to
+use, of adults, and no real, identifiable person without their consent.
 
 ## 4. Prompt AI and the Multi tab
 

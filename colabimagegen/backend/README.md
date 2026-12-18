@@ -130,6 +130,12 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | POST | `/api/story/from-chat` `{title, character: {name, persona, scenario?}, user_name?, messages: [{role, content}], notes?, model?}` | the app's roleplay chat (kept on the device) turned into a story in prose, part by part; every story check applies; up to 20000 words of chat |
 | POST | `/api/story/{id}/rewrite` `{notes?, model?}` | a better version as a new story titled "1 <title>" (next number for a rewrite of a rewrite), written section by section; the original is not changed |
 | POST · DELETE | `/api/story/{id}/cancel` · `/api/story/{id}` | stop a story / delete it |
+| GET · POST | `/api/train` `{name, trigger, caption?, model, strength?: quick\|normal\|strong, rank?: 8\|16\|32, resolution?: 768\|1024, category?}` | LoRA trainings (newest first) / a new draft. The caption and name go through the content checks; the model must be SDXL, Pony or Illustrious |
+| PATCH · DELETE | `/api/train/{id}` `{… , captions?: {file: text}}` | change a draft (also per-picture captions) / delete it and its pictures (a trained LoRA stays in the catalog) |
+| POST | `/api/train/{id}/images` (the picture's bytes as the body) · `/api/train/{id}/gallery` `{names}` | add a picture (≤ 30 MB, ≥ 256 px; 150 at most) / pictures from the gallery |
+| GET · DELETE | `/api/train/{id}/images/{file}?size=` | a picture (JPEG, `size` px for a preview) / remove it |
+| POST | `/api/train/{id}/start` · `/api/train/{id}/cancel` | train on the running GPU (5+ pictures; the image model is unloaded until it ends) / stop and keep what it learned. When done, the LoRA is added to the catalog |
+| GET | `/api/trained/{name}.safetensors?sig=` | a trained LoRA, for the GPU to download (signed link, no API key) |
 | GET · PUT | `/api/rules` `{lists?: {id: [words]}, texts?: {id: text}}` | the content checks' built-in words (read only) and the owner's words and extra instructions; see [`../docs/CHECKS.md`](../docs/CHECKS.md) |
 | POST | `/api/promptai` `{idea, target: image\|video, model?, mode?: sex\|bdsm\|horror}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused; it uses only LoRAs of the mode (and `any`), sex and BDSM modes refuse blood, torture, killing and non-consent, and horror mode refuses sexual content |
 
