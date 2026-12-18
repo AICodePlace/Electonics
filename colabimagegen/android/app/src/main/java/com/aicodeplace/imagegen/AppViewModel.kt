@@ -629,6 +629,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say("Writing ${st.title}: you can close the app and come back.")
     }
 
+    /** A better version as a new story ("1 <title>"); it opens and fills in live. The original stays. */
+    fun rewriteStory(id: String, notes: String) = action {
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        val st = call { it.rewriteStory(id, notes) }
+        stories = listOf(st) + stories.filter { it.id != st.id }
+        if (libraryStory != null) libraryStory = st else openStory = st
+        watch(WatchItem("story", st.id, st.title))
+        say("Rewriting as ${st.title}: you can close the app and come back.")
+    }
+
     /** Pictures for 4–8 moments of the story, shown between its paragraphs. */
     fun illustrate(id: String, count: Int) = action {
         if (state?.isReady != true) return@action say("Start the GPU session first.")

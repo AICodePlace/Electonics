@@ -909,6 +909,9 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun makeCover(id: String) = Story.parse(request("POST", "/api/story/${enc(id)}/cover", JSONObject()))
     fun nextChapter(id: String, length: String, notes: String) =
         Story.parse(request("POST", "/api/story/${enc(id)}/next", JSONObject().put("length", length).put("notes", notes)))
+    /** A better version of the story, written as a new story "1 <title>"; the original stays. */
+    fun rewriteStory(id: String, notes: String) =
+        Story.parse(request("POST", "/api/story/${enc(id)}/rewrite", JSONObject().put("notes", notes)))
     fun illustrate(id: String, count: Int) = Story.parse(request("POST", "/api/story/${enc(id)}/illustrate", JSONObject().put("count", count)))
     private fun list(path: String) = request("GET", "/api/$path").optJSONArray(path)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
     fun cast() = list("characters").map(CastMember::parse)

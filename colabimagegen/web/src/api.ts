@@ -455,6 +455,9 @@ export class ApiClient {
   makeCover = async (id: string) => parseStory(await this.request("POST", `/api/story/${enc(id)}/cover`, {}));
   nextChapter = async (id: string, length: string, notes: string) =>
     parseStory(await this.request("POST", `/api/story/${enc(id)}/next`, { length, notes }));
+  /** A better version of the story, written as a new story "1 <title>"; the original stays. */
+  rewriteStory = async (id: string, notes: string) =>
+    parseStory(await this.request("POST", `/api/story/${enc(id)}/rewrite`, { notes }));
   illustrate = async (id: string, count: number) => parseStory(await this.request("POST", `/api/story/${enc(id)}/illustrate`, { count }));
   castList = async (): Promise<CastMember[]> => (await this.request("GET", "/api/characters")).characters ?? [];
   saveCharacter = async (c: Partial<CastMember>): Promise<CastMember> => this.request("POST", "/api/characters", c);

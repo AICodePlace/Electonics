@@ -290,6 +290,51 @@ def chapter_title(title, n):
     return f"{base} — Part {n}"
 
 
+def rewrite_title(title, n):
+    """'Rome nights' -> '1 Rome nights'; a rewrite of a rewrite gets the next number ('2 Rome nights')."""
+    base = re.sub(r"^\d+\s+", "", (title or "Story").strip()) or "Story"
+    return f"{n} {base}"
+
+
+def rewrite_chunks(text, size=700):
+    """The story cut into sections of about `size` words, at paragraph breaks."""
+    out, cur, n = [], [], 0
+    for p in paragraphs(text):
+        cur.append(p)
+        n += len(p.split())
+        if n >= size:
+            out.append("\n\n".join(cur))
+            cur, n = [], 0
+    if cur:
+        if out and n < size // 3:  # a short last bit goes with the section before
+            out[-1] += "\n\n" + "\n\n".join(cur)
+        else:
+            out.append("\n\n".join(cur))
+    return out
+
+
+def rewrite_messages(women, men, plot, words, section, i, total, done, notes="", direction=""):
+    """Rewrite: section i (1-based) of `total` of the original story, written again as better prose."""
+    ask = (f"Below is section {i} of {total} of a draft of this story. Rewrite it into a better version: richer, "
+           "more vivid and sensual prose, natural dialogue, smooth flow and pacing, no repetition, clichés or errors. "
+           "Keep the same events in the same order, the same characters and names, the same point of view and tense. "
+           "Make it about as long as the draft section or a little longer. Answer with the rewritten section only, "
+           "no heading, title or comment.")
+    if done.strip():
+        ask += " Continue seamlessly from the rewritten text before it; do not repeat it."
+    if i == total:
+        ask += " This is the last section: the last paragraph must close the story."
+    if direction.strip():
+        ask += "\n\nWhat the reader wants improved (the rules above still apply):\n" + direction.strip()
+    ask += "\n\nDraft section:\n" + section
+    msgs = [{"role": "system", "content": system()},
+            {"role": "user", "content": brief(women, men, plot, words, notes)}]
+    if done.strip():
+        msgs += [{"role": "assistant", "content": tail(done, 1200)}]
+    msgs.append({"role": "user", "content": ask})
+    return msgs
+
+
 def with_previous(notes, previous_end):
     """The writer's extra instructions for a next chapter: the end of the previous part as context."""
     if not (previous_end or "").strip():

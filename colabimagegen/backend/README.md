@@ -127,6 +127,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET | `/api/chat/{job}` | `status`, the `text` so far, `error`, and for Prompt AI the `result` |
 | POST | `/api/story` `{women, men, plot, notes?, length: short\|medium\|long, model?}` | write a story on the server (planned, then in parts); refused words are named in the error |
 | GET | `/api/story` · `/api/story/{id}` | the last 30 stories (list: text cut short) / one story with all its text, `status`, `part` of `parts` |
+| POST | `/api/story/{id}/rewrite` `{notes?, model?}` | a better version as a new story titled "1 <title>" (next number for a rewrite of a rewrite), written section by section; the original is not changed |
 | POST · DELETE | `/api/story/{id}/cancel` · `/api/story/{id}` | stop a story / delete it |
 | GET · PUT | `/api/rules` `{lists?: {id: [words]}, texts?: {id: text}}` | the content checks' built-in words (read only) and the owner's words and extra instructions; see [`../docs/CHECKS.md`](../docs/CHECKS.md) |
 | POST | `/api/promptai` `{idea, target: image\|video, model?, mode?: sex\|bdsm\|horror}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused; it uses only LoRAs of the mode (and `any`), sex and BDSM modes refuse blood, torture, killing and non-consent, and horror mode refuses sexual content |

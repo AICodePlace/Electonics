@@ -97,5 +97,26 @@ class Paragraphs(unittest.TestCase):
         self.assertEqual(story.paragraphs(""), [])
 
 
+class Rewrite(unittest.TestCase):
+    def test_title_numbered(self):
+        self.assertEqual(story.rewrite_title("Rome nights", 1), "1 Rome nights")
+        self.assertEqual(story.rewrite_title("1 Rome nights", 2), "2 Rome nights")
+        self.assertEqual(story.rewrite_title("", 1), "1 Story")
+
+    def test_chunks_keep_every_paragraph(self):
+        paras = [("w " * 300).strip() for _ in range(5)] + ["short end"]
+        chunks = story.rewrite_chunks("\n\n".join(paras), size=700)
+        self.assertEqual(len(chunks), 2)  # 900 words, then 600 + the short end joined to it
+        self.assertEqual(sum(story.paragraphs(c).__len__() for c in chunks), 6)
+        self.assertEqual(story.rewrite_chunks("one paragraph"), ["one paragraph"])
+
+    def test_messages_mark_the_last_section(self):
+        last = story.rewrite_messages("a woman of 30", "", "plot", 1000, "draft", 2, 2, "done so far")[-1]["content"]
+        self.assertIn("last section", last)
+        self.assertIn("draft", last)
+        first = story.rewrite_messages("a woman of 30", "", "plot", 1000, "draft", 1, 2, "")
+        self.assertNotIn("assistant", [m["role"] for m in first])
+
+
 if __name__ == "__main__":
     unittest.main()

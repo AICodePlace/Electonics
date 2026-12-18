@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Autorenew
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -381,7 +382,8 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
     )
 }
 
-/** Next chapter (a new story that follows this one) and Illustrate (pictures between the paragraphs). */
+/** Next chapter (a new story that follows this one), Rewrite (a better version as a new story) and Illustrate
+ *  (pictures between the paragraphs). */
 @Composable
 private fun StoryExtras(vm: AppViewModel, st: Story) {
     val ready = vm.state?.isReady == true
@@ -392,10 +394,19 @@ private fun StoryExtras(vm: AppViewModel, st: Story) {
     var notes by remember { mutableStateOf("") }
     var illus by remember { mutableStateOf(false) }
     var count by remember { mutableStateOf(6) }
+    var rewrite by remember { mutableStateOf(false) }
+    var rwNotes by remember { mutableStateOf("") }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(st.partNo?.let { "Part $it of a series." } ?: "Write what happens next as a new story.", Modifier.weight(1f), style = small, color = muted)
         TextButton({ next = true }, enabled = ready && !vm.actionBusy && vm.stories.none { it.isRunning }) {
             IconLabel(Icons.AutoMirrored.Outlined.PlaylistAdd, "Next chapter")
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(if (ready) "Write it again, better, as a new story." else "Start the GPU session to rewrite.",
+            Modifier.weight(1f), style = small, color = muted)
+        TextButton({ rewrite = true }, enabled = ready && !vm.actionBusy && vm.stories.none { it.isRunning }) {
+            IconLabel(Icons.Outlined.Autorenew, "Rewrite")
         }
     }
     val failed = st.illusStatus?.startsWith("failed") == true
@@ -424,6 +435,21 @@ private fun StoryExtras(vm: AppViewModel, st: Story) {
         },
         confirmButton = { TextButton({ next = false; vm.nextChapter(st.id, len, notes) }) { Text("Write it") } },
         dismissButton = { TextButton({ next = false }) { Text("Cancel") } })
+    if (rewrite) AlertDialog({ rewrite = false }, title = { Text("Rewrite the story") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val newTitle = if (Regex("^\\d+\\s").containsMatchIn(st.title)) "with the next number before the title"
+                    else "“1 ${st.title.ifBlank { "Story" }}”"
+                Text("The AI reads this story and writes it again, part by part, as better prose: same characters " +
+                    "and events, about the same length. It is saved as a new story, $newTitle; this one stays as it is." +
+                    if (st.kept) " The new one is kept in Files → Stories too." else "", style = small, color = muted)
+                OutlinedTextField(rwNotes, { rwNotes = it }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text("What to improve (optional)") },
+                    placeholder = { Text("More dialogue, slower build-up, richer descriptions…") })
+            }
+        },
+        confirmButton = { TextButton({ rewrite = false; vm.rewriteStory(st.id, rwNotes) }) { Text("Rewrite") } },
+        dismissButton = { TextButton({ rewrite = false }) { Text("Cancel") } })
     if (illus) AlertDialog({ illus = false }, title = { Text("Illustrate the story") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

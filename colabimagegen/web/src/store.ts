@@ -347,6 +347,16 @@ export const A = {
       say(`Writing ${st.title}: you can close the page and come back.`);
     });
   },
+  /** A better version as a new story ("1 <title>"); it opens and fills in live. The original stays. */
+  rewriteStory(id: string, notes: string) {
+    action(async () => {
+      if (!isReady(get().state)) return say("Start the GPU session first.");
+      const st = await call((c) => c.rewriteStory(id, notes));
+      set({ stories: [st, ...get().stories.filter((x) => x.id !== st.id)] });
+      if (get().libraryStory) set({ libraryStory: st }); else set({ openStory: st });
+      say(`Rewriting as ${st.title}: you can close the page and come back.`);
+    });
+  },
   /** Pictures for 4–8 moments of the story, shown between its paragraphs. */
   illustrate(id: string, count: number) {
     action(async () => {

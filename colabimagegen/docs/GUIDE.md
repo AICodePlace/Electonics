@@ -180,6 +180,9 @@ your own), **Use**. Save your own from the viewer (**Template**; on the phone: I
 **Next chapter and Illustrate.** In Files → Stories, Options: **Next chapter** writes a new story with the same
 characters that knows how this part ended (titled "… — Part 2"). **Illustrate** lets Prompt AI pick 4–8
 moments and makes a picture of each (a Multi run, every check); they show between the paragraphs.
+**Rewrite** has the chat model read the story and write it again, part by part, as better prose (same
+characters and events, about the same length; optionally say what to improve). It is a new story titled
+"1 <title>" (a rewrite of that one: "2 <title>"); the original stays as it is.
 **Story** in the viewer (phone: Info → Write a story) starts a story whose plot begins from that picture's prompt.
 The Story tab lists only stories you have not kept; kept ones are in Files → Stories.
 

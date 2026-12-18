@@ -787,7 +787,7 @@ def _save_stories():
 
 
 def _story_view(s, text=True):
-    v = {k: x for k, x in s.items() if k != "cancel"}
+    v = {k: x for k, x in s.items() if k not in ("cancel", "rewrite")}
     if not text:
         v["text"] = (s.get("text") or "")[:300]
         v.pop("prev_text", None)
@@ -852,6 +852,38 @@ def next_chapter(sid: str, body: dict = Body(default={})):
     if not prev.get("series"):
         prev.update(series=prev["id"], part_no=1)
         _save_stories()
+    return _story_view(s)
+
+
+@app.post("/api/story/{sid}/rewrite", dependencies=[Depends(auth)])
+def rewrite_story(sid: str, body: dict = Body(default={})):
+    """{notes?: what to improve, model?} -> a new story: the chat model reads this one and writes it again,
+    section by section, as better prose with the same events and characters. Titled "1 <title>" (a rewrite of
+    a rewrite: "2 <title>"); the original is not changed. Kept in Files → Stories if the original was."""
+    _need_gpu()
+    prev = STORIES.get(sid)
+    if not prev:
+        raise HTTPException(404, "Unknown story.")
+    if prev["status"] in story.RUNNING:
+        raise HTTPException(409, "This story is still being written.")
+    text = (prev.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "This story has no text to rewrite.")
+    direction = str(body.get("notes") or "")
+    try:
+        story.check(prev["women"], prev["men"], prev["plot"], direction)
+        story.check(prev["women"], prev["men"], prev["plot"], text)  # an edited text gets every check too
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    root = prev.get("rewrite_of") or prev["id"]
+    n = 1 + max([int(s.get("rewrite_no") or 0) for s in STORIES.values() if s.get("rewrite_of") == root] or [0])
+    words = len(text.split())
+    s = _create_story(prev["women"], prev["men"], prev["plot"], prev.get("notes") or "",
+                      {"model": body.get("model") or prev.get("model"), "words": words},  # as long as the original
+                      length=prev.get("length"), title=story.rewrite_title(prev.get("title"), n),
+                      rewrite_of=root, rewrite_no=n,
+                      kept=bool(prev.get("kept")), part_no=prev.get("part_no"), context=prev.get("context"),
+                      rewrite={"text": text, "notes": direction})
     return _story_view(s)
 
 
@@ -1095,6 +1127,9 @@ def _run_story(sid, more=None):
         if more is not None:
             _continue_story(s, write, args, notes, more)
             return
+        if s.get("rewrite"):
+            _rewrite_story(s, write, args, notes, s.pop("rewrite"))
+            return
 
         beats = None
         if s["parts"] > 1 and not s["cancel"]:
@@ -1150,6 +1185,26 @@ def _continue_story(s, write, args, notes, more):
     s.update(status="cancelled" if s["cancel"] else "done", progress="")
     event("info", "chat", f"Story {'continuation cancelled' if s['cancel'] else 'continued'}: "
                           f"{len(s['text'].split())} words")
+
+
+def _rewrite_story(s, write, args, notes, src):
+    """Writes the original again section by section; the new text grows live."""
+    chunks = story.rewrite_chunks(src["text"])
+    s["parts"] = len(chunks)
+    done = ""
+    for i, chunk in enumerate(chunks, 1):
+        if s["cancel"]:
+            break
+        if B.state != "ready":
+            raise RuntimeError("The GPU session stopped.")
+        s.update(status="writing", part=i, progress=f"rewriting part {i} of {len(chunks)}")
+        size = len(chunk.split())
+        piece = write(story.rewrite_messages(*args, chunk, i, len(chunks), done, notes, src["notes"]),
+                      int(size * 2.0) + 300, done)
+        done = (done + "\n\n" + story.whole_sentences(piece)).strip()
+        s["text"] = done
+    s.update(status="cancelled" if s["cancel"] else "done", progress="")
+    event("info", "chat", f"Story rewrite {'cancelled' if s['cancel'] else 'finished'}: {len(s['text'].split())} words")
 
 
 @app.get("/api/jobs", dependencies=[Depends(auth)])
