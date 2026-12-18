@@ -855,9 +855,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun newTrain(f: TrainFields, done: () -> Unit) = trainCall { putTrain(call { it.newTrain(f) }); done() }
     fun editTrain(id: String, f: TrainFields, done: () -> Unit = {}) = trainCall { putTrain(call { it.editTrain(id, f) }); done() }
     fun removeTrainImage(id: String, file: String) = trainCall { putTrain(call { it.removeTrainImage(id, file) }) }
+    /** Where to train: "L4", "T4", "A100" (a Colab GPU of its own) or "main". */
+    var trainGpu by mutableStateOf(prefs.getString("train_gpu", "L4") ?: "L4")
+        private set
+    fun updateTrainGpu(g: String) { trainGpu = g; prefs.edit().putString("train_gpu", g).apply() }
+
     fun startTrain(id: String) = trainCall {
-        putTrain(call { it.startTrain(id) })
-        say("Training started: it runs on the server, you can close the app.")
+        val gpu = trainGpu
+        putTrain(call { it.startTrain(id, gpu) })
+        say(if (gpu == "main") "Training started: it runs on the server, you can close the app."
+            else "Starting a $gpu for the training: it runs on the server, you can close the app.")
     }
     fun cancelTrain(id: String) = trainCall { putTrain(call { it.cancelTrain(id) }) }
     fun deleteTrain(id: String) = trainCall { call { it.deleteTrain(id) }; trains = trains.orEmpty().filter { it.id != id } }

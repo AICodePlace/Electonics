@@ -429,13 +429,14 @@ data class ColabSession(
     val variant: String?,
     val ours: Boolean,
     val joinable: Boolean,
+    val training: Boolean = false,
 ) {
     val label get() = name ?: endpoint
     val key get() = endpoint
 
     companion object {
         fun parse(o: JSONObject) = ColabSession(o.str("name"), o.optString("endpoint"), o.str("hardware"),
-            o.str("shape"), o.str("variant"), o.optBoolean("ours"), o.optBoolean("joinable"))
+            o.str("shape"), o.str("variant"), o.optBoolean("ours"), o.optBoolean("joinable"), o.optBoolean("training"))
     }
 }
 
@@ -725,12 +726,12 @@ data class Train(
     val model: String, val strength: String, val rank: Int, val resolution: Int, val category: String,
     val images: List<String>, val captions: Map<String, String>, val imageCount: Int, val steps: Int, val step: Int,
     val total: Int?, val loss: Double?, val etaS: Double?, val progress: String, val error: String?, val lora: String?,
-    val partial: Boolean,
+    val partial: Boolean, val gpu: String = "main",
 ) {
     val running get() = status in TRAIN_RUNNING
 
     companion object {
-        val TRAIN_RUNNING = setOf("uploading", "preparing", "loading", "caching", "training", "saving")
+        val TRAIN_RUNNING = setOf("starting", "uploading", "preparing", "loading", "caching", "training", "saving")
         fun parse(o: JSONObject) = Train(
             o.optString("id"), o.optDouble("created", 0.0), o.optString("status", "draft"), o.optString("name"),
             o.optString("trigger"), o.optString("caption"), o.optString("model"), o.optString("strength", "normal"),
@@ -741,7 +742,7 @@ data class Train(
             if (o.isNull("total") || !o.has("total")) null else o.optInt("total"),
             if (o.isNull("loss") || !o.has("loss")) null else o.optDouble("loss"),
             if (o.isNull("eta_s") || !o.has("eta_s")) null else o.optDouble("eta_s"),
-            o.optString("progress"), o.str("error"), o.str("lora"), o.optBoolean("partial"),
+            o.optString("progress"), o.str("error"), o.str("lora"), o.optBoolean("partial"), o.optString("gpu", "main"),
         )
     }
 }
@@ -988,7 +989,8 @@ class ApiClient(baseUrl: String, private val key: String) {
         readTimeoutMs = 300_000, raw = bytes) { Train.parse(JSONObject(it.readBytes().decodeToString()).getJSONObject("train")) }
     fun trainImageUrl(id: String, file: String, size: Int = 256) = "$base/api/train/${enc(id)}/images/${enc(file)}?size=$size"
     fun removeTrainImage(id: String, file: String) = Train.parse(request("DELETE", "/api/train/${enc(id)}/images/${enc(file)}"))
-    fun startTrain(id: String) = Train.parse(request("POST", "/api/train/${enc(id)}/start", JSONObject()))
+    /** [gpu]: "main" (the running session) or a GPU type for a Colab session of its own. */
+    fun startTrain(id: String, gpu: String) = Train.parse(request("POST", "/api/train/${enc(id)}/start", JSONObject().put("gpu", gpu)))
     fun cancelTrain(id: String) = Train.parse(request("POST", "/api/train/${enc(id)}/cancel", JSONObject()))
     fun deleteTrain(id: String) { request("DELETE", "/api/train/${enc(id)}") }
 

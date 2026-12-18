@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -67,10 +68,20 @@ private val CATEGORIES = listOf("sex" to "Sex", "bdsm" to "BDSM", "horror" to "H
 
 private fun sdxlModels(s: ServerState?) = s?.models?.filterValues { it == "sdxl" }?.keys?.toList().orEmpty()
 
-private fun estimate(s: ServerState?, t: Train): String {
-    val per = (SEC_PER_STEP[s?.gpu ?: "L4"] ?: 1.3) * (if (t.resolution == 768) 0.6 else 1.0)
-    val min = Math.round(t.steps * per / 60).toInt() + 5  // + loading the model and the pictures
-    return if (min < 60) "about $min min" else "about ${min / 60} h ${min % 60} min"
+/** Where to train: a Colab GPU of its own (stopped when done) or the main one. */
+private val TRAIN_GPUS = listOf("L4" to "Own L4", "T4" to "Own T4", "A100" to "Own A100", "main" to "Main GPU")
+/** Compute units per hour, the high end (as on the Server tab). */
+private val CU_PER_HOUR = mapOf("T4" to 1.2, "L4" to 1.7, "A100" to 5.4, "A100-80" to 7.5)
+
+private fun estimate(s: ServerState?, t: Train, gpu: String): String {
+    val g = if (gpu == "main") s?.gpu ?: "L4" else gpu
+    val per = (SEC_PER_STEP[g] ?: 1.3) * (if (t.resolution == 768) 0.6 else 1.0)
+    // + loading the model and the pictures; a GPU of its own also starts and installs first
+    val min = Math.round(t.steps * per / 60).toInt() + 5 + (if (gpu == "main") 0 else 8)
+    val time = if (min < 60) "about $min min" else "about ${min / 60} h ${min % 60} min"
+    if (gpu == "main") return "$time on ${s?.gpu ?: "the GPU"}"
+    val cu = maxOf(1, Math.round((CU_PER_HOUR[gpu] ?: 1.7) * min / 60).toInt())
+    return "$time on its own $gpu, about $cu CU"
 }
 
 private fun etaText(s: Double) = when {
@@ -89,9 +100,9 @@ fun TrainSection(vm: AppViewModel) {
     }
     SectionCard("Train your own LoRA", icon = Icons.Outlined.FitnessCenter) {
         Text("Teach an SDXL, Pony or Illustrious model a look, an outfit, a pose or an original character from your " +
-            "own pictures. 20–50 sharp, varied pictures work best (at least 5). It trains on the running GPU: an L4 is " +
-            "enough, about 1–2 hours; the image model is unloaded meanwhile. The LoRA lands in your catalog with its " +
-            "trigger word.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            "own pictures. 20–50 sharp, varied pictures work best (at least 5). It trains on a Colab GPU of its own " +
+            "(an L4 is enough, about 1–2 hours), stopped by itself when done, so you keep making pictures and stories " +
+            "meanwhile; or on the main GPU. The LoRA lands in your catalog with its trigger word.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Only pictures you have the right to use, every person an adult, and no real, identifiable person " +
             "without their consent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = { creating = true }, enabled = vm.client != null, modifier = Modifier.fillMaxWidth()) {
@@ -191,6 +202,7 @@ private fun TrainCard(vm: AppViewModel, t: Train, onEdit: () -> Unit) {
     val uploading = vm.trainUpload?.takeIf { it.first == t.id }?.second
     val statusText = when (t.status) {
         "draft" -> "Draft · ${t.imageCount} picture${if (t.imageCount == 1) "" else "s"}"
+        "starting" -> "Starting its own GPU…"
         "uploading" -> "Sending the pictures to the GPU…"
         "preparing" -> if (t.progress.isNotBlank()) t.progress.replaceFirstChar { it.uppercase() } + "…" else "Getting ready…"
         "loading" -> "Loading the model…"
@@ -218,6 +230,11 @@ private fun TrainCard(vm: AppViewModel, t: Train, onEdit: () -> Unit) {
             }
             t.loss?.let {
                 Text("Loss ${"%.3f".format(it)} (lower is better; it wobbles)", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (t.gpu != "main") {
+                Text("On a ${t.gpu} of its own: it is stopped by itself when the training ends. Your main GPU stays " +
+                    "free for pictures and stories.", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             OutlinedButton({ vm.cancelTrain(t.id) }) { IconLabel(Icons.Outlined.Block, "Stop (keeps what it learned)") }
@@ -265,15 +282,26 @@ private fun TrainCard(vm: AppViewModel, t: Train, onEdit: () -> Unit) {
             }
             Text("Tap a picture to give it its own caption (what is different in it).",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val gpu = vm.trainGpu
+            val main = gpu == "main"
+            Text("Train on", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TRAIN_GPUS.forEach { (id, l) -> FilterChip(gpu == id, { vm.updateTrainGpu(id) }, { Text(l) }) }
+            }
+            Text(if (main) "The main GPU: its image model is unloaded while it trains, so pictures, videos, stories " +
+                    "and chat wait."
+                else "A separate Colab $gpu just for the training (its own compute units), stopped by itself when " +
+                    "done. You keep making pictures and stories on the main GPU.",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Button(
                 onClick = { vm.startTrain(t.id) },
-                enabled = ready && t.imageCount >= 5 && uploading == null && !vm.actionBusy,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
+                enabled = (!main || (ready && !vm.actionBusy)) && t.imageCount >= 5 && uploading == null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
             ) {
                 IconLabel(Icons.Outlined.PlayArrow, when {
-                    !ready -> "Start the GPU to train"
+                    main && !ready -> "Start the GPU to train"
                     t.imageCount < 5 -> "Add at least ${5 - t.imageCount} more"
-                    else -> "Train · ${estimate(s, t)} on ${s?.gpu ?: "the GPU"}"
+                    else -> "Train · ${estimate(s, t, gpu)}"
                 })
             }
         }

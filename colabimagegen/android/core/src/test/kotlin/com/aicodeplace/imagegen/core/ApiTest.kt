@@ -53,6 +53,7 @@ class ApiTest {
                         "caption":"a red ball","model":"juggernaut-xl","strength":"normal","rank":16,"resolution":1024,
                         "category":"sex","images":["img_001.jpg"],"captions":{"img_001.jpg":"r3db4ll, close"},
                         "image_count":1,"steps":1500,"step":0,"total":null,"loss":null,"eta_s":null,"error":null}}"""
+                path == "/api/train/t1/start" -> 200 to """{"id":"t1","status":"starting","gpu":"L4","images":[]}"""
                 path == "/api/train" && ex.requestMethod == "POST" ->
                     200 to """{"id":"t1","created":5,"status":"training","name":"${JSONObject(body).getString("name")}",
                         "trigger":"r3db4ll","model":"juggernaut-xl","images":[],"captions":{},"image_count":6,"steps":1500,
@@ -331,6 +332,8 @@ class ApiTest {
         val sent = JSONObject(requests.last().third)
         assertEquals(16, sent.getInt("rank")); assertFalse(sent.has("caption"))
         assertTrue(n.running); assertEquals(1500, n.total); assertEquals(0.081, n.loss!!, 1e-9)
+        assertEquals("L4", api.startTrain("t1", "L4").gpu)
+        assertEquals("L4", JSONObject(requests.last().third).getString("gpu"))
         assertTrue(api.trainImageUrl("t1", "img_001.jpg").endsWith("/api/train/t1/images/img_001.jpg?size=256"))
     }
 

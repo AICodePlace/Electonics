@@ -145,7 +145,8 @@ def api(method, path, body=None, timeout=None):
 CONFIG_PROVIDER = None
 
 
-def write_remote_files():
+def remote_files_code():
+    """Python for the VM that writes the server code and the catalog there."""
     config = (json.dumps(CONFIG_PROVIDER(), indent=1).encode() if CONFIG_PROVIDER
               else (HERE / "config.json").read_bytes())
     files = {
@@ -155,14 +156,32 @@ def write_remote_files():
         f"{REMOTE_HOME}/config.json": config,
     }
     payload = {k: base64.b64encode(v).decode() for k, v in files.items()}
-    code = (
+    return (
         "import base64, json, os\n"
         f"os.makedirs({REMOTE_HOME!r} + '/loras', exist_ok=True)\n"
         f"for p, b in json.loads({json.dumps(json.dumps(payload))}).items():\n"
         "    open(p, 'wb').write(base64.b64decode(b))\n"
         f"print({MARK!r} + json.dumps({{'ok': True}}))\n"
     )
-    remote(code, timeout=180)
+
+
+def write_remote_files():
+    remote(remote_files_code(), timeout=180)
+
+
+def launch_code(extra_env=None):
+    """Python for the VM that starts bootstrap.sh (install once, then server.py) in the background."""
+    env = {k: os.environ[k] for k in ("HF_TOKEN", "CIVITAI_TOKEN", "CIVITAI_RED_TOKEN", "IMGGEN_UI_PASSWORD", "IMGGEN_UI_USER")
+           if os.environ.get(k)}
+    env.update(extra_env or {})
+    return (
+        "import subprocess, os, json\n"
+        f"env = dict(os.environ, **json.loads({json.dumps(json.dumps(env))}))\n"
+        f"log = open({REMOTE_HOME!r} + '/bootstrap.log', 'a')\n"
+        f"subprocess.Popen(['bash', {REMOTE_HOME!r} + '/bootstrap.sh'], cwd={REMOTE_HOME!r}, env=env,\n"
+        "                 stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)\n"
+        f"print({MARK!r} + json.dumps({{'started': True}}))\n"
+    )
 
 
 # ------------------------------------------------------------------ actions
@@ -202,17 +221,7 @@ def launch_server():
         return st  # already on its way up
     print("Uploading server code...")
     write_remote_files()
-    env = {k: os.environ[k] for k in ("HF_TOKEN", "CIVITAI_TOKEN", "CIVITAI_RED_TOKEN", "IMGGEN_UI_PASSWORD", "IMGGEN_UI_USER")
-           if os.environ.get(k)}
-    code = (
-        "import subprocess, os, json\n"
-        f"env = dict(os.environ, **json.loads({json.dumps(json.dumps(env))}))\n"
-        f"log = open({REMOTE_HOME!r} + '/bootstrap.log', 'a')\n"
-        f"subprocess.Popen(['bash', {REMOTE_HOME!r} + '/bootstrap.sh'], cwd={REMOTE_HOME!r}, env=env,\n"
-        "                 stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)\n"
-        f"print({MARK!r} + json.dumps({{'started': True}}))\n"
-    )
-    remote(code, timeout=120)
+    remote(launch_code(), timeout=120)
     return {"offline": True, "phase": "installing"}
 
 

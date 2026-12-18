@@ -1243,6 +1243,13 @@ def main():
     server = uvicorn.Server(uvicorn.Config(api, host="127.0.0.1", port=7861, log_level="warning"))
     threading.Thread(target=server.run, daemon=True).start()
 
+    if os.environ.get("IMGGEN_TRAIN_ONLY"):
+        # A VM of its own for LoRA training: no image model, web UI or tunnel, just the API for /train.
+        ENGINE.status = "ready"
+        print("server ready (training only)", flush=True)
+        while True:
+            time.sleep(3600)
+
     LLM.adopt()  # before the preload: a running exclusive chat model keeps the GPU
 
     def preload():

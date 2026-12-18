@@ -425,13 +425,14 @@ private fun ColabSessionsCard(vm: AppViewModel, onDelete: (ColabSession) -> Unit
                 if (i > 0) HorizontalDivider()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (cs.ours) Ready else Off))
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(if (cs.ours || cs.training) Ready else Off))
                         Spacer(Modifier.width(8.dp))
                         Text("${cs.hardware ?: "?"} · ${cs.label}", style = MaterialTheme.typography.bodyLarge)
                     }
                     Text(
                         when {
                             cs.ours -> "Used by ImageGen"
+                        cs.training -> "Training a LoRA: stopped by itself when the training ends"
                             cs.joinable -> "Started by this server, not in use"
                             else -> "Started outside ImageGen (e.g. a browser notebook): can only be deleted"
                         } + (cs.shape?.let { " · $it" } ?: ""),

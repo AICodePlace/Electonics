@@ -162,11 +162,11 @@ const parseCatalog = (o: any): Catalog => ({ defaultModel: o.default_model ?? ""
   loras: (o.loras ?? []).map((x: any) => parseEntry("loras", x)) });
 
 export interface AppEvent { id: number; time: number; level: string; kind: string; text: string }
-export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean }
+export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; training: boolean }
 export interface ColabSessions { sessions: ColabSession[]; balance: number | null; ratePerHour: number | null }
 const parseSessions = (o: any): ColabSessions => ({
   sessions: (o.sessions ?? []).map((x: any) => ({ name: str(x, "name"), endpoint: x.endpoint ?? "", hardware: str(x, "hardware"), shape: str(x, "shape"),
-    variant: str(x, "variant"), ours: !!x.ours, joinable: !!x.joinable })),
+    variant: str(x, "variant"), ours: !!x.ours, joinable: !!x.joinable, training: !!x.training })),
   balance: o.usage?.balance ?? null, ratePerHour: o.usage?.rate_per_hour ?? null,
 });
 
@@ -182,15 +182,15 @@ export interface Train {
   id: string; created: number; status: string; name: string; trigger: string; caption: string; model: string;
   strength: string; rank: number; resolution: number; category: string; images: string[]; captions: Record<string, string>;
   imageCount: number; steps: number; step: number; total: number | null; loss: number | null; etaS: number | null;
-  progress: string; error: string | null; lora: string | null; partial: boolean;
+  progress: string; error: string | null; lora: string | null; partial: boolean; gpu: string;
 }
-export const TRAIN_RUNNING = ["uploading", "preparing", "loading", "caching", "training", "saving"];
+export const TRAIN_RUNNING = ["starting", "uploading", "preparing", "loading", "caching", "training", "saving"];
 const parseTrain = (o: any): Train => ({
   id: o.id ?? "", created: num(o.created, 0), status: o.status ?? "draft", name: o.name ?? "", trigger: o.trigger ?? "",
   caption: o.caption ?? "", model: o.model ?? "", strength: o.strength ?? "normal", rank: num(o.rank, 16), resolution: num(o.resolution, 1024),
   category: o.category ?? "sex", images: strings(o.images), captions: o.captions ?? {}, imageCount: num(o.image_count, 0),
   steps: num(o.steps, 0), step: num(o.step, 0), total: o.total == null ? null : +o.total, loss: o.loss == null ? null : +o.loss,
-  etaS: o.eta_s == null ? null : +o.eta_s, progress: o.progress ?? "", error: str(o, "error"), lora: str(o, "lora"), partial: !!o.partial,
+  etaS: o.eta_s == null ? null : +o.eta_s, progress: o.progress ?? "", error: str(o, "error"), lora: str(o, "lora"), partial: !!o.partial, gpu: o.gpu ?? "main",
 });
 export type TrainFields = Partial<Pick<Train, "name" | "trigger" | "caption" | "model" | "strength" | "rank" | "resolution" | "category">> & { captions?: Record<string, string> };
 
@@ -398,7 +398,8 @@ export class ApiClient {
   };
   trainImageBlob = async (id: string, file: string) => (await this.open("GET", `/api/train/${enc(id)}/images/${enc(file)}?size=256`)).blob();
   removeTrainImage = async (id: string, file: string) => parseTrain(await this.request("DELETE", `/api/train/${enc(id)}/images/${enc(file)}`));
-  startTrain = async (id: string) => parseTrain(await this.request("POST", `/api/train/${enc(id)}/start`, {}));
+  /** `gpu`: "main" (the running session) or a GPU type for a Colab session of its own. */
+  startTrain = async (id: string, gpu: string) => parseTrain(await this.request("POST", `/api/train/${enc(id)}/start`, { gpu }));
   cancelTrain = async (id: string) => parseTrain(await this.request("POST", `/api/train/${enc(id)}/cancel`, {}));
   deleteTrain = async (id: string) => { await this.request("DELETE", `/api/train/${enc(id)}`); };
 

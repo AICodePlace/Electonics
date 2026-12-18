@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Dumbbell, ImagePlus, Pencil, Play, Plus, Trash2, X } from "lucide-react";
 import { useApp, say, errorText } from "../store";
-import { ApiClient, ServerState, TRAIN_RUNNING, Train, TrainFields, familyLabel, isReady } from "../api";
+import { ApiClient, GPU_DEFAULTS, ServerState, TRAIN_RUNNING, Train, TrainFields, familyLabel, isReady } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Picker, Progress, Spinner } from "./common";
 
 /** Seconds per training step at 1024 px, by GPU (rough, measured on similar setups). */
@@ -11,10 +11,23 @@ const CATEGORIES: [string, string][] = [["sex", "Sex"], ["bdsm", "BDSM"], ["horr
 
 const sdxlModels = (s: ServerState | null) => (s ? Object.keys(s.models).filter((m) => s.models[m] === "sdxl") : []);
 
-function estimate(s: ServerState | null, t: Train) {
-  const per = (SEC_PER_STEP[s?.gpu ?? "L4"] ?? 1.3) * (t.resolution === 768 ? 0.6 : 1);
-  const min = Math.round((t.steps * per) / 60) + 5;  // + loading the model and the pictures
-  return min < 60 ? `about ${min} min` : `about ${Math.floor(min / 60)} h ${min % 60} min`;
+/** Where to train: a Colab GPU of its own (stopped when done) or the main one. */
+const TRAIN_GPUS: [string, string][] = [["L4", "Own L4"], ["T4", "Own T4"], ["A100", "Own A100"], ["main", "Main GPU"]];
+const GPU_KEY = "imagegen.train_gpu";
+
+function minutes(s: ServerState | null, t: Train, gpu: string) {
+  const g = gpu === "main" ? s?.gpu ?? "L4" : gpu;
+  const per = (SEC_PER_STEP[g] ?? 1.3) * (t.resolution === 768 ? 0.6 : 1);
+  // + loading the model and the pictures; a GPU of its own also starts and installs first
+  return Math.round((t.steps * per) / 60) + 5 + (gpu === "main" ? 0 : 8);
+}
+const fmtMin = (min: number) => min < 60 ? `about ${min} min` : `about ${Math.floor(min / 60)} h ${min % 60} min`;
+
+function estimate(s: ServerState | null, t: Train, gpu: string) {
+  const min = minutes(s, t, gpu);
+  if (gpu === "main") return `${fmtMin(min)} on ${s?.gpu ?? "the GPU"}`;
+  const cu = parseFloat((GPU_DEFAULTS.find((g) => g.id === gpu)?.cuPerHour ?? "1.7").split("–").pop()!);
+  return `${fmtMin(min)} on its own ${gpu}, about ${Math.max(1, Math.round((cu * min) / 60))} CU`;
 }
 
 const fmtEta = (s: number) => s < 60 ? "under a minute" : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
@@ -35,7 +48,7 @@ export function TrainScreen() {
 
   return <>
     <Card title="Train your own LoRA" icon={Dumbbell}>
-      <p className="small muted">Teach an SDXL, Pony or Illustrious model a look, an outfit, a pose or an original character from your own pictures. 20–50 sharp, varied pictures work best (at least 5). It trains on the running GPU: an L4 is enough, about 1–2 hours; the image model is unloaded meanwhile. The LoRA lands in your catalog with its trigger word.</p>
+      <p className="small muted">Teach an SDXL, Pony or Illustrious model a look, an outfit, a pose or an original character from your own pictures. 20–50 sharp, varied pictures work best (at least 5). It trains on a Colab GPU of its own (an L4 is enough, about 1–2 hours), stopped by itself when done, so you keep making pictures and stories meanwhile; or on the main GPU. The LoRA lands in your catalog with its trigger word.</p>
       <p className="small muted">Only pictures you have the right to use, every person an adult, and no real, identifiable person without their consent.</p>
       <Btn full icon={Plus} disabled={!client} onClick={() => setEditing("new")}>New LoRA</Btn>
     </Card>
@@ -93,6 +106,9 @@ function TrainCard({ t, s, client, put, onEdit, onGone }: { t: Train; s: ServerS
   const editable = !running;
   const ready = isReady(s);
   const otherBusy = useApp((x) => x.actionBusy);
+  const [gpu, setGpuState] = useState(() => localStorage.getItem(GPU_KEY) ?? "L4");
+  const setGpu = (g: string) => { setGpuState(g); localStorage.setItem(GPU_KEY, g); };
+  const main = gpu === "main";
 
   const addFiles = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -107,7 +123,8 @@ function TrainCard({ t, s, client, put, onEdit, onGone }: { t: Train; s: ServerS
   const run = async (f: () => Promise<Train | void>) => { try { const r = await f(); if (r) put(r); } catch (e) { say(errorText(e)); } };
 
   const statusText = ({
-    draft: `Draft · ${t.imageCount} picture${t.imageCount === 1 ? "" : "s"}`, uploading: "Sending the pictures to the GPU…",
+    draft: `Draft · ${t.imageCount} picture${t.imageCount === 1 ? "" : "s"}`,
+    starting: "Starting its own GPU…", uploading: "Sending the pictures to the GPU…",
     preparing: t.progress ? t.progress.charAt(0).toUpperCase() + t.progress.slice(1) + "…" : "Getting ready…", loading: "Loading the model…",
     caching: "Reading the pictures…", training: `Training: step ${t.step} of ${t.total ?? t.steps}` + (t.etaS != null ? ` · ${fmtEta(t.etaS)} left` : ""),
     saving: "Saving the LoRA…", done: t.partial ? `Stopped early, saved: ${t.lora}` : `Done: ${t.lora} is in your catalog`,
@@ -120,6 +137,7 @@ function TrainCard({ t, s, client, put, onEdit, onGone }: { t: Train; s: ServerS
       {running && <>
         <Progress value={t.status === "training" && t.total ? t.step / t.total : undefined} />
         {t.progress && t.status !== "preparing" && <p className="small muted">{t.progress}</p>}
+        {t.gpu !== "main" && <p className="tiny muted">On a {t.gpu} of its own: it is stopped by itself when the training ends. Your main GPU stays free for pictures and stories.</p>}
         {t.loss != null && <p className="tiny muted">Loss {t.loss.toFixed(3)} (lower is better; it wobbles)</p>}
         <Btn kind="outlined" icon={Ban} onClick={() => run(() => client.cancelTrain(t.id))}>Stop (keeps what it learned)</Btn>
       </>}
@@ -136,9 +154,13 @@ function TrainCard({ t, s, client, put, onEdit, onGone }: { t: Train; s: ServerS
         {uploading ? <p className="small">{uploading}</p> :
           <Btn kind="outlined" icon={ImagePlus} full onClick={() => file.current?.click()}>Add pictures</Btn>}
         <p className="tiny muted">Tap a picture to give it its own caption (what is different in it).</p>
-        <Btn big full icon={Play} disabled={!ready || t.imageCount < 5 || !!uploading || otherBusy}
-          onClick={() => run(() => client.startTrain(t.id))}>
-          {!ready ? "Start the GPU to train" : t.imageCount < 5 ? `Add at least ${5 - t.imageCount} more` : `Train · ${estimate(s, t)} on ${s?.gpu ?? "the GPU"}`}
+        <span className="small">Train on</span>
+        <Chips>{TRAIN_GPUS.map(([id, l]) => <Chip key={id} on={gpu === id} onClick={() => setGpu(id)}>{l}</Chip>)}</Chips>
+        <p className="tiny muted">{main ? "The main GPU: its image model is unloaded while it trains, so pictures, videos, stories and chat wait."
+          : `A separate Colab ${gpu} just for the training (its own compute units), stopped by itself when done. You keep making pictures and stories on the main GPU.`}</p>
+        <Btn big full icon={Play} disabled={(main && (!ready || otherBusy)) || t.imageCount < 5 || !!uploading}
+          onClick={() => run(() => client.startTrain(t.id, gpu))}>
+          {main && !ready ? "Start the GPU to train" : t.imageCount < 5 ? `Add at least ${5 - t.imageCount} more` : `Train · ${estimate(s, t, gpu)}`}
         </Btn>
       </>}
       {editable && <div className="row nowrap">

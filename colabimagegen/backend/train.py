@@ -24,7 +24,7 @@ FILE_RE = re.compile(r"^img_\d{3}\.(jpg|png)$")
 MAX_IMAGES = 150
 MAX_BYTES = 30 << 20
 MAX_SIDE = 2048
-RUNNING = ("uploading", "preparing", "loading", "caching", "training", "saving")
+RUNNING = ("starting", "uploading", "preparing", "loading", "caching", "training", "saving")
 # How hard to train: total steps for a set of pictures. More pictures need more steps, up to a cap.
 STRENGTHS = {"quick": (60, 800, 1500), "normal": (100, 1500, 3000), "strong": (150, 2500, 4500)}
 CATEGORIES = ("sex", "bdsm", "horror", "any")

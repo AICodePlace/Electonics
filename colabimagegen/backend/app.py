@@ -397,8 +397,8 @@ class Backend:
                 any(d.get("state") in ("queued", "downloading") for d in (self.remote.get("downloads") or {}).values()) or \
                 any(b["status"] == "running" for b in BATCHES.values()) or \
                 any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) or \
-                any(t["status"] in train.RUNNING for t in TRAINS.jobs.values()):
-            return 0  # chat, stories and pre-downloads count as work too
+                _main_training():
+            return 0  # chat, stories, pre-downloads and a training on this GPU count as work too
         local = time.time() - self.last_activity
         return min(local, self.remote.get("idle_seconds", local))
 
@@ -1325,8 +1325,10 @@ def parse_sessions(text):
         name = None if m["name"] in ("?", "") else m["name"]
         out.append({"name": name, "endpoint": m["endpoint"], "hardware": info.get("hardware"),
                     "shape": info.get("shape"), "variant": info.get("variant"), "ours": name == imggen.SESSION,
+                    "training": name == TRAIN_SESSION,
                     # exec/status/download only work by name, so only sessions this server created can be joined
-                    "joinable": name is not None and (info.get("hardware") or "CPU").upper() != "CPU"})
+                    "joinable": name is not None and name != TRAIN_SESSION and
+                    (info.get("hardware") or "CPU").upper() != "CPU"})
     return out
 
 
@@ -1670,8 +1672,7 @@ class VMLink:
         busy = any(j.get("sent") and j["status"] not in ("done", "error") for j in B.jobs.values()) or \
             any(j.get("sent") and j["status"] not in ("done", "error") for j in CHAT_JOBS.values())
         st = B.remote.get("status") or ""
-        if busy or st.startswith(("generating", "loading")) or \
-                any(t["status"] in train.RUNNING for t in TRAINS.jobs.values()):
+        if busy or st.startswith(("generating", "loading")) or _main_training():
             return  # (a training on the VM would be lost)
         self.updating, self.last_update = True, time.time()
         event("info", "session", f"Updating the GPU server code ({why}); the image model loads again (about 1 min).")
@@ -1948,10 +1949,15 @@ def delete_train(tid: str):
 
 
 @app.post("/api/train/{tid}/start", dependencies=[Depends(auth)])
-def start_train(tid: str, request: Request):
-    """Sends the pictures to the GPU and trains. The image model is unloaded meanwhile: images, videos and
-    chat wait. Follow GET /api/train; when it is done the LoRA is in the catalog under the training's name."""
-    _need_gpu()
+def start_train(tid: str, request: Request, body: dict = Body(default={})):
+    """Trains the LoRA. `gpu`: "main" uses the running session (its image model is unloaded meanwhile: images,
+    videos and chat wait); a GPU type (T4, L4, A100, A100-80, the default L4) starts a Colab session of its own,
+    which is stopped when the training ends. Follow GET /api/train; when it is done the LoRA is in the catalog."""
+    gpu = (body or {}).get("gpu") or "L4"
+    if gpu != "main" and gpu not in GPU_ARGS:
+        raise HTTPException(400, f"Unknown GPU {gpu}: use main, " + ", ".join(GPU_ARGS) + ".")
+    if gpu == "main":
+        _need_gpu()
     j = _train_or_404(tid)
     if j["status"] in train.RUNNING:
         raise HTTPException(409, "It is already running.")
@@ -1961,21 +1967,25 @@ def start_train(tid: str, request: Request):
         raise HTTPException(400, "Add at least 5 pictures (20-50 is best).")
     if j["name"] in CATALOG.state_view()["loras"]:
         raise HTTPException(409, f"A LoRA named '{j['name']}' already exists: rename this training.")
-    if any(b["status"] == "running" for b in BATCHES.values()) or \
-            any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) or \
-            any(x["status"] in ("queued", "running") for x in B.jobs.values()):
-        raise HTTPException(409, "The GPU is busy (a picture, video, Multi run or story): wait for it first.")
-    if (B.remote.get("llm") or {}).get("exclusive"):
+    if gpu == "main" and (any(b["status"] == "running" for b in BATCHES.values()) or
+                          any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) or
+                          any(x["status"] in ("queued", "running") for x in B.jobs.values())):
+        raise HTTPException(409, "The GPU is busy (a picture, video, Multi run or story): wait for it first, "
+                                 "or train on a GPU of its own.")
+    if gpu == "main" and (B.remote.get("llm") or {}).get("exclusive"):
         raise HTTPException(409, "A chat model is using the whole GPU: stop it in the Chat tab first.")
     _train_check(j)
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    j.update(status="uploading", progress="sending the pictures to the GPU", step=0,
+    own = gpu != "main"
+    j.update(status="starting" if own else "uploading", gpu=gpu,
+             progress=f"starting a {gpu} GPU for the training" if own else "sending the pictures to the GPU", step=0,
              steps=train.steps_for(j["strength"], len(j["images"])), total=None, loss=None, eta_s=None,
              error=None, lora=None, partial=False, started=time.time(), base_url=f"{proto}://{host}", cancel=False)
     TRAINS.save()
     threading.Thread(target=_run_train, args=(tid,), daemon=True).start()
-    event("info", "job", f"LoRA training started: {j['name']} ({len(j['images'])} pictures, {j['steps']} steps)")
+    event("info", "job", f"LoRA training started: {j['name']} ({len(j['images'])} pictures, {j['steps']} steps, "
+                         + ("on the main GPU)" if gpu == "main" else f"on a {gpu} of its own)"))
     return TRAINS.view(j)
 
 
@@ -1983,10 +1993,14 @@ def start_train(tid: str, request: Request):
 def cancel_train(tid: str):
     """Stops a training. What it learned so far is still saved as the LoRA (if it got past the start)."""
     j = _train_or_404(tid)
-    if j["status"] == "uploading":
+    if j["status"] in ("starting", "uploading"):
         j["cancel"] = True
+        j["progress"] = "stopping"
     elif j["status"] in train.RUNNING:
-        background(lambda: send_to_vm("POST", "/train/cancel", {}, "Stopping the training"), "Stop training")
+        if _own_gpu(j):
+            background(lambda: _tvm_api("POST", "/train/cancel", {}), "Stop training")
+        else:
+            background(lambda: send_to_vm("POST", "/train/cancel", {}, "Stopping the training"), "Stop training")
         j["progress"] = "stopping (saving what it learned)"
     return TRAINS.view(j)
 
@@ -2002,52 +2016,161 @@ def trained_file(file: str, sig: str = ""):
     return FileResponse(p, media_type="application/octet-stream", filename=p.name)
 
 
+TRAIN_SESSION = f"{DEFAULT_SESSION}-train"  # the Colab session of a training on a GPU of its own
+
+
+class _Cancelled(Exception):
+    pass
+
+
+def _own_gpu(j):
+    return (j.get("gpu") or "main") != "main"
+
+
+def _main_training():
+    return any(t["status"] in train.RUNNING and not _own_gpu(t) for t in TRAINS.jobs.values())
+
+
+def _tvm(code, timeout=120):
+    """Python on the training VM. Its calls skip the shared `colab` queue so they never hold up the main GPU."""
+    r = _orig_colab("exec", "-s", TRAIN_SESSION, *imggen.exec_extra(), capture=True, stdin=code, timeout=timeout)
+    for line in (r.stdout or "").splitlines():
+        if imggen.MARK in line:
+            return json.loads(line.split(imggen.MARK, 1)[1])
+    raise RuntimeError("No answer from the training GPU: " + ((r.stderr or r.stdout or "").strip()[-200:] or "?"))
+
+
+def _tvm_api(method, path, body=None, timeout=90):
+    code = imggen.API_SNIPPET % {"home": imggen.REMOTE_HOME, "mark": imggen.MARK}
+    code += f"\n_ig({method!r}, {path!r}, json.loads({json.dumps(json.dumps(body))}))\n"
+    return _tvm(code, timeout)
+
+
+def _tvm_patient(fn, what, give_up_after=300):
+    """fn() again while the training VM's Colab calls hang or fail, for up to give_up_after seconds."""
+    t0 = time.time()
+    while True:
+        try:
+            return fn()
+        except Exception as e:
+            if time.time() - t0 > give_up_after:
+                raise RuntimeError(f"{what}: {e}")
+            print(f"[train-vm] {what}: {e}; trying again", flush=True)
+            time.sleep(10)
+
+
+def _train_vm_alive():
+    try:
+        return _orig_colab("status", "-s", TRAIN_SESSION, capture=True, timeout=60).returncode == 0
+    except imggen.ColabTimeout:
+        return True
+
+
+def _train_vm_up(j):
+    """Starts the training's own Colab GPU (or reuses it) and the trainer on it."""
+    def check_cancel():
+        if j.get("cancel"):
+            raise _Cancelled()
+    gpu = j["gpu"]
+    if not _train_vm_alive():
+        j["progress"] = f"starting a {gpu} GPU for the training"
+        TRAINS.save()
+        with _cli_lock:  # creating a session writes the CLI's state files
+            r = _orig_colab("new", "-s", TRAIN_SESSION, *GPU_ARGS.get(gpu, ["--gpu", gpu]), capture=True, timeout=900)
+        if r.returncode != 0:
+            msg = (r.stderr or r.stdout or "").strip()[-300:]
+            raise RuntimeError(f"Colab did not give a second {gpu} GPU ({msg or 'no reason given'}). "
+                               "Try another GPU type, or train on the main GPU.")
+        event("info", "session", f"Started a {gpu} GPU for training {j['name']}")
+    check_cancel()
+    st = _tvm_patient(lambda: _tvm_api("GET", "/status"), "Asking the training GPU")
+    if st.get("offline") and st.get("phase") not in ("installing", "running"):
+        j["progress"] = "installing the trainer on the GPU (a few minutes)"
+        _tvm_patient(lambda: _tvm(imggen.remote_files_code(), 300), "Sending the trainer")
+        _tvm_patient(lambda: _tvm(imggen.launch_code({"IMGGEN_TRAIN_ONLY": "1"}), 120), "Starting the trainer")
+    t0 = time.time()
+    while True:
+        check_cancel()
+        st = _tvm_patient(lambda: _tvm_api("GET", "/status"), "Asking the training GPU")
+        if not st.get("offline"):
+            return
+        if st.get("phase") in ("install_failed", "stopped"):
+            raise RuntimeError("The trainer did not start on the GPU: " + (st.get("log") or "")[-300:])
+        if time.time() - t0 > 1800:
+            raise RuntimeError("The training GPU took more than 30 minutes to get ready.")
+        j["progress"] = "installing the trainer on the GPU (a few minutes)"
+        time.sleep(10)
+
+
+def _stop_train_vm(name):
+    try:
+        r = _orig_colab("stop", "-s", TRAIN_SESSION, capture=True, timeout=300)
+        if r.returncode == 0:
+            event("info", "session", f"Stopped the training GPU of {name}")
+            return
+        msg = (r.stderr or r.stdout or "").strip()[-200:]
+    except Exception as e:
+        msg = str(e)
+    event("error", "session", f"Could not stop the training GPU ({msg}): delete it on GPU → Server → Colab sessions, "
+                              "it uses compute units.")
+
+
 def _run_train(tid, resume=False):
     j = TRAINS.jobs[tid]
+    own = _own_gpu(j)
+    vm = (lambda m, p, b=None: _tvm_patient(lambda: _tvm_api(m, p, b), "Following the training")) if own else \
+        (lambda m, p, b=None: send_to_vm(m, p, b, "Following the training"))
+    finished = False
     try:
-        if not resume:
+        if own:
+            _train_vm_up(j)
+        if not resume or j["status"] in ("starting", "uploading"):
+            j.update(status="uploading", progress="sending the pictures to the GPU")
+            TRAINS.save()
             zp = TRAINS.zip(j)
             remote_zip = f"{imggen.REMOTE_HOME}/train_{tid}.zip"
-            r = retry(lambda: imggen.colab("upload", "-s", imggen.SESSION, str(zp), remote_zip, capture=True,
-                                           timeout=1800), "Sending the training pictures", tries=2)
+            up = (lambda: _orig_colab("upload", "-s", TRAIN_SESSION, str(zp), remote_zip, capture=True, timeout=1800)) \
+                if own else (lambda: imggen.colab("upload", "-s", imggen.SESSION, str(zp), remote_zip, capture=True,
+                                                  timeout=1800))
+            r = retry(up, "Sending the training pictures", tries=2)
             if r.returncode != 0:
                 raise RuntimeError("Sending the pictures failed: " + (r.stderr or r.stdout or "").strip()[-200:])
             if j.get("cancel"):
-                j.update(status="cancelled", progress="")
-                return
-            r = send_to_vm("POST", "/train/start", {"id": tid, "name": j["name"], "model": j["model"],
-                                                    "zip": remote_zip, "steps": j["steps"], "rank": j["rank"],
-                                                    "resolution": j["resolution"]}, "Starting the training")
+                raise _Cancelled()
+            r = vm("POST", "/train/start", {"id": tid, "name": j["name"], "model": j["model"], "zip": remote_zip,
+                                            "steps": j["steps"], "rank": j["rank"], "resolution": j["resolution"]})
             if r.get("error") or r.get("detail"):
                 raise RuntimeError(r.get("error") or r.get("detail"))
             j.update(status="preparing", progress="")
         t, since = {}, time.time()
         while True:
             time.sleep(10)
-            if B.state != "ready":
+            if not own and B.state != "ready":
                 if resume and time.time() - since < 600:
                     continue  # this server just restarted: the link to the GPU comes back first
                 raise RuntimeError("The GPU session stopped during the training.")
-            t = send_to_vm("GET", "/train/status", None, "Following the training").get("train") or {}
+            t = vm("GET", "/train/status").get("train") or {}
             if t.get("id") != tid:
                 raise RuntimeError("The GPU lost the training (did it restart?).")
             j.update({k: t.get(k) for k in ("status", "step", "total", "loss", "eta_s", "error") if k in t})
             if "progress" in t or j["status"] != "preparing":
                 j["progress"] = t.get("progress") or ""
-            B.last_activity = time.time()
+            if not own:
+                B.last_activity = time.time()
             TRAINS.save()
             if t.get("status") in ("done", "error", "cancelled"):
                 break
         if t["status"] == "error" or not t.get("saved"):
             if t["status"] == "error":
                 raise RuntimeError(t.get("error") or "The training failed.")
-            j.update(status="cancelled", progress="")
-            return
+            raise _Cancelled()
         j.update(status="saving", progress="copying the LoRA from the GPU")
         TRAINED.mkdir(parents=True, exist_ok=True)
         dest = TRAINED / f"{j['name']}.safetensors"
-        r = retry(lambda: imggen.colab("download", "-s", imggen.SESSION, t["out"], str(dest), capture=True,
-                                       timeout=900), "Copying the LoRA", tries=2)
+        dl = (lambda: _orig_colab("download", "-s", TRAIN_SESSION, t["out"], str(dest), capture=True, timeout=900)) \
+            if own else (lambda: imggen.colab("download", "-s", imggen.SESSION, t["out"], str(dest), capture=True,
+                                              timeout=900))
+        r = retry(dl, "Copying the LoRA", tries=2)
         if r.returncode != 0 or not dest.is_file():
             raise RuntimeError("Copying the LoRA failed: " + (r.stderr or r.stdout or "").strip()[-200:])
         m = CATALOG.get("models", j["model"]) or {}
@@ -2061,19 +2184,27 @@ def _run_train(tid, resume=False):
         j.update(status="done", progress="", lora=j["name"], partial=t["status"] == "cancelled",
                  finished=time.time())
         event("info", "job", f"LoRA trained: {j['name']} is in the catalog (trigger word {j['trigger']})")
+        finished = True
+    except _Cancelled:
+        j.update(status="cancelled", progress="")
+        finished = True
     except Exception as e:
         traceback.print_exc()
         msg = str(getattr(e, "detail", None) or e)[:300]
         j.update(status="error", error=msg, progress="")
         event("error", "job", f"LoRA training failed: {msg}")
+        finished = True
     finally:
         TRAINS.save()
+        if own and finished:
+            j["progress"] = ""
+            _stop_train_vm(j["name"])
 
 
 def _resume_trains():
     """After a restart of this server: follow trainings the GPU is still running."""
     for tid, j in list(TRAINS.jobs.items()):
-        if j["status"] == "uploading":
+        if j["status"] == "uploading" and not _own_gpu(j):
             j.update(status="error", error="The server restarted while sending the pictures: start it again.")
         elif j["status"] in train.RUNNING:
             threading.Thread(target=_run_train, args=(tid, True), daemon=True).start()

@@ -115,8 +115,12 @@ character from your pictures. Video (Wan) LoRAs can't be trained here.
    mode it shows in. More options: rank 8/16/32 and 768 or 1024 px.
 2. **Add pictures**: 5 to 150; 20–50 sharp, varied ones work best. Tap a picture to give it its own
    caption (what is different in it). Captions go through the same checks as prompts.
-3. Start a GPU (an L4 is enough), then **Train**. The button shows the time it should take (Normal on an
-   L4: about 1–2 hours). The image model is unloaded meanwhile; images, videos and chat models wait.
+3. Choose where it trains, then **Train**. The button shows the time and compute units it should take.
+   - **Own L4 / T4 / A100** (default L4): a second Colab session just for the training. It starts by itself,
+     installs the trainer (a few minutes), trains and is stopped when the training ends, also after an error
+     or Stop. The main GPU keeps making pictures, videos and stories meanwhile, and doesn't need to run.
+     It shows as `imggen-train` under Colab sessions. If Colab has no second GPU of that type, try another one.
+   - **Main GPU**: the running session. Its image model is unloaded meanwhile; images, videos and chat wait.
 4. You can close the app. When it is done the LoRA is in the catalog with its trigger word and a weight
    of 0.8; put the trigger word in the prompt. **Stop** saves what it has learned so far.
 

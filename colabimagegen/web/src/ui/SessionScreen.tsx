@@ -198,8 +198,8 @@ function ColabSessionsCard({ onDelete, onJoin }: { onDelete: (c: ColabSession) =
         : list.sessions.map((cs, i) => (
           <div key={cs.endpoint} className="col">
             {i > 0 && <div className="divider" />}
-            <div className="row nowrap"><span className="dot" style={{ background: cs.ours ? "var(--ready)" : "var(--off)" }} /><span className="body">{cs.hardware ?? "?"} · {cs.name ?? cs.endpoint}</span></div>
-            <p className="small muted">{(cs.ours ? "Used by ImageGen" : cs.joinable ? "Started by this server, not in use"
+            <div className="row nowrap"><span className="dot" style={{ background: cs.ours || cs.training ? "var(--ready)" : "var(--off)" }} /><span className="body">{cs.hardware ?? "?"} · {cs.name ?? cs.endpoint}</span></div>
+            <p className="small muted">{(cs.ours ? "Used by ImageGen" : cs.training ? "Training a LoRA: stopped by itself when the training ends" : cs.joinable ? "Started by this server, not in use"
               : "Started outside ImageGen (e.g. a browser notebook): can only be deleted") + (cs.shape ? ` · ${cs.shape}` : "")}</p>
             <div className="row">
               {cs.joinable && canJoin && <Btn kind="outlined" icon={Link2} disabled={busy} onClick={() => onJoin(cs)}>{cs.ours ? "Reconnect" : "Join"}</Btn>}
