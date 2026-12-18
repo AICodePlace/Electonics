@@ -81,8 +81,9 @@ def _lines(entries):
     return "\n".join(out)
 
 
-def build(idea, target, catalog, default_model=None, mode="sex"):
-    """(messages, json_schema, candidates) for an idea. target: "image" or "video"; mode: sex, bdsm, horror."""
+def candidates(idea, target, catalog, mode="sex"):
+    """The models and LoRAs an idea may use in this mode: {models, loras, mode, forced} (forced: LoRAs it names).
+    Raises PromptAIError for an idea the rules refuse."""
     mode = mode if mode in MODES else "sex"
     refuse_minors(idea)
     refuse_for_mode(mode, idea)
@@ -108,12 +109,23 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
                                 ", ".join(l["name"] for l in named_l) + ".")
         models = fits
     loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]
+    return {"models": models, "loras": loras, "mode": mode, "forced": [l["name"] for l in named_l]}
+
+
+def build(idea, target, catalog, default_model=None, mode="sex", expert=False):
+    """(messages, json_schema, candidates) for an idea. target: "image" or "video"; mode: sex, bdsm, horror.
+    expert: the Complex tab's longer guidance (how to pick the model and LoRAs and build a strong prompt)."""
+    cands = candidates(idea, target, catalog, mode)
+    models, loras, mode = cands["models"], cands["loras"], cands["mode"]
+    video = target == "video"
+    named_l = [l for l in loras if l["name"] in cands["forced"]]
     model_lines = "\n".join(f"- {m['name']} [{family_of(m)}] {(m.get('title') or '').split(' (')[0][:70]}"
                             for m in models)
     style = rules.style("video" if video else "image")
     system = (
         f"{rules.prompt_ai_text(mode)}\n\n"
-        f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
+        + (f"{EXPERT_VIDEO if video else EXPERT_IMAGE}\n\n" if expert else "")
+        + f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
         f"{rules.style('loras')}\n"
         f"LoRAs:\n{_lines(loras)}\n\n"
         + (f"The idea names these LoRAs, so they MUST be in your answer: {', '.join(l['name'] for l in named_l)}.\n\n"
@@ -141,15 +153,25 @@ def build(idea, target, catalog, default_model=None, mode="sex"):
     hint = f" (the user's usual model is {default_model})" if default_model in names_m else ""
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": f"Make a {target}{hint}: {idea.strip()}"}]
-    return messages, schema, {"models": models, "loras": loras, "mode": mode, "forced": [l["name"] for l in named_l]}
+    return messages, schema, cands
 
 
 def check(text, target, candidates):
     """Parse the model's JSON answer and repair it: known names only, LoRAs that fit the model, their
     keywords present in the prompt, sane weights. Raises PromptAIError when nothing usable came back."""
+    return check_obj(parse_json(text), target, candidates)
+
+
+def parse_json(text):
     try:
-        r = json.loads(text[text.index("{"): text.rindex("}") + 1])
+        return json.loads(text[text.index("{"): text.rindex("}") + 1])
     except ValueError:
+        raise PromptAIError("The AI did not answer in the expected form: try again.")
+
+
+def check_obj(r, target, candidates):
+    """check() for an answer already parsed (also used on prompts the app sends back to run them)."""
+    if not isinstance(r, dict):
         raise PromptAIError("The AI did not answer in the expected form: try again.")
     models = {m["name"]: m for m in candidates["models"]}
     model = r.get("model") if r.get("model") in models else next(iter(models))
@@ -195,4 +217,78 @@ def check(text, target, candidates):
             out["seconds"] = max(2, min(5, int(r.get("seconds") or 3)))
         except (TypeError, ValueError):
             out["seconds"] = 3
+    return out
+
+
+# ---------------------------------------------------------------- Complex tab
+# The Complex tab writes one prompt or many: first the chat model plans distinct variations of the idea, then
+# each variation is written like Prompt AI does, with longer guidance on prompt craft. Every variation and every
+# prompt still goes through the same refusals and check() as everywhere else.
+MAX_PLAN = 30
+
+EXPERT_IMAGE = """How to write an excellent image prompt:
+- Order: LoRA keywords first, then the subject (an adult; keep any person the idea describes exactly the same:
+  age, hair, eyes, body), then the outfit with a precise colour and material, the pose or action, the place with
+  2-3 concrete details, the light, the framing and lens, and last the quality words.
+- Be concrete and visual: "black lace balconette bra, high-waisted panties" beats "sexy underwear".
+  No story, no feelings that can't be seen, no negations in the prompt. 40 to 80 words.
+- Style by model family: realistic SDXL models want natural phrases plus photo words ("35mm photo, natural skin
+  texture, sharp focus, photorealistic"); Pony models start with "score_9, score_8_up, score_7_up" and, for photos,
+  "source_real, photo"; Illustrious models want booru-style tags and "masterpiece, best quality, absurdres".
+- Model: pick the one whose description fits the idea best; for a realistic photo use a realistic model. If the
+  idea names a LoRA, the model must suit that LoRA (same family).
+- LoRAs: only ones that clearly serve the idea, usually 0 to 3. A person or face LoRA 0.8-0.95, a pose or concept
+  LoRA 0.6-0.8, a style LoRA 0.4-0.7; weights together at most about 2.2. Put each LoRA's keywords in the prompt.
+- Negative prompt for the family: realistic SDXL "blurry, lowres, deformed, bad anatomy, bad hands, extra fingers,
+  watermark, text, cartoon, 3d render, plastic skin"; Pony "score_4, score_5, score_6, blurry, deformed, bad hands";
+  Illustrious "worst quality, low quality, bad anatomy, bad hands, watermark".
+- Shape: portrait for one person (full body or half body), landscape for wide scenes or two people, square for
+  close-ups."""
+
+EXPERT_VIDEO = """How to write an excellent video prompt:
+- One short continuous shot: the subject (an adult; keep any person the idea describes the same), what they
+  wear, ONE clear motion described as it happens, the place, the light, and the camera move (slow push-in,
+  orbit, handheld follow, static tripod). 30 to 60 words, present tense.
+- Motion words matter most: "slowly turns her head and smiles", "walks toward the camera", "hair moving in the wind".
+- LoRAs: only video LoRAs that clearly serve the idea, at 0.6-0.9, with their keywords in the prompt.
+- Seconds: 3 for a simple motion, up to 5 for a longer one. Shape: portrait for one person, landscape for scenes."""
+
+
+def plan_messages(idea, count, target, mode):
+    """Messages and schema asking for count distinct one-line variations of the idea."""
+    refuse_minors(idea)
+    refuse_for_mode(mode if mode in MODES else "sex", idea)
+    system = (
+        f"{rules.prompt_ai_text(mode if mode in MODES else 'sex')}\n\n"
+        f"You plan a set of {count} different {target}s from one idea. Write {count} variations, one line each "
+        "(15 to 35 words). Keep what the idea fixes the same in every line: the same person and their looks, any "
+        "LoRA, model or keyword it names (copy those words exactly). Vary what the idea asks to vary, and otherwise "
+        "vary outfit and colour, place, pose or action, light and framing, so no two lines are alike. Spread them "
+        "over every option the idea lists (if it says bed, living room and kitchen, use all three about equally). "
+        "Each line must be a complete idea on its own. Answer with JSON only.")
+    schema = {"type": "object", "properties": {"variations": {
+        "type": "array", "items": {"type": "string"}, "minItems": count, "maxItems": count}},
+        "required": ["variations"]}
+    return [{"role": "system", "content": system},
+            {"role": "user", "content": f"The idea: {idea.strip()}"}], schema
+
+
+def check_plan(text, count, mode, idea):
+    """The variations, cleaned: refused ones dropped; the idea itself fills in if too few came back."""
+    r = parse_json(text)
+    out = []
+    for v in r.get("variations") or []:
+        v = " ".join(str(v).split())
+        if not v or v in out:
+            continue
+        try:
+            refuse_minors(v)
+            refuse_for_mode(mode if mode in MODES else "sex", v)
+        except PromptAIError:
+            continue
+        out.append(v[:400])
+        if len(out) == count:
+            break
+    while len(out) < count:
+        out.append(idea.strip())
     return out

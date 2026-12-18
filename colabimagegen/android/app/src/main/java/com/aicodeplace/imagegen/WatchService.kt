@@ -157,6 +157,14 @@ class WatchService : Service() {
                 else -> "Downloads to the VM finished"
             }
         }
+        "plan" -> api.plan(item.id).let { p ->
+            when {
+                p.isRunning -> null
+                p.status == "done" -> "Prompts ready: ${p.items.size}"
+                p.status == "cancelled" -> "Prompt writing stopped: ${p.items.size} ready"
+                else -> "Prompt writing failed"
+            }
+        }
         "video" -> api.job(item.id).let { j ->
             when (j.status) {
                 "done" -> "Video ready"

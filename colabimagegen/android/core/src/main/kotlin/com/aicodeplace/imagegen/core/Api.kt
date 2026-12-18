@@ -309,11 +309,40 @@ data class ChatMsg(val role: String, val content: String) {
 }
 
 /** What Prompt AI chose: everything the Create or Video tab needs. */
+/** One prompt of the Complex tab: the variation it came from and the written prompt. */
+data class PlanItem(val idea: String, val result: PromptResult) {
+    fun toJson(): JSONObject = result.toJson().put("idea", idea)
+    companion object {
+        fun parse(o: JSONObject) = PlanItem(o.optString("idea"), PromptResult.parse(o))
+        fun listToJson(l: List<PlanItem>) = JSONArray(l.map { it.toJson() }).toString()
+        fun listFromJson(s: String?): List<PlanItem> = try {
+            JSONArray(s ?: "[]").let { a -> (0 until a.length()).map { parse(a.getJSONObject(it)) } }
+        } catch (_: Exception) { emptyList() }
+    }
+}
+
+/** The Complex tab's job: variations of an idea, each written into a full prompt (they come in one by one). */
+data class Plan(val id: String, val status: String, val count: Int, val items: List<PlanItem>, val errors: Int,
+                val progress: String, val error: String?) {
+    val isRunning get() = status == "planning" || status == "writing"
+    companion object {
+        fun parse(o: JSONObject) = Plan(o.optString("id"), o.optString("status"), o.optInt("count", 1),
+            o.optJSONArray("items")?.let { a -> (0 until a.length()).map { PlanItem.parse(a.getJSONObject(it)) } } ?: emptyList(),
+            o.optInt("errors"), o.optString("progress"), o.optString("error").takeIf { !o.isNull("error") && it.isNotEmpty() })
+    }
+}
+
 data class PromptResult(
     val target: String, val model: String, val loras: List<Pair<String, Double>>, val prompt: String,
     val negativePrompt: String?, val shape: String, val seconds: Double?, val notes: String,
 ) {
     val isVideo get() = target == "video"
+
+    /** As the server takes it back (Complex tab: Make all). */
+    fun toJson(): JSONObject = JSONObject().put("target", target).put("model", model)
+        .put("loras", JSONArray(loras.map { (n, w) -> JSONObject().put("name", n).put("weight", w) }))
+        .put("prompt", prompt).put("negative_prompt", negativePrompt ?: JSONObject.NULL).put("shape", shape)
+        .put("seconds", seconds ?: JSONObject.NULL).put("notes", notes)
 
     companion object {
         fun parse(o: JSONObject): PromptResult {
@@ -863,6 +892,15 @@ class ApiClient(baseUrl: String, private val key: String) {
         "POST", "/api/batch", JSONObject().put("ideas", JSONArray(ideas)).put("mode", mode).put("count", count)
             .put("label", label).put("target", if (video) "video" else "image")
             .apply { if (model != null) put("model", model); if (video && seconds != null) put("seconds", seconds) }))
+    fun startPlan(idea: String, target: String, count: Int, model: String?, mode: String) = Plan.parse(request(
+        "POST", "/api/promptai/plan", JSONObject().put("idea", idea).put("target", target).put("count", count)
+            .put("mode", mode).apply { if (model != null) put("model", model) }))
+    fun plan(id: String) = Plan.parse(request("GET", "/api/promptai/plan/${enc(id)}"))
+    fun cancelPlan(id: String) = Plan.parse(request("POST", "/api/promptai/plan/${enc(id)}/cancel", JSONObject()))
+    /** Runs finished prompts through Multi (each made count times; videos once). */
+    fun startPromptBatch(items: List<PlanItem>, target: String, mode: String, count: Int, label: Boolean) = Batch.parse(request(
+        "POST", "/api/batch", JSONObject().put("prompts", JSONArray(items.map { it.toJson() })).put("target", target)
+            .put("mode", mode).put("count", count).put("label", label)))
     fun batches(): List<Batch> = request("GET", "/api/batch").optJSONArray("batches")?.let { a ->
         (0 until a.length()).map { Batch.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun cancelBatch(id: String) { request("POST", "/api/batch/${enc(id)}/cancel", JSONObject()) }

@@ -60,7 +60,7 @@ God mode lists everything, and adds the Multi tab.
 | **GPU** | three parts at the top. **Server**: start or stop a Colab GPU (T4, L4, A100, A100 80 GB, with compute units per hour), auto-stop, the Colab sessions on the account, the server log. **Manage**: the loaded model, **Manage models & LoRAs**, **Rules & keywords**, download models and LoRAs to the VM ahead of time. **Train**: your own LoRAs from your pictures (see [Training your own LoRA](#training-your-own-lora)) |
 | **Create** | prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
 | **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
-| **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video |
+| **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video. **Simple** / **Complex** tabs: Complex plans up to 30 different prompts from one idea and makes them all |
 | **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
@@ -136,6 +136,15 @@ Prompt AI is a small uncensored chat model (Qwen 3.5 9B or 4B) running next to t
 2. if the idea names a model ("With lustify-v9: …"), that model is used;
 3. if it names LoRAs ("use creampie-xl"), they are always used, and the model is chosen to fit them;
 4. its JSON answer is checked and repaired: real names only, LoRAs that fit, keywords present, weights 0.2–1.2.
+
+The Prompt tab has two tabs. **Simple** is the above: one idea, one prompt. **Complex** writes better prompts and
+many at once: switch on **Multiple prompts** and pick how many (2–30). The prompt model first plans that many
+different variations of the idea (keeping the person, LoRA and model it names; spreading over the places, colours
+and poses it lists), then writes each one with longer guidance on prompt craft (order, concrete details, the model
+family's style words, LoRA weights, a negative prompt for the family). The prompts appear one by one; each can go
+to Create, be copied or removed. **Make all** runs them through Multi on the server (1–4 pictures each, or one
+clip each for videos), so the app can be closed. The same refusals and checks apply to every variation and prompt.
+The bigger prompt model (9B) writes noticeably better prompts than the 4B one.
 
 **Multi** runs up to 150 ideas in turn on the server, Prompt AI first, then the picture. The app can be closed.
 Switch it to **Videos** to make one clip per idea instead: Prompt AI picks the video model, its LoRAs (the

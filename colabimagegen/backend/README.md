@@ -105,6 +105,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
 | POST | `/api/batch` `{ideas: [..] (up to 150), mode?, model?, count?, label?, target?: image\|video, seconds?: 2-5}` | multi generator (`label`: print the model and LoRAs under each picture): each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed); `target: video` makes one clip per idea, `seconds` fixes its length (else Prompt AI picks it) |
+| POST | `/api/batch` `{prompts: [Prompt AI results], target, mode, count, label}` | runs finished prompts (the Complex tab's **Make all**) like Multi, each checked again first |
 | GET | `/api/batch` | the last multi generations with each idea's state, prompt, model and images |
 | POST | `/api/batch/{id}/cancel` | stop after the idea that is running |
 | POST | `/api/downloads/cancel` | drop the queued downloads (the running one finishes) |
@@ -141,6 +142,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET | `/api/trained/{name}.safetensors?sig=` | a trained LoRA, for the GPU to download (signed link, no API key) |
 | GET · PUT | `/api/rules` `{lists?: {id: [words]}, texts?: {id: text}}` | the content checks' built-in words (read only) and the owner's words and extra instructions; see [`../docs/CHECKS.md`](../docs/CHECKS.md) |
 | POST | `/api/promptai` `{idea, target: image\|video, model?, mode?: sex\|bdsm\|horror}` | Prompt AI: a prompt model writes the prompt and picks the model and LoRAs from the catalog. `result`: `{target, model, loras:[{name,weight}], prompt, negative_prompt, shape, seconds?, notes}`. Ideas about minors are refused; it uses only LoRAs of the mode (and `any`), sex and BDSM modes refuse blood, torture, killing and non-consent, and horror mode refuses sexual content |
+| POST | `/api/promptai/plan` `{idea, target, count: 1-30, model?, mode?}` | Complex tab: plans `count` variations of the idea, then writes each prompt with longer guidance. `GET /api/promptai/plan/{id}`: `{status: planning\|writing\|done\|error\|cancelled, progress, variations, items: [Prompt AI results + idea], errors, error}`; `POST …/{id}/cancel` |
 
 ### Stuck Colab calls
 The Colab CLI sometimes sends code to the VM and never gets an answer; the next call usually works.

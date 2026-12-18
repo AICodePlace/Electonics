@@ -5,7 +5,7 @@ import {
   PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
   framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
   splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
-  CastMember, Template, Preset, Album,
+  CastMember, Template, Preset, Album, Plan, PlanItem, planRunning,
 } from "./api";
 import { Character, STARTER, systemPrompt } from "./characters";
 
@@ -65,6 +65,7 @@ interface S {
   /** Chat tab: "roleplay" (a character, with its persona, scenario, names and first message) or "plain" (only the messages). */
   chatMode: ChatMode;
   aiIdea: string; aiTarget: string; aiModel: string | null; aiAutoSend: boolean; aiBusy: boolean; aiStatus: string; aiResult: PromptResult | null;
+  aiTab: string; cxIdea: string; cxMulti: boolean; cxCount: number; cxPer: number; plan: Plan | null; planItems: PlanItem[]; planBatch: string | null;
   videoDraft: VideoDraft; videoJob: Job | null; videoResult: string | null;
   resumed: boolean;
 }
@@ -98,6 +99,8 @@ export const useApp = create<S>(() => ({
   replying: false, replyText: "", replyStatus: "",
   aiIdea: load("ai_idea", ""), aiTarget: load("ai_target", "image"), aiModel: load("ai_model", null), aiAutoSend: load("ai_auto", true),
   aiBusy: false, aiStatus: "", aiResult: null,
+  aiTab: load("ai_tab", "simple"), cxIdea: load("cx_idea", ""), cxMulti: load("cx_multi", true), cxCount: load("cx_count", 10), cxPer: load("cx_per", 1),
+  plan: null, planItems: load("cx_items", []), planBatch: null,
   videoDraft: { ...EMPTY_VDRAFT, ...load<Partial<VideoDraft>>("vdraft", {}) }, videoJob: null, videoResult: null,
   resumed: false,
 }));
@@ -552,6 +555,52 @@ export const A = {
         try { setLlms(await call((c) => c.llms())); } catch { /* keep */ }
       } catch (e) { say(errorText(e)); } finally { set({ aiBusy: false, aiStatus: "" }); }
     })();
+  },
+  // -- Prompt AI, Complex tab
+  updateCx(p: Partial<Pick<S, "aiTab" | "cxIdea" | "cxMulti" | "cxCount" | "cxPer">>) {
+    set(p);
+    const s = get();
+    save("ai_tab", s.aiTab); save("cx_idea", s.cxIdea); save("cx_multi", s.cxMulti); save("cx_count", s.cxCount); save("cx_per", s.cxPer);
+  },
+  /** Plans the variations and writes every prompt on the server; the list fills as they come. */
+  writePlan() {
+    const s = get();
+    if (!s.cxIdea.trim()) return say("Describe your idea first.");
+    if (!isReady(s.state)) return say("Start the GPU session first.");
+    if (planRunning(s.plan)) return;
+    const m = currentPromptModel();
+    if (!m) return say("There is no prompt model on the server.");
+    const count = s.cxMulti ? Math.max(2, Math.min(30, s.cxCount)) : 1;
+    (async () => {
+      try {
+        let p = await call((c) => c.startPlan(s.cxIdea, s.aiTarget, count, m.name, s.mode));
+        set({ plan: p, planItems: [], planBatch: null });
+        while (planRunning(p)) {
+          await sleep(2000);
+          p = await patient(() => {}, (c) => c.plan(p.id));
+          set({ plan: p, planItems: p.items });
+          save("cx_items", p.items);
+        }
+        if (p.status === "error") say(p.error ?? "Prompt AI failed: try again.");
+        else if (p.status === "done") say(`${p.items.length} prompt${p.items.length === 1 ? "" : "s"} ready` + (p.errors ? ` (${p.errors} failed)` : ""));
+        try { setLlms(await call((c) => c.llms())); } catch { /* keep */ }
+      } catch (e) { say(errorText(e)); set({ plan: null }); }
+    })();
+  },
+  cancelPlan() { const p = get().plan; if (p) call((c) => c.cancelPlan(p.id)).catch((e) => say(errorText(e))); },
+  removePlanItem(i: number) { const items = get().planItems.filter((_, k) => k !== i); set({ planItems: items }); save("cx_items", items); },
+  clearPlan() { set({ planItems: [], plan: null, planBatch: null }); save("cx_items", []); },
+  /** Makes every prompt in the list (through Multi: it goes on with the page closed). */
+  runPlan() {
+    action(async () => {
+      const s = get();
+      if (!s.planItems.length) return;
+      if (!isReady(s.state)) return say("Start the GPU session first.");
+      const target = s.planItems[0].target === "video" ? "video" : "image";
+      const b = await call((c) => c.startPromptBatch(s.planItems, target, s.mode, s.cxPer, s.multiLabel));
+      set({ batches: [b, ...get().batches.filter((x) => x.id !== b.id)], planBatch: b.id });
+      say(`Making ${s.planItems.length} prompts: you can close the page, they go to the gallery.`);
+    });
   },
   applyPrompt(r: PromptResult, open: boolean) {
     const loras = Object.fromEntries(r.loras);

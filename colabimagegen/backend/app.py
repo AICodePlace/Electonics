@@ -627,17 +627,29 @@ def _batch_view(b):
 
 @app.post("/api/batch", dependencies=[Depends(auth)])
 def start_batch(body: dict = Body(...)):
-    """{ideas: [text, ...], mode?: sex|bdsm|horror|god, model?: prompt model, count?: images per idea (1-4),
+    """{ideas: [text, ...] or prompts: [Prompt AI results, as the Complex tab got them], mode?: sex|bdsm|horror|god,
+    model?: prompt model, count?: images per idea (1-4),
     label?: print the model and LoRAs under each picture, target?: image|video, seconds?: video length 2-5
     (empty: Prompt AI picks it)}
     -> the batch. Each idea goes to Prompt AI, then its image (or one video clip) is made; see GET /api/batch."""
     _need_gpu()
-    ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:150]
-    if not ideas:
-        raise HTTPException(400, "Write at least one idea (one per paragraph).")
     target = str(body.get("target") or "image")
     if target not in TARGETS:
         raise HTTPException(400, "target must be image or video.")
+    plans = None
+    if body.get("prompts"):  # the Complex tab's finished prompts: checked again, then run without writing
+        plans = []
+        for r in list(body["prompts"])[:150]:
+            try:
+                cands = promptai.candidates(str((r or {}).get("prompt") or ""), target, CATALOG.listing(),
+                                            str(body.get("mode") or "god"))
+                plans.append({**promptai.check_obj(r, target, cands), "idea": str(r.get("idea") or r.get("prompt"))[:400]})
+            except (promptai.PromptAIError, TypeError, AttributeError) as e:
+                raise HTTPException(400, f"Prompt {len(plans) + 1}: {e}")
+    ideas = [p["idea"] for p in plans] if plans else \
+        [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:150]
+    if not ideas:
+        raise HTTPException(400, "Write at least one idea (one per paragraph).")
     seconds = None
     if target == "video" and body.get("seconds") not in (None, "", 0):
         try:
@@ -647,12 +659,12 @@ def start_batch(body: dict = Body(...)):
     if target == "video" and not any(CATALOG.is_video_model(m["name"]) for m in CATALOG.listing()["models"]):
         raise HTTPException(400, "There is no video model on the server.")
     b = _new_batch(ideas, str(body.get("mode") or "god"), body.get("count") or 1, bool(body.get("label", True)),
-                   body.get("model"), target=target, seconds=seconds)
+                   body.get("model"), target=target, seconds=seconds, plans=plans)
     event("info", "job", f"Multi generator started: {len(ideas)} {'video ' if target == 'video' else ''}ideas")
     return _batch_view(b)
 
 
-def _new_batch(ideas, mode, count, label, model, target="image", seconds=None):
+def _new_batch(ideas, mode, count, label, model, target="image", seconds=None, plans=None):
     """Starts a multi generation (Prompt AI writes each prompt, then the image or video is made) and returns it."""
     llms = {m["name"]: m for m in llm_view()}
     name = model if model in llms else \
@@ -670,6 +682,8 @@ def _new_batch(ideas, mode, count, label, model, target="image", seconds=None):
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }
+    for it, plan in zip(b["items"], plans or []):
+        it["plan"] = plan
     for old in sorted(BATCHES, key=lambda k: BATCHES[k]["created"])[:-10]:
         BATCHES.pop(old, None)
     B.last_activity = time.time()
@@ -715,15 +729,18 @@ def _run_batch(bid):
             it.update(status="error", error="The GPU session is not running.")
             continue
         try:
-            it["status"] = "writing"
-            messages, schema, cands = promptai.build(it["idea"], target, CATALOG.listing(),
-                                                     CATALOG.listing().get("default_model"), b["mode"])
-            cj = _start_chat(b["prompt_model"], messages, {"temperature": 0.7, "num_predict": 700}, schema,
-                             after=lambda text, c=cands: promptai.check(text, target, c))["job"]
-            j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
-            if j["status"] == "error":
-                raise RuntimeError(j.get("error") or "Prompt AI failed")
-            res = j["result"]
+            if it.get("plan"):
+                res = it["plan"]
+            else:
+                it["status"] = "writing"
+                messages, schema, cands = promptai.build(it["idea"], target, CATALOG.listing(),
+                                                         CATALOG.listing().get("default_model"), b["mode"])
+                cj = _start_chat(b["prompt_model"], messages, {"temperature": 0.7, "num_predict": 700}, schema,
+                                 after=lambda text, c=cands: promptai.check(text, target, c))["job"]
+                j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
+                if j["status"] == "error":
+                    raise RuntimeError(j.get("error") or "Prompt AI failed")
+                res = j["result"]
             it.update(prompt=res["prompt"], model=res["model"], loras=res["loras"], notes=res.get("notes"))
             if b["cancel"]:
                 it["status"] = "cancelled"
@@ -1808,6 +1825,109 @@ def prompt_ai(body: dict = Body(...)):
         raise HTTPException(400, "Describe your idea first.")
     return _start_chat(name, messages, {"temperature": 0.7, "num_predict": 700}, schema,
                        after=lambda text: promptai.check(text, target, cands))
+
+
+# Complex tab: plan up to 30 variations of an idea, then write each prompt with the longer guidance. The job
+# runs on the server; GET /api/promptai/plan/{id} shows the prompts as they come.
+PLAN_JOBS = {}
+
+
+@app.post("/api/promptai/plan", dependencies=[Depends(auth)])
+def prompt_plan(body: dict = Body(...)):
+    """{idea, target: image|video, count: 1-30, model?: prompt model, mode?} -> the plan job:
+    {id, status: planning|writing|done|error|cancelled, count, variations, items: [Prompt AI results + idea], error}."""
+    _need_gpu()
+    idea = str(body.get("idea") or "").strip()
+    if not idea:
+        raise HTTPException(400, "Describe your idea first.")
+    target = "video" if body.get("target") == "video" else "image"
+    mode = str(body.get("mode") or "sex")
+    try:
+        count = max(1, min(promptai.MAX_PLAN, int(body.get("count") or 1)))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "count must be 1 to 30.")
+    llms = {m["name"]: m for m in llm_view()}
+    name = body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    if name not in llms:
+        raise HTTPException(400, "Unknown prompt model.")
+    try:
+        promptai.candidates(idea, target, CATALOG.listing(), mode)  # refuses now, not halfway through
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    pid = uuid.uuid4().hex[:10]
+    PLAN_JOBS[pid] = {"id": pid, "created": time.time(), "status": "planning", "idea": idea, "target": target,
+                      "mode": mode, "count": count, "model": name, "variations": [], "items": [], "errors": 0,
+                      "progress": "", "error": None, "cancel": False}
+    for old in sorted(PLAN_JOBS, key=lambda k: PLAN_JOBS[k]["created"])[:-10]:
+        PLAN_JOBS.pop(old, None)
+    B.last_activity = time.time()
+    threading.Thread(target=_run_plan, args=(pid,), daemon=True).start()
+    return _plan_view(PLAN_JOBS[pid])
+
+
+def _plan_view(p):
+    return {k: v for k, v in p.items() if k not in ("cancel",)}
+
+
+@app.get("/api/promptai/plan/{pid}", dependencies=[Depends(auth)])
+def prompt_plan_job(pid: str):
+    p = PLAN_JOBS.get(pid)
+    if not p:
+        raise HTTPException(404, "Unknown plan.")
+    return _plan_view(p)
+
+
+@app.post("/api/promptai/plan/{pid}/cancel", dependencies=[Depends(auth)])
+def prompt_plan_cancel(pid: str):
+    p = PLAN_JOBS.get(pid)
+    if not p:
+        raise HTTPException(404, "Unknown plan.")
+    p["cancel"] = True
+    return _plan_view(p)
+
+
+def _chat_result(name, messages, options, schema, after, what):
+    cj = _start_chat(name, messages, options, schema, after=after)["job"]
+    j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
+    if j["status"] == "error":
+        raise promptai.PromptAIError(j.get("error") or f"{what} failed")
+    return j["result"]
+
+
+def _run_plan(pid):
+    p = PLAN_JOBS[pid]
+    idea, target, mode, count = p["idea"], p["target"], p["mode"], p["count"]
+    try:
+        if count == 1:
+            p["variations"] = [idea]
+        else:
+            p["progress"] = f"planning {count} variations"
+            messages, schema = promptai.plan_messages(idea, count, target, mode)
+            p["variations"] = _chat_result(
+                p["model"], messages, {"temperature": 0.9, "num_predict": 120 + 70 * count}, schema,
+                lambda text: promptai.check_plan(text, count, mode, idea), "Planning")
+        p["status"] = "writing"
+        for i, v in enumerate(p["variations"]):
+            if p["cancel"]:
+                break
+            p["progress"] = f"writing prompt {i + 1} of {len(p['variations'])}"
+            try:
+                messages, schema, cands = promptai.build(v, target, CATALOG.listing(),
+                                                         CATALOG.listing().get("default_model"), mode, expert=True)
+                res = _chat_result(p["model"], messages, {"temperature": 0.7, "num_predict": 800}, schema,
+                                   lambda text, c=cands: promptai.check(text, target, c), "Prompt AI")
+                p["items"].append({**res, "idea": v})
+            except (promptai.PromptAIError, RuntimeError) as e:
+                p["errors"] += 1
+                p["error"] = str(e)[:300]
+        p["status"] = "cancelled" if p["cancel"] else "done" if p["items"] else "error"
+        if p["status"] == "error" and not p["error"]:
+            p["error"] = "No prompt came back: try again."
+    except Exception as e:
+        if not isinstance(e, promptai.PromptAIError):
+            traceback.print_exc()
+        p.update(status="error", error=str(e)[:300])
+    p["progress"] = ""
 
 
 # ------------------------------------------------------------ LoRA training

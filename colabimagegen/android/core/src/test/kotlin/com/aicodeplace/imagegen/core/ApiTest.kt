@@ -114,6 +114,20 @@ class ApiTest {
     fun tearDown() = server.stop(0)
 
     @Test
+    fun parsesPlansAndRoundTripsItems() {
+        val p = Plan.parse(org.json.JSONObject("""{"id":"p1","status":"writing","count":3,"errors":0,"progress":"writing prompt 2 of 3","error":null,
+            "items":[{"idea":"red dress","target":"image","model":"juggernaut-xl","loras":[{"name":"deskate2","weight":0.9}],
+            "prompt":"d3sk8te, red dress","negative_prompt":"blurry","shape":"portrait","seconds":null,"notes":""}]}"""))
+        assertEquals(true, p.isRunning)
+        assertEquals(null, p.error)
+        assertEquals("red dress", p.items[0].idea)
+        assertEquals(listOf("deskate2" to 0.9), p.items[0].result.loras)
+        val back = PlanItem.listFromJson(PlanItem.listToJson(p.items))
+        assertEquals(p.items, back)
+        assertEquals("deskate2", p.items[0].toJson().getJSONArray("loras").getJSONObject(0).getString("name"))
+    }
+
+    @Test
     fun parsesAlbums() {
         val a = Album.parse(org.json.JSONObject("""{"id":"ab12","name":"Beach","count":3,"cover":"x.png"}"""))
         assertEquals(Album("ab12", "Beach", 3, "x.png"), a)

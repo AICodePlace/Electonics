@@ -148,6 +148,17 @@ function parseResult(o: any): PromptResult {
     seconds: o.seconds == null ? null : +o.seconds, notes: o.notes ?? "" };
 }
 
+/** The Complex tab's job: variations of an idea, each written into a full prompt (shown as they come). */
+export interface PlanItem extends PromptResult { idea: string }
+export interface Plan { id: string; status: string; count: number; variations: string[]; items: PlanItem[]; errors: number; progress: string; error: string | null }
+export const planRunning = (p: Plan | null) => !!p && (p.status === "planning" || p.status === "writing");
+const parsePlan = (o: any): Plan => ({ id: o.id ?? "", status: o.status ?? "", count: num(o.count, 1), variations: strings(o.variations),
+  items: (o.items ?? []).map((x: any) => ({ ...parseResult(x), idea: x.idea ?? "" })), errors: num(o.errors, 0), progress: o.progress ?? "",
+  error: str(o, "error") });
+/** A prompt as the server takes it back (Make all). */
+export const resultJson = (r: PromptResult & { idea?: string }) => ({ target: r.target, model: r.model, loras: r.loras.map(([name, weight]) => ({ name, weight })),
+  prompt: r.prompt, negative_prompt: r.negativePrompt, shape: r.shape, seconds: r.seconds, notes: r.notes, idea: r.idea ?? r.prompt });
+
 export interface CatalogEntry {
   kind: string; name: string; source: string; arch: string; defaultWeight: number; triggerWords: string[]; baseModel: string | null;
   title: string | null; civitaiUrl: string | null; sizeMb: number | null; family: string | null; category: string;
@@ -480,6 +491,13 @@ export class ApiClient {
   startBatch = async (ideas: string[], mode: string, model: string | null, count: number, label: boolean, video = false, seconds: number | null = null) =>
     parseBatch(await this.request("POST", "/api/batch", { ideas, mode, count, label, target: video ? "video" : "image",
       ...(video && seconds ? { seconds } : {}), ...(model ? { model } : {}) }));
+  startPlan = async (idea: string, target: string, count: number, model: string | null, mode: string) =>
+    parsePlan(await this.request("POST", "/api/promptai/plan", { idea, target, count, mode, ...(model ? { model } : {}) }));
+  plan = async (id: string) => parsePlan(await this.request("GET", `/api/promptai/plan/${enc(id)}`));
+  cancelPlan = async (id: string) => parsePlan(await this.request("POST", `/api/promptai/plan/${enc(id)}/cancel`, {}));
+  /** Runs finished prompts through Multi (each made count times; videos once). */
+  startPromptBatch = async (prompts: PlanItem[], target: string, mode: string, count: number, label: boolean) =>
+    parseBatch(await this.request("POST", "/api/batch", { prompts: prompts.map(resultJson), target, mode, count, label }));
   batches = async (): Promise<Batch[]> => ((await this.request("GET", "/api/batch")).batches ?? []).map(parseBatch);
   cancelBatch = async (id: string) => { await this.request("POST", `/api/batch/${enc(id)}/cancel`, {}); };
 

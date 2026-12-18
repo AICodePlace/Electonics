@@ -44,15 +44,149 @@ import com.aicodeplace.imagegen.AppViewModel
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PromptAiScreen(vm: AppViewModel) {
-    val clipboard = LocalClipboardManager.current
-    val video = vm.aiTarget == "video"
-    val dest = if (video) "Video" else "Create"
+    val complex = vm.aiTab == "complex"
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         GpuNeeded(vm, "Prompt AI")
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            SegmentedButton(!complex, { vm.updateCx(tab = "simple") }, SegmentedButtonDefaults.itemShape(0, 2),
+                icon = { Icon(Icons.Outlined.Lightbulb, null) }) { Text("Simple") }
+            SegmentedButton(complex, { vm.updateCx(tab = "complex") }, SegmentedButtonDefaults.itemShape(1, 2),
+                icon = { Icon(Icons.Outlined.AutoAwesome, null) }) { Text("Complex") }
+        }
+        if (complex) ComplexPrompt(vm) else SimplePrompt(vm)
+        LlmModelCard(
+            vm, "Prompt model", vm.llmsFor("prompt"), vm.currentPromptModel,
+            "Small enough to run beside images and videos. It loads by itself the first time you write a prompt " +
+                "(a few minutes); Stop frees its GPU memory. The bigger one writes better prompts.",
+        ) { vm.updateAi(model = it) }
+    }
+}
 
+@Composable
+private fun TargetSwitch(vm: AppViewModel) {
+    val video = vm.aiTarget == "video"
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        SegmentedButton(!video, { vm.updateAi(target = "image") }, SegmentedButtonDefaults.itemShape(0, 2),
+            icon = { Icon(Icons.Outlined.Image, null) }) { Text("Image") }
+        SegmentedButton(video, { vm.updateAi(target = "video") }, SegmentedButtonDefaults.itemShape(1, 2),
+            icon = { Icon(Icons.Outlined.Movie, null) }) { Text("Video") }
+    }
+}
+
+/** Complex: plans many different prompts from one idea (or one carefully written prompt), then makes them all. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ComplexPrompt(vm: AppViewModel) {
+    val clipboard = LocalClipboardManager.current
+    val video = vm.aiTarget == "video"
+    val ready = vm.state?.isReady == true
+    val plan = vm.plan
+    val running = plan?.isRunning == true
+    val items = vm.planItems
+    val batch = vm.batches.firstOrNull { it.id == vm.planBatch }
+    val batchOn = batch?.isRunning == true
+    androidx.compose.runtime.LaunchedEffect(batchOn) {
+        while (batchOn) { kotlinx.coroutines.delay(5000); vm.refreshBatches() }
+    }
+    TargetSwitch(vm)
+    OutlinedTextField(
+        vm.cxIdea, { vm.updateCx(idea = it) }, Modifier.fillMaxWidth(), minLines = 5,
+        label = { Text("Your idea") },
+        placeholder = {
+            Text(if (video) "a woman in a summer dress on a beach at sunset, different moves and camera angles"
+            else "deskate2 in underwear of different colours, in bed, living room and kitchen, relaxed poses")
+        },
+        supportingText = { Text("Name a LoRA (e.g. deskate2) or a model to use it in every prompt. Say what should change between them.") },
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Multiple prompts", style = MaterialTheme.typography.bodyLarge)
+            Text("The AI plans different variations of the idea, then writes each one with the model and LoRAs that fit.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(vm.cxMulti, { vm.updateCx(multi = it) })
+    }
+    if (vm.cxMulti) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("How many", style = MaterialTheme.typography.labelLarge)
+        androidx.compose.material3.Slider(vm.cxCount.toFloat(), { vm.updateCx(count = it.toInt()) }, Modifier.weight(1f).padding(horizontal = 8.dp),
+            valueRange = 2f..30f, steps = 27)
+        Text("${vm.cxCount}", style = MaterialTheme.typography.labelLarge)
+    }
+    if (running) OutlinedButton({ vm.cancelPlan() }, Modifier.fillMaxWidth().height(56.dp)) { IconLabel(Icons.Outlined.Stop, "Stop writing") }
+    else Button({ vm.writePlan() }, Modifier.fillMaxWidth().height(56.dp), enabled = ready && vm.cxIdea.isNotBlank()) {
+        IconLabel(Icons.Outlined.AutoFixHigh, if (vm.cxMulti) "Write ${vm.cxCount} prompts" else "Write the prompt",
+            style = MaterialTheme.typography.titleMedium)
+    }
+    if (running && plan != null) {
+        Text((plan.progress.ifBlank { if (plan.status == "planning") "planning the variations" else "writing" }).replaceFirstChar { it.uppercase() },
+            style = MaterialTheme.typography.bodyMedium)
+        if (plan.status == "planning" || plan.count == 0) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else LinearProgressIndicator({ items.size.toFloat() / plan.count }, Modifier.fillMaxWidth())
+    }
+    if (items.isNotEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${items.size} prompt${if (items.size == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+            TextButton({ clipboard.setText(AnnotatedString(items.joinToString("\n\n") { it.result.prompt })) }) {
+                IconLabel(Icons.Outlined.ContentCopy, "Copy all")
+            }
+            if (!running) TextButton({ vm.clearPlan() }) { IconLabel(Icons.Outlined.Clear, "Clear") }
+        }
+        items.forEachIndexed { i, it ->
+            val r = it.result
+            SectionCard("${i + 1}. " + if (it.idea.length > 90) it.idea.take(90) + "…" else it.idea) {
+                SelectionContainer { Text(r.prompt, style = MaterialTheme.typography.bodyLarge) }
+                r.negativePrompt?.takeIf { n -> n.isNotBlank() }?.let { n ->
+                    Text("Avoid: $n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("Model: ${r.model}" + (r.seconds?.let { s -> " · ${s.toInt()} s" } ?: "") + " · ${r.shape}",
+                    style = MaterialTheme.typography.labelLarge)
+                if (r.loras.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    r.loras.forEach { (n, w) -> AssistChip({}, { Text("$n  ${"%.2f".format(w)}") }) }
+                } else Text("No LoRA needed.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ vm.applyPrompt(r, open = true) }, Modifier.weight(1f)) {
+                        IconLabel(Icons.Outlined.Check, if (r.isVideo) "Use in Video" else "Use in Create")
+                    }
+                    OutlinedButton({ clipboard.setText(AnnotatedString(r.prompt)) }, Modifier.weight(1f)) {
+                        IconLabel(Icons.Outlined.ContentCopy, "Copy")
+                    }
+                }
+                if (!running) TextButton({ vm.removePlanItem(i) }) { IconLabel(Icons.Outlined.Close, "Remove") }
+            }
+        }
+        if (!running) SectionCard("Make them all") {
+            if (!items.first().result.isVideo) Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Pictures of each", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                (1..4).forEach { n ->
+                    androidx.compose.material3.FilterChip(vm.cxPer == n, { vm.updateCx(per = n) }, { Text("$n") },
+                        Modifier.padding(start = 4.dp))
+                }
+            }
+            Button({ vm.runPlan() }, Modifier.fillMaxWidth().height(56.dp), enabled = ready && !vm.actionBusy && !batchOn) {
+                IconLabel(Icons.Outlined.PlayArrow, if (items.size == 1) "Make it" else "Make all ${items.size}",
+                    style = MaterialTheme.typography.titleMedium)
+            }
+            if (batch != null) {
+                val made = batch.done
+                val failed = batch.items.count { b -> b.status == "error" }
+                Text(if (batchOn) "Making: $made of ${batch.items.size} done. It goes on with the app closed; everything lands in the gallery."
+                    else "Finished: $made of ${batch.items.size} made" + (if (failed > 0) " ($failed failed)." else "."),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SimplePrompt(vm: AppViewModel) {
+    val clipboard = LocalClipboardManager.current
+    val video = vm.aiTarget == "video"
+    val dest = if (video) "Video" else "Create"
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             SegmentedButton(!video, { vm.updateAi(target = "image") }, SegmentedButtonDefaults.itemShape(0, 2),
                 icon = { Icon(Icons.Outlined.Image, null) }) { Text("Image") }
@@ -117,11 +251,6 @@ fun PromptAiScreen(vm: AppViewModel) {
             }
         }
 
-        LlmModelCard(
-            vm, "Prompt model", vm.llmsFor("prompt"), vm.currentPromptModel,
-            "Small enough to run beside images and videos. It loads by itself the first time you write a prompt " +
-                "(a few minutes); Stop frees its GPU memory.",
-        ) { vm.updateAi(model = it) }
         TextButton({ vm.updateAi(idea = "") }) { IconLabel(Icons.Outlined.Clear, "Clear the idea") }
     }
 }

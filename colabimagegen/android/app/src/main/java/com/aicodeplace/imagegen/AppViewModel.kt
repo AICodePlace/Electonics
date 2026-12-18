@@ -1190,6 +1190,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Put Prompt AI's answer into the Create or Video tab: prompt, model, LoRAs, shape (and length). */
+    // -- Prompt AI, Complex tab: many different prompts from one idea, then make them all
+    var aiTab by mutableStateOf(prefs.getString("ai_tab", "simple") ?: "simple")
+        private set
+    var cxIdea by mutableStateOf(prefs.getString("cx_idea", "") ?: "")
+        private set
+    var cxMulti by mutableStateOf(prefs.getBoolean("cx_multi", true))
+        private set
+    var cxCount by mutableStateOf(prefs.getInt("cx_count", 10))
+        private set
+    var cxPer by mutableStateOf(prefs.getInt("cx_per", 1))
+        private set
+    var plan by mutableStateOf<com.aicodeplace.imagegen.core.Plan?>(null)
+        private set
+    var planItems by mutableStateOf(com.aicodeplace.imagegen.core.PlanItem.listFromJson(prefs.getString("cx_items", null)))
+        private set
+    var planBatch by mutableStateOf<String?>(null)
+        private set
+    fun updateCx(tab: String = aiTab, idea: String = cxIdea, multi: Boolean = cxMulti, count: Int = cxCount, per: Int = cxPer) {
+        aiTab = tab; cxIdea = idea; cxMulti = multi; cxCount = count; cxPer = per
+        prefs.edit().putString("ai_tab", tab).putString("cx_idea", idea).putBoolean("cx_multi", multi)
+            .putInt("cx_count", count).putInt("cx_per", per).apply()
+    }
+    private fun storePlanItems(l: List<com.aicodeplace.imagegen.core.PlanItem>) {
+        planItems = l
+        prefs.edit().putString("cx_items", com.aicodeplace.imagegen.core.PlanItem.listToJson(l)).apply()
+    }
+    /** Plans the variations and writes every prompt on the server; the list fills as they come. */
+    fun writePlan() {
+        if (cxIdea.isBlank()) return say("Describe your idea first.")
+        if (state?.isReady != true) return say("Start the GPU session first.")
+        if (plan?.isRunning == true) return
+        val m = currentPromptModel ?: return say("There is no prompt model on the server.")
+        val count = if (cxMulti) cxCount.coerceIn(2, 30) else 1
+        viewModelScope.launch {
+            try {
+                var p = call { it.startPlan(cxIdea, aiTarget, count, m.name, mode) }
+                plan = p; storePlanItems(emptyList()); planBatch = null
+                if (count > 1) watch(WatchItem("plan", p.id, "Writing $count prompts"))
+                while (p.isRunning) {
+                    kotlinx.coroutines.delay(2000)
+                    val id = p.id
+                    p = patient({}) { it.plan(id) }
+                    plan = p; storePlanItems(p.items)
+                }
+                when (p.status) {
+                    "error" -> say(p.error ?: "Prompt AI failed: try again.")
+                    "done" -> say("${p.items.size} prompt${if (p.items.size == 1) "" else "s"} ready" +
+                        if (p.errors > 0) " (${p.errors} failed)" else "")
+                }
+            } catch (e: Exception) { say(errorText(e)); plan = null }
+        }
+    }
+    fun cancelPlan() { val p = plan ?: return; viewModelScope.launch { runCatching { call { it.cancelPlan(p.id) } } } }
+    fun removePlanItem(i: Int) = storePlanItems(planItems.filterIndexed { k, _ -> k != i })
+    fun clearPlan() { storePlanItems(emptyList()); plan = null; planBatch = null }
+    /** Makes every prompt in the list (through Multi: it goes on with the app closed). */
+    fun runPlan() = action {
+        if (planItems.isEmpty()) return@action
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        val video = planItems.first().result.isVideo
+        val b = call { it.startPromptBatch(planItems, if (video) "video" else "image", mode, cxPer, multiLabel) }
+        batches = listOf(b) + batches.filter { it.id != b.id }
+        planBatch = b.id
+        watch(WatchItem("batch", b.id, if (video) "Complex prompts (videos)" else "Complex prompts"))
+        say("Making ${planItems.size} prompts: you can close the app, they go to the gallery.")
+    }
+
     fun applyPrompt(r: PromptResult, open: Boolean) {
         if (r.isVideo) {
             val shape = when (r.shape) { "landscape" -> VideoShape.LANDSCAPE; "square" -> VideoShape.SQUARE; else -> VideoShape.PORTRAIT }

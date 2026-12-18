@@ -1,19 +1,118 @@
-import { Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, RefreshCw } from "lucide-react";
+import { useEffect } from "react";
+import { Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, Play, RefreshCw, Sparkles, Square, Wand2, X } from "lucide-react";
 import { useApp, A, currentPromptModel, say } from "../store";
-import { isReady } from "../api";
-import { Btn, Card, Field, GpuNeeded, LlmModelCard, Progress, Switch } from "./common";
+import { isReady, planRunning } from "../api";
+import { Btn, Card, Chip, Chips, Field, GpuNeeded, LlmModelCard, Progress, Slider, Switch } from "./common";
 import { cap } from "./CreateScreen";
 
 /** Prompt AI: describe an idea, get a finished prompt with the right model and LoRAs, sent to Create or Video. */
 export function PromptAiScreen() {
+  const st = useApp();
+  const complex = st.aiTab === "complex";
+  return (
+    <div className="page">
+      <GpuNeeded what="Prompt AI" />
+      <div className="segmented" role="tablist">
+        <button role="tab" className={!complex ? "on" : ""} onClick={() => A.updateCx({ aiTab: "simple" })}><Lightbulb size={18} />Simple</button>
+        <button role="tab" className={complex ? "on" : ""} onClick={() => A.updateCx({ aiTab: "complex" })}><Sparkles size={18} />Complex</button>
+      </div>
+      {complex ? <ComplexPrompt /> : <SimplePrompt />}
+      <LlmModelCard title="Prompt model" models={(st.state?.llms ?? []).filter((m) => m.role === "prompt")} current={currentPromptModel(st)}
+        note="Small enough to run beside images and videos. It loads by itself the first time you write a prompt (a few minutes); Stop frees its GPU memory. The bigger one writes better prompts."
+        onPick={(n) => A.updateAi({ aiModel: n })} />
+    </div>
+  );
+}
+
+function TargetSwitch() {
+  const video = useApp((x) => x.aiTarget) === "video";
+  return (
+    <div className="segmented">
+      <button className={!video ? "on" : ""} onClick={() => A.updateAi({ aiTarget: "image" })}><ImageIcon size={18} />Image</button>
+      <button className={video ? "on" : ""} onClick={() => A.updateAi({ aiTarget: "video" })}><Film size={18} />Video</button>
+    </div>
+  );
+}
+
+/** Complex: plans many different prompts from one idea (or one carefully written prompt), then makes them all. */
+function ComplexPrompt() {
+  const st = useApp();
+  const video = st.aiTarget === "video";
+  const ready = isReady(st.state);
+  const running = planRunning(st.plan);
+  const items = st.planItems;
+  const batch = st.batches.find((b) => b.id === st.planBatch);
+  const batchOn = !!batch && batch.status === "running";
+  useEffect(() => {
+    if (!batchOn) return;
+    const t = setInterval(() => A.refreshBatches(), 5000);
+    return () => clearInterval(t);
+  }, [batchOn]);
+  const made = batch ? batch.items.filter((i) => i.status === "done").length : 0;
+  const total = st.plan?.count ?? 0;
+  return <>
+    <TargetSwitch />
+    <Field label="Your idea" rows={5} value={st.cxIdea} onChange={(v) => A.updateCx({ cxIdea: v })}
+      placeholder={video ? "a woman in a summer dress on a beach at sunset, different moves and camera angles"
+        : "deskate2 in underwear of different colours, in bed, living room and kitchen, relaxed poses"}
+      hint="Name a LoRA (e.g. deskate2) or a model to use it in every prompt. Say what should change between them." />
+    <Switch on={st.cxMulti} onChange={(v) => A.updateCx({ cxMulti: v })} label="Multiple prompts"
+      hint="The AI plans different variations of the idea, then writes each one with the model and LoRAs that fit." />
+    {st.cxMulti && <div className="row nowrap">
+      <span className="label">How many</span>
+      <div className="grow"><Slider value={st.cxCount} min={2} max={30} step={1} onChange={(v) => A.updateCx({ cxCount: v })} /></div>
+      <span className="label" style={{ minWidth: 24, textAlign: "right" }}>{st.cxCount}</span>
+    </div>}
+    {running
+      ? <Btn big full kind="outlined" icon={Square} onClick={() => A.cancelPlan()}>Stop writing</Btn>
+      : <Btn big full icon={Wand2} disabled={!ready || !st.cxIdea.trim()} onClick={() => A.writePlan()}>
+          {st.cxMulti ? `Write ${st.cxCount} prompts` : "Write the prompt"}</Btn>}
+    {running && <>
+      <p className="body">{cap(st.plan!.progress || (st.plan!.status === "planning" ? "planning the variations" : "writing"))}</p>
+      <Progress value={st.plan!.status === "planning" || !total ? undefined : items.length / total} />
+    </>}
+    {items.length > 0 && <>
+      <div className="row nowrap">
+        <span className="label grow">{items.length} prompt{items.length === 1 ? "" : "s"}</span>
+        <Btn kind="text" icon={Copy} onClick={() => { navigator.clipboard?.writeText(items.map((r) => r.prompt).join("\n\n")); say("Copied"); }}>Copy all</Btn>
+        {!running && <Btn kind="text" icon={Eraser} onClick={() => A.clearPlan()}>Clear</Btn>}
+      </div>
+      {items.map((r, i) => (
+        <Card key={i} title={<span className="row nowrap"><span className="grow">{i + 1}. {r.idea.length > 90 ? r.idea.slice(0, 90) + "…" : r.idea}</span>
+          {!running && <button className="icon-btn" title="Remove" aria-label="Remove" onClick={() => A.removePlanItem(i)}><X size={16} /></button>}</span>}>
+          <p className="body" style={{ userSelect: "text" }}>{r.prompt}</p>
+          {r.negativePrompt?.trim() && <p className="small muted">Avoid: {r.negativePrompt}</p>}
+          <p className="label">Model: {r.model}{r.seconds != null ? ` · ${Math.floor(r.seconds)} s` : ""} · {r.shape}</p>
+          {r.loras.length ? <div className="chips wrap">{r.loras.map(([n, w]) => <span key={n} className="chip">{n}  {w.toFixed(2)}</span>)}</div>
+            : <p className="small">No LoRA needed.</p>}
+          <div className="row even">
+            <Btn kind="outlined" icon={Check} onClick={() => A.applyPrompt(r, true)}>Use in {r.target === "video" ? "Video" : "Create"}</Btn>
+            <Btn kind="outlined" icon={Copy} onClick={() => { navigator.clipboard?.writeText(r.prompt); say("Copied"); }}>Copy</Btn>
+          </div>
+        </Card>
+      ))}
+      {!running && <Card title="Make them all">
+        {items[0].target !== "video" && <div className="row nowrap">
+          <span className="label grow">Pictures of each</span>
+          <Chips>{[1, 2, 3, 4].map((n) => <Chip key={n} on={st.cxPer === n} onClick={() => A.updateCx({ cxPer: n })}>{n}</Chip>)}</Chips>
+        </div>}
+        <Btn big full icon={Play} disabled={!ready || st.actionBusy || batchOn} onClick={() => A.runPlan()}>
+          {items.length === 1 ? "Make it" : `Make all ${items.length}`}</Btn>
+        {batch && <p className="small muted">{batchOn ? `Making: ${made} of ${batch.items.length} done. It goes on with the page closed; everything lands in the gallery.`
+          : `Finished: ${made} of ${batch.items.length} made${batch.items.some((x) => x.status === "error") ? ` (${batch.items.filter((x) => x.status === "error").length} failed)` : ""}.`}</p>}
+      </Card>}
+    </>}
+  </>;
+}
+
+function SimplePrompt() {
   const st = useApp();
   const video = st.aiTarget === "video";
   const dest = video ? "Video" : "Create";
   const r = st.aiResult;
   const ready = isReady(st.state);
   return (
-    <div className="page">
-      <GpuNeeded what="Prompt AI" />
+    <>
       <div className="segmented">
         <button className={!video ? "on" : ""} onClick={() => A.updateAi({ aiTarget: "image" })}><ImageIcon size={18} />Image</button>
         <button className={video ? "on" : ""} onClick={() => A.updateAi({ aiTarget: "video" })}><Film size={18} />Video</button>
@@ -38,10 +137,7 @@ export function PromptAiScreen() {
           </div>
         </Card>
       )}
-      <LlmModelCard title="Prompt model" models={(st.state?.llms ?? []).filter((m) => m.role === "prompt")} current={currentPromptModel(st)}
-        note="Small enough to run beside images and videos. It loads by itself the first time you write a prompt (a few minutes); Stop frees its GPU memory."
-        onPick={(n) => A.updateAi({ aiModel: n })} />
       <div><Btn kind="text" icon={Eraser} onClick={() => A.updateAi({ aiIdea: "" })}>Clear the idea</Btn></div>
-    </div>
+    </>
   );
 }
