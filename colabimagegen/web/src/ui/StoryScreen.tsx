@@ -33,6 +33,7 @@ export function StoryScreen() {
         <Field label="Man / men" rows={3} value={st.storyMen} onChange={(v) => A.updateStory("storyMen", v)} placeholder="Marco, 35, broad shoulders, quiet, a chef at the hotel…" />
         <div className="row nowrap field-tools"><span className="grow" /><CastPicker gender="man" value={st.storyMen} onChange={(v) => A.updateStory("storyMen", v)} /></div>
         <Field label="Plot" rows={4} value={st.storyPlot} onChange={(v) => A.updateStory("storyPlot", v)} placeholder="A storm closes the hotel for the night; they share a bottle of wine in the empty bar…" />
+        <p className="tiny muted">To say what happens in each part, number the lines: 1. … 2. … 3. … (2 to 12). The story is then written in exactly those parts, in that order.</p>
         <Field label="Extra instructions (optional)" rows={2} value={st.storyNotes} onChange={(v) => A.updateStory("storyNotes", v)} placeholder="Told by her, in first person. Slow build, lots of dialogue, a happy ending…" />
         <PresetRow value={st.storyNotes} onChange={(v) => A.updateStory("storyNotes", v)} />
         <span className="small">Length</span>

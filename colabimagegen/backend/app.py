@@ -813,14 +813,16 @@ def start_story(body: dict = Body(...)):
 
 def _create_story(women, men, plot, notes, body, **extra):
     length = body.get("length") if body.get("length") in story.LENGTHS else None
-    words = story.words_for(length, body.get("words"))
+    own = story.plot_parts(plot)  # the reader numbered the parts: one part each, in that order
+    words = story.words_with_parts(story.words_for(length, body.get("words")), len(own))
     name = _story_writer(body.get("model"))
     sid = uuid.uuid4().hex[:10]
     s = STORIES[sid] = {
         "id": sid, "created": time.time(), "status": "waiting", "title": story.title_of(plot, women, men),
         "women": women, "men": men, "plot": plot, "notes": notes, "length": length, "words": words,
         "model": name, "part": 0,
-        "parts": story.parts(words), "progress": "", "text": "", "error": None, "cancel": False,
+        "parts": len(own) or story.parts(words), "progress": "", "text": "", "error": None, "cancel": False,
+        "own_plan": bool(own),
     }
     s.update(extra)
     B.last_activity = time.time()
@@ -1166,7 +1168,11 @@ def _run_story(sid, more=None):
             return
 
         beats = None
-        if s["parts"] > 1 and not s["cancel"]:
+        own_plan = bool(s.get("own_plan"))
+        if own_plan:
+            beats = story.plot_parts(s["plot"])  # the reader's own parts, as written
+            s["outline"] = beats
+        elif s["parts"] > 1 and not s["cancel"]:
             s.update(status="writing", progress="planning the story")
             beats = story.parse_outline(write(story.outline_messages(*args, s["parts"], notes), 500, None),
                                         s["parts"])
@@ -1179,7 +1185,8 @@ def _run_story(sid, more=None):
             if B.state != "ready":
                 raise RuntimeError("The GPU session stopped.")
             s.update(status="writing", part=part, progress=f"writing part {part} of {s['parts']}")
-            piece = write(story.messages(*args, part, s["parts"], done, beats, notes), int(size * 1.7) + 300, done)
+            piece = write(story.messages(*args, part, s["parts"], done, beats, notes, own_plan), int(size * 1.7) + 300,
+                          done)
             kept = story.whole_sentences(piece)
             cut = not story.ends_cleanly(piece)  # stopped mid-sentence by the token limit
             done = (done + "\n\n" + kept).strip()

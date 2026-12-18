@@ -131,5 +131,26 @@ class FromChat(unittest.TestCase):
         self.assertIn("Scenario: closing time", p)
 
 
+class OwnParts(unittest.TestCase):
+    def test_numbered_plot_is_the_plan(self):
+        plot = "A rainy night at the hotel.\n1. They meet at the bar.\n2) He walks her to her room;\nshe invites him in.\nPart 3: The morning after."
+        self.assertEqual(story.plot_parts(plot), ["They meet at the bar.", "He walks her to her room; she invites him in.",
+                                                  "The morning after."])
+
+    def test_not_a_plan(self):
+        self.assertEqual(story.plot_parts("They meet at 9. Then dinner."), [])
+        self.assertEqual(story.plot_parts("1. Only one part"), [])
+        self.assertEqual(story.plot_parts("1. A\n3. C"), [])
+
+    def test_length_and_messages(self):
+        self.assertEqual(story.words_with_parts(1000, 6), 2100)
+        self.assertEqual(story.words_with_parts(5000, 3), 5000)
+        beats = ["They meet.", "They kiss."]
+        m = story.messages("Anna, 30", "", "1. They meet.\n2. They kiss.", 1000, 2, 2, "Earlier text.", beats, "", True)
+        self.assertIn("Part 2 must show exactly this", m[-1]["content"])
+        self.assertIn("They kiss.", m[-1]["content"])
+        self.assertEqual(story.title_of("1. They meet at the bar\n2. x", "", ""), "They meet at the bar")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -83,7 +83,9 @@ fun StoryScreen(vm: AppViewModel) {
             Row(Modifier.fillMaxWidth()) { Spacer(Modifier.weight(1f)); CastPickerButton(vm, "man", vm.storyMen, vm::updateStoryMen) }
             OutlinedTextField(vm.storyPlot, vm::updateStoryPlot, Modifier.fillMaxWidth(), minLines = 4, maxLines = 12,
                 label = { Text("Plot") }, leadingIcon = { Icon(Icons.Outlined.AutoStories, null) },
-                placeholder = { Text("A storm closes the hotel for the night; they share a bottle of wine in the empty bar…") })
+                placeholder = { Text("A storm closes the hotel for the night; they share a bottle of wine in the empty bar…") },
+                supportingText = { Text("To say what happens in each part, number the lines: 1. … 2. … 3. … (2 to 12). " +
+                    "The story is then written in exactly those parts, in that order.") })
             OutlinedTextField(vm.storyNotes, vm::updateStoryNotes, Modifier.fillMaxWidth(), minLines = 2, maxLines = 8,
                 label = { Text("Extra instructions (optional)") }, leadingIcon = { Icon(Icons.Outlined.Tune, null) },
                 placeholder = { Text("Told by her, in first person. Slow build, lots of dialogue, a happy ending…") })

@@ -70,6 +70,31 @@ def parts(words):
     return max(1, round(words / PART_WORDS))
 
 
+MAX_PARTS = 12
+MIN_PART_WORDS = 350
+_PART_LINE = re.compile(r"^\s*(?:\*\*)?(?:part|chapter|section|step|scene)?\s*(\d{1,2})\s*(?:\*\*)?\s*[.):\-–—]\s*(.*)$", re.I)
+
+
+def plot_parts(plot):
+    """The reader's own plan in the plot: lines "1. ...", "2) ...", "Part 3: ..." (a part may go on over the
+    next lines) -> [what happens in part 1, part 2, ...]. [] unless it numbers 2 to 12 parts from 1 in order."""
+    out, cur = [], None
+    for line in (plot or "").splitlines():
+        m = _PART_LINE.match(line)
+        if m and int(m.group(1)) == len(out) + 1:
+            out.append(m.group(2).strip())
+            cur = len(out) - 1
+        elif cur is not None and line.strip():
+            out[cur] = (out[cur] + " " + line.strip()).strip()
+    out = [b.strip("* ").strip() for b in out]
+    return out if 2 <= len(out) <= MAX_PARTS and all(out) else []
+
+
+def words_with_parts(words, n):
+    """Enough length for n parts the reader planned (each at least MIN_PART_WORDS)."""
+    return max(words, n * MIN_PART_WORDS) if n else words
+
+
 def outline_messages(women, men, plot, words, total, notes=""):
     return [{"role": "system", "content": system()},
             {"role": "user", "content": brief(women, men, plot, words, notes) + (
@@ -88,15 +113,21 @@ def parse_outline(text, total):
     return [beats.get(i, "") for i in range(1, total + 1)]
 
 
-def messages(women, men, plot, words, part, total, so_far, beats=None, notes=""):
-    """The chat messages for part `part` (1-based) of `total`."""
+def messages(women, men, plot, words, part, total, so_far, beats=None, notes="", own_plan=False):
+    """The chat messages for part `part` (1-based) of `total`. own_plan: the beats are the reader's own parts,
+    to be followed exactly, one per part."""
     size = round(words / total)
     beats = beats or [""] * total
     plan = "\n".join(f"{i}. {b}" for i, b in enumerate(beats, 1) if b)
     msgs = [{"role": "system", "content": system()},
             {"role": "user", "content": brief(women, men, plot, words, notes)
-             + (f"\n\nThe plan, one beat per part:\n{plan}" if plan else "")}]
-    beat = f" This part covers beat {part}: {beats[part - 1]}" if beats[part - 1] else ""
+             + (f"\n\nThe {'reader' + chr(39) + 's own plan' if own_plan else 'plan'}, one beat per part:\n{plan}"
+                if plan else "")}]
+    if own_plan and beats[part - 1]:
+        beat = (f" The reader planned every part. Part {part} must show exactly this, in this order, and nothing "
+                f"from the later parts: {beats[part - 1]}")
+    else:
+        beat = f" This part covers beat {part}: {beats[part - 1]}" if beats[part - 1] else ""
     last = part == total
     end = (" Bring the story to its climax and a clear, satisfying ending in this part; the last paragraph "
            "must close the story." if last else " Do not end the story yet; stop at a natural pause.")
@@ -163,6 +194,7 @@ def whole_sentences(text):
 
 def title_of(plot, women, men):
     src = (plot or women or men or "Story").strip().splitlines()[0]
+    src = _PART_LINE.sub(lambda m: m.group(2), src) or src  # "1. They meet…" -> "They meet…"
     words = src.split()
     return " ".join(words[:8]) + ("…" if len(words) > 8 else "")
 

@@ -165,6 +165,20 @@ curl -s -X POST "$IMGGEN_URL/api/batch/<id>/cancel" -H "$H"  # stop after the cu
 
 ## 5. Stories
 
+**Your own parts.** A story is written in parts (about 1000 words each), and normally the chat model first
+plans what happens in each one. To decide that yourself, number the lines of the plot:
+
+```
+A storm closes the hotel for the night.
+1. They meet in the empty bar and share a bottle of wine.
+2. She invites him up to her room.
+3. Breakfast the next morning.
+```
+
+Then the story has exactly those parts (2 to 12), in that order, and each part writes only its own line.
+A short story gets longer if needed, so each part has at least 350 words. Text before "1." is kept as the
+setting.
+
 The story writer uses the chat model picked on the Chat tab:
 - **Rocinante 12B** fits a T4;
 - **Cydonia 24B** needs an L4 or bigger.
