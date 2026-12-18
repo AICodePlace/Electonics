@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
+import com.aicodeplace.imagegen.core.Album
 import com.aicodeplace.imagegen.core.ApiClient
 import com.aicodeplace.imagegen.core.MODES
 import com.aicodeplace.imagegen.core.SearchItem
@@ -1391,7 +1392,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         queryJob = viewModelScope.launch { kotlinx.coroutines.delay(400); gallery = emptyList(); galleryTotal = 0; loadGallery(reset = true) }
     }
 
-    fun refreshGallery() = loadGallery(reset = true)
+    fun refreshGallery() { loadGallery(reset = true); loadAlbums() }
+
+    // -- albums
+    var albums by mutableStateOf(listOf<Album>())
+        private set
+    /** "" = everything, "none" = not in any album, else an album's id. */
+    var galleryAlbum by mutableStateOf(prefs.getString("gallery_album", "") ?: "")
+        private set
+    fun loadAlbums() = viewModelScope.launch { try { albums = call { it.albums() } } catch (_: Exception) {} }
+    fun setGalleryAlbumTo(id: String) {
+        if (id == galleryAlbum) return
+        galleryAlbum = id
+        prefs.edit().putString("gallery_album", id).apply()
+        gallery = emptyList(); galleryTotal = 0
+        loadGallery(reset = true)
+    }
+    /** A new album with these items in it (may be none); shows it when open is set. */
+    fun createAlbum(name: String, items: List<String> = emptyList(), open: Boolean = false) = action {
+        val a = call { it.createAlbum(name, items) }
+        loadAlbums()
+        say(if (items.isEmpty()) "Album \"${a.name}\" made" else "Album \"${a.name}\" made with ${a.count} item${if (a.count == 1) "" else "s"}")
+        if (open) setGalleryAlbumTo(a.id)
+    }
+    fun renameAlbum(id: String, name: String) = action { call { it.renameAlbum(id, name) }; loadAlbums(); say("Album renamed") }
+    /** Deletes only the album: its pictures stay in the gallery. */
+    fun deleteAlbum(id: String) = action {
+        call { it.deleteAlbum(id) }
+        if (galleryAlbum == id) setGalleryAlbumTo("")
+        loadAlbums(); say("Album deleted; its pictures are still in the gallery")
+    }
+    fun addToAlbum(id: String, names: List<String>) = action {
+        val a = call { it.albumItems(id, names) }
+        loadAlbums(); say("Added to \"${a.name}\"")
+        if (galleryAlbum == "none") dropFromGrid(names)
+    }
+    fun removeFromAlbum(id: String, names: List<String>) = action {
+        val a = call { it.albumItems(id, emptyList(), names) }
+        loadAlbums(); say("Removed from \"${a.name}\"")
+        if (galleryAlbum == id) dropFromGrid(names)
+    }
+    private fun dropFromGrid(names: List<String>) {
+        val gone = names.toSet()
+        gallery = gallery.filter { it.name !in gone }
+        galleryTotal = (galleryTotal - gone.size).coerceAtLeast(0)
+    }
 
     /** All, only photos ("image") or only videos ("video"). */
     var galleryKind by mutableStateOf(prefs.getString("gallery_kind", "all") ?: "all")
@@ -1412,8 +1457,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val kind = galleryKind
                 val q = galleryQuery
-                val page = call { it.images(if (reset) 0 else gallery.size, 60, kind, q) }
-                if (kind != galleryKind || q != galleryQuery) return@launch  // the filter changed meanwhile
+                val album = galleryAlbum
+                val page = try { call { it.images(if (reset) 0 else gallery.size, 60, kind, q, album) } } catch (e: Exception) {
+                    if (album.isNotEmpty() && errorText(e).contains("no such album", ignoreCase = true)) {
+                        galleryLoading = false; setGalleryAlbumTo(""); return@launch
+                    }
+                    throw e
+                }
+                if (kind != galleryKind || q != galleryQuery || album != galleryAlbum) return@launch  // the filter changed meanwhile
                 favs = favs + page.images.filter { it.fav }.map { it.name } - page.images.filter { !it.fav }.map { it.name }.toSet()
                 page.images.forEach { infoCache[it.name] = it }
                 gallery = if (reset) page.images else gallery + page.images

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckSquare, Heart, PlayCircle, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, CheckSquare, FolderMinus, FolderPlus, Heart, Pencil, PlayCircle, RefreshCw, Trash2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName } from "../api";
 import { Btn, Chip, Chips, Dialog, Field, IconBtn, Spinner, Thumb } from "./common";
@@ -10,6 +10,8 @@ export function GalleryScreen() {
   const loading = useApp((x) => x.galleryLoading);
   const kind = useApp((x) => x.galleryKind);
   const query = useApp((x) => x.galleryQuery);
+  const album = useApp((x) => x.galleryAlbum);
+  const albums = useApp((x) => x.albums);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = end.current;
@@ -23,6 +25,11 @@ export function GalleryScreen() {
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirm, setConfirm] = useState(false);
+  // album dialogs: "add" (put the picked items in one), "new", "rename", "delete"
+  const [albumDlg, setAlbumDlg] = useState<null | "add" | "new" | "rename" | "delete">(null);
+  const [albumName, setAlbumName] = useState("");
+  const current = albums.find((a) => a.id === album);
+  const inAlbum = !!current;
   const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
   const toggle = (n: string) => setPicked((p) => { const q = new Set(p); if (q.has(n)) q.delete(n); else q.add(n); return q; });
   return (
@@ -30,15 +37,33 @@ export function GalleryScreen() {
       <div className="row nowrap">
         <Chips>{([["all", "All"], ["image", "Photos"], ["video", "Videos"], ["fav", "♥"]] as const).map(([k, l]) =>
           <Chip key={k} on={kind === k} onClick={() => { setSelecting(false); setPicked(new Set()); A.setGalleryKind(k); }}>{l}</Chip>)}</Chips>
-        <span className="label muted grow">{items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : kind === "fav" ? "favourites" : "photos and videos"}` : loading ? "" : query.trim() ? "Nothing matches." : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : kind === "fav" ? "No favourites yet: tap ♥ on a picture." : "No images yet."}</span>
+        {selecting ? <span className="grow" /> : <span className="label muted grow">{!items.length && !loading && album && !query.trim() ? (album === "none" ? "Everything is in an album." : "This album is empty: tap Select, pick pictures, then Album.") : items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : kind === "fav" ? "favourites" : "photos and videos"}` : loading ? "" : query.trim() ? "Nothing matches." : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : kind === "fav" ? "No favourites yet: tap ♥ on a picture." : "No images yet."}</span>}
         {selecting ? <>
           <span className="label">{picked.size} selected</span>
+          <Btn kind="text" icon={FolderPlus} disabled={!picked.size || busy} onClick={() => { setAlbumName(""); setAlbumDlg("add"); }}>Album</Btn>
+          {inAlbum && <Btn kind="text" icon={FolderMinus} disabled={!picked.size || busy} title={`Take them out of "${current!.name}" (they stay in the gallery)`}
+            onClick={() => { A.removeFromAlbum(album, [...picked]); stopSelecting(); }}>Remove</Btn>}
           <Btn kind="text" icon={Trash2} disabled={!picked.size || busy} onClick={() => setConfirm(true)}>Delete</Btn>
           <IconBtn icon={X} label="Done selecting" onClick={stopSelecting} />
         </> : <>
-          {items.length > 0 && <IconBtn icon={CheckSquare} label="Select to delete" onClick={() => setSelecting(true)} />}
+          {items.length > 0 && <IconBtn icon={CheckSquare} label="Select (albums, delete)" onClick={() => setSelecting(true)} />}
           {loading ? <Spinner /> : <IconBtn icon={RefreshCw} label="Refresh" onClick={() => A.refreshGallery()} />}
         </>}
+      </div>
+      <div className="row nowrap">
+        <label className="field grow" style={{ margin: 0 }}>
+          <select value={album} onChange={(e) => { stopSelecting(); A.setGalleryAlbum(e.target.value); }} aria-label="Album">
+            <option value="">All albums</option>
+            <option value="none">Not in an album</option>
+            {albums.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.count})</option>)}
+            {album && album !== "none" && !current && <option value={album}>…</option>}
+          </select>
+        </label>
+        {inAlbum && !selecting && <>
+          <IconBtn icon={Pencil} label="Rename album" onClick={() => { setAlbumName(current!.name); setAlbumDlg("rename"); }} />
+          <IconBtn icon={Trash2} label="Delete album (keeps the pictures)" onClick={() => setAlbumDlg("delete")} />
+        </>}
+        {!selecting && <IconBtn icon={FolderPlus} label="New album" onClick={() => { setAlbumName(""); setAlbumDlg("new"); }} />}
       </div>
       <Field value={query} onChange={(v) => A.setGalleryQuery(v)} placeholder="Search prompts… (e.g. beach sunset)" />
       <div className="thumb-grid">
@@ -58,6 +83,36 @@ export function GalleryScreen() {
         })}
       </div>
       <div ref={end} style={{ height: 1 }} />
+      {albumDlg === "add" && (
+        <Dialog title={`Put ${picked.size} item${picked.size === 1 ? "" : "s"} in an album`} onClose={() => setAlbumDlg(null)} actions={<>
+          <Btn kind="text" onClick={() => setAlbumDlg(null)}>Cancel</Btn>
+          <Btn disabled={!albumName.trim()} onClick={() => { setAlbumDlg(null); A.createAlbum(albumName.trim(), [...picked]); stopSelecting(); }}>New album</Btn>
+        </>}>
+          {albums.filter((a) => a.id !== album).length > 0 && <div className="col">
+            {albums.filter((a) => a.id !== album).map((a) =>
+              <Btn key={a.id} kind="outlined" full onClick={() => { setAlbumDlg(null); A.addToAlbum(a.id, [...picked]); stopSelecting(); }}>{a.name} ({a.count})</Btn>)}
+          </div>}
+          <Field label={albums.some((a) => a.id !== album) ? "Or a new album" : "New album"} value={albumName} onChange={setAlbumName} placeholder="e.g. Kate, Beach, Best of" autoFocus={!albums.length}
+            onEnter={() => { if (albumName.trim()) { setAlbumDlg(null); A.createAlbum(albumName.trim(), [...picked]); stopSelecting(); } }} />
+        </Dialog>
+      )}
+      {(albumDlg === "new" || albumDlg === "rename") && (
+        <Dialog title={albumDlg === "new" ? "New album" : "Rename album"} onClose={() => setAlbumDlg(null)} actions={<>
+          <Btn kind="text" onClick={() => setAlbumDlg(null)}>Cancel</Btn>
+          <Btn disabled={!albumName.trim()} onClick={() => { setAlbumDlg(null); albumDlg === "new" ? A.createAlbum(albumName.trim(), [], true) : A.renameAlbum(album, albumName.trim()); }}>
+            {albumDlg === "new" ? "Make" : "Rename"}</Btn>
+        </>}>
+          <Field label="Name" value={albumName} onChange={setAlbumName} autoFocus
+            onEnter={() => { if (albumName.trim()) { setAlbumDlg(null); albumDlg === "new" ? A.createAlbum(albumName.trim(), [], true) : A.renameAlbum(album, albumName.trim()); } }}
+            hint={albumDlg === "new" ? "Then tap Select, pick pictures and tap Album to put them in it." : undefined} />
+        </Dialog>
+      )}
+      {albumDlg === "delete" && current && (
+        <Dialog title={`Delete the album "${current.name}"?`} onClose={() => setAlbumDlg(null)} actions={<>
+          <Btn kind="text" onClick={() => setAlbumDlg(null)}>Cancel</Btn>
+          <Btn kind="danger" onClick={() => { setAlbumDlg(null); A.deleteAlbum(album); }}>Delete album</Btn>
+        </>}><p className="body">Only the album goes: its {current.count} pictures and videos stay in the gallery.</p></Dialog>
+      )}
       {confirm && (
         <Dialog title={`Delete ${picked.size} item${picked.size === 1 ? "" : "s"}?`} onClose={() => setConfirm(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirm(false)}>Cancel</Btn>

@@ -81,7 +81,7 @@ fun App(vm: AppViewModel) {
         CatalogScreen(vm, snack)
         return
     }
-    LaunchedEffect(vm.tab) { if (vm.tab == Tab.GALLERY && vm.gallery.isEmpty()) vm.refreshGallery() }
+    LaunchedEffect(vm.tab) { if (vm.tab == Tab.GALLERY) { if (vm.gallery.isEmpty()) vm.refreshGallery() else vm.loadAlbums() } }
     BackHandler(enabled = vm.tab != Tab.SESSION) { vm.tab = Tab.SESSION }
 
     Scaffold(

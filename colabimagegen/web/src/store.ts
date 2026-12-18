@@ -5,7 +5,7 @@ import {
   PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
   framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
   splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
-  CastMember, Template, Preset,
+  CastMember, Template, Preset, Album,
 } from "./api";
 import { Character, STARTER, systemPrompt } from "./characters";
 
@@ -47,7 +47,7 @@ interface S {
   client: ApiClient | null; page: Page; tab: Tab; state: ServerState | null; connError: string | null; actionBusy: boolean;
   gpu: string; mode: string; messages: { id: number; text: string }[];
   draft: Draft; job: Job | null; results: string[];
-  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; galleryQuery: string; infoCache: Record<string, ImageInfo>;
+  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; galleryQuery: string; galleryAlbum: string; albums: Album[]; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number;
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
@@ -81,7 +81,7 @@ export const useApp = create<S>(() => ({
   tab: "SESSION", state: null, connError: null, actionBusy: false,
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
-  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), galleryQuery: "", infoCache: {}, viewer: null,
+  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
   events: [], unseenProblems: 0, lastEventId: -1,
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
@@ -156,7 +156,7 @@ export const A = {
     const v = load<string>("files_view", "GALLERY");
     A.setTab(v === "CAST" ? "CAST" : get().mode !== "horror" && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
   },
-  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY" && !get().gallery.length) A.refreshGallery(); if (t === "LIBRARY") A.refreshStories(); },
+  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY") { if (!get().gallery.length) A.refreshGallery(); else A.loadAlbums(); } if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
   selectMode(m: string) {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
@@ -636,7 +636,42 @@ export const A = {
   // -- gallery
   openViewer(names: string[], index: number) { set({ viewer: { names, index } }); },
   closeViewer() { set({ viewer: null }); },
-  refreshGallery() { loadGallery(true); },
+  refreshGallery() { loadGallery(true); A.loadAlbums(); },
+  loadAlbums() { call((c) => c.albums()).then((albums) => set({ albums })).catch(() => {}); },
+  /** "" = everything, "none" = not in any album, else an album's id. */
+  setGalleryAlbum(id: string) { if (id === get().galleryAlbum) return; set({ galleryAlbum: id, gallery: [], galleryTotal: 0 }); save("gallery_album", id); loadGallery(true); },
+  /** A new album, with these items in it (may be none); shows it when open is set. */
+  createAlbum(name: string, items: string[] = [], open = false) {
+    action(async () => {
+      const a = await call((c) => c.createAlbum(name, items));
+      A.loadAlbums();
+      say(items.length ? `Album "${a.name}" made with ${a.count} item${a.count === 1 ? "" : "s"}` : `Album "${a.name}" made`);
+      if (open) A.setGalleryAlbum(a.id);
+    });
+  },
+  renameAlbum(id: string, name: string) { action(async () => { await call((c) => c.renameAlbum(id, name)); A.loadAlbums(); say("Album renamed"); }); },
+  /** Deletes only the album: its pictures stay in the gallery. */
+  deleteAlbum(id: string) {
+    action(async () => {
+      await call((c) => c.deleteAlbum(id));
+      if (get().galleryAlbum === id) A.setGalleryAlbum("");
+      A.loadAlbums(); say("Album deleted; its pictures are still in the gallery");
+    });
+  },
+  addToAlbum(id: string, names: string[]) {
+    action(async () => {
+      const a = await call((c) => c.albumItems(id, names));
+      A.loadAlbums(); say(`Added to "${a.name}"`);
+      if (get().galleryAlbum === "none") { const gone = new Set(names); const s = get(); set({ gallery: s.gallery.filter((g) => !gone.has(g.name)), galleryTotal: Math.max(0, s.galleryTotal - names.length) }); }
+    });
+  },
+  removeFromAlbum(id: string, names: string[]) {
+    action(async () => {
+      const a = await call((c) => c.albumItems(id, [], names));
+      A.loadAlbums(); say(`Removed from "${a.name}"`);
+      if (get().galleryAlbum === id) { const gone = new Set(names); const s = get(); set({ gallery: s.gallery.filter((g) => !gone.has(g.name)), galleryTotal: Math.max(0, s.galleryTotal - names.length) }); }
+    });
+  },
   /** Words that must be in the prompt; the list reloads shortly after typing stops. */
   setGalleryQuery(q: string) {
     set({ galleryQuery: q });
@@ -782,13 +817,16 @@ function resumeJobs() {
 function loadGallery(reset: boolean) {
   if (!get().client) return;
   set({ galleryLoading: true });
-  const kind = get().galleryKind, q = get().galleryQuery;
-  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind, q)).then((p) => {
-    if (get().galleryKind !== kind || get().galleryQuery !== q) return;  // the filter changed meanwhile
+  const kind = get().galleryKind, q = get().galleryQuery, album = get().galleryAlbum;
+  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind, q, album)).then((p) => {
+    if (get().galleryKind !== kind || get().galleryQuery !== q || get().galleryAlbum !== album) return;  // the filter changed meanwhile
     const cache = { ...get().infoCache };
     p.images.forEach((i) => { cache[i.name] = i; });
     set({ infoCache: cache, gallery: reset ? p.images : [...get().gallery, ...p.images], galleryTotal: p.total });
-  }).catch((e) => say(errorText(e))).finally(() => set({ galleryLoading: false }));
+  }).catch((e) => {
+    if (album && /no such album/i.test(errorText(e))) { set({ galleryAlbum: "" }); save("gallery_album", ""); loadGallery(true); return; }
+    say(errorText(e));
+  }).finally(() => set({ galleryLoading: false }));
 }
 
 function setChat(list: ChatMsg[]) {

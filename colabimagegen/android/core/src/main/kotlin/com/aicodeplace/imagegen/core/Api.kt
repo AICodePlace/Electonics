@@ -763,6 +763,14 @@ data class TrainFields(
 
 data class ImagePage(val total: Int, val images: List<ImageInfo>)
 
+/** A gallery album: a named group of pictures and videos (an item can be in several). */
+data class Album(val id: String, val name: String, val count: Int, val cover: String?) {
+    companion object {
+        fun parse(o: JSONObject) = Album(o.optString("id"), o.optString("name"), o.optInt("count"),
+            o.optString("cover").takeIf { !o.isNull("cover") && it.isNotEmpty() })
+    }
+}
+
 /** Talks to the Colab ImageGen backend on your server. Blocking: call it off the main thread. */
 class ApiClient(baseUrl: String, private val key: String) {
     val base: String = normalizeUrl(baseUrl)
@@ -936,9 +944,10 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun setAutoStop(minutes: Double) =
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))
 
-    /** kind: all | image | video. */
-    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all", q: String = ""): ImagePage {
-        val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}&q=${enc(q)}")
+    /** kind: all | image | video | fav; album: an album id, "none" (in no album) or "" (any). */
+    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all", q: String = "", album: String = ""): ImagePage {
+        val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}&q=${enc(q)}" +
+            if (album.isNotEmpty()) "&album=${enc(album)}" else "")
         val a = o.getJSONArray("images")
         return ImagePage(o.optInt("total"), (0 until a.length()).map { ImageInfo.parse(a.getJSONObject(it)) })
     }
@@ -972,6 +981,14 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun presets() = list("presets").map(StoryPreset::parse)
     fun savePreset(name: String, text: String) = StoryPreset.parse(request("POST", "/api/presets", JSONObject().put("name", name).put("text", text)))
     fun deletePreset(id: String) { request("DELETE", "/api/presets/${enc(id)}") }
+    fun albums(): List<Album> = request("GET", "/api/albums").optJSONArray("albums")?.let { a ->
+        (0 until a.length()).map { Album.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun createAlbum(name: String, items: List<String> = emptyList()) =
+        Album.parse(request("POST", "/api/albums", JSONObject().put("name", name).put("items", JSONArray(items))))
+    fun renameAlbum(id: String, name: String) = Album.parse(request("PATCH", "/api/albums/${enc(id)}", JSONObject().put("name", name)))
+    fun deleteAlbum(id: String) { request("DELETE", "/api/albums/${enc(id)}") }
+    fun albumItems(id: String, add: List<String>, remove: List<String> = emptyList()) = Album.parse(request(
+        "POST", "/api/albums/${enc(id)}/items", JSONObject().put("add", JSONArray(add)).put("remove", JSONArray(remove))))
     fun deleteImages(names: List<String>): Pair<List<String>, List<String>> {
         val r = request("POST", "/api/images/delete", JSONObject().put("names", JSONArray(names)))
         fun list(k: String) = r.optJSONArray(k)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()

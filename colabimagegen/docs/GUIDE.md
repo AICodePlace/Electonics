@@ -227,6 +227,11 @@ The Story tab lists only stories you have not kept; kept ones are in Files → S
 **Gallery: favourites and search.** Tap ♥ in the viewer; the **♥** filter shows only favourites. The search
 box finds pictures whose prompt has all the words you type.
 
+**Gallery: albums.** The **Album** box under the filters shows everything, one album, or **Not in an album**
+(handy for tidying up). To file pictures: tap Select (on the phone, long-press a picture), pick them, tap the album
+button and choose an album or type a new name. A picture can be in several albums. In an album, Select → **Remove**
+takes pictures out of it (they stay in the gallery). The pencil renames the album; deleting an album keeps its pictures.
+
 **Phone.** Work started from the phone (story, Continue, Multi, video, cover) shows a small "Working…"
 notification and then a "done" one (title or count only). **App lock** (Settings, on by default): fingerprint or
 the phone's PIN on opening and after a minute away; while it is on, recent apps hide the app and screenshots
@@ -253,6 +258,10 @@ curl -s -X PATCH "$IMGGEN_URL/api/story/<id>" -H "$H" -H "Content-Type: applicat
 curl -s -X POST "$IMGGEN_URL/api/images/delete" -H "$H" -H "Content-Type: application/json" \
   -d '{"names": ["a.png", "b.mp4"]}'                            # -> {deleted, failed}
 curl -s "$IMGGEN_URL/api/images?kind=fav&q=beach" -H "$H"      # favourites whose prompt has "beach"
+curl -s "$IMGGEN_URL/api/albums" -H "$H"                       # [{id, name, count, cover}]
+curl -s -X POST "$IMGGEN_URL/api/albums" -H "$H" -H "Content-Type: application/json" -d '{"name": "Beach", "items": ["a.png"]}'
+curl -s -X POST "$IMGGEN_URL/api/albums/<id>/items" -H "$H" -H "Content-Type: application/json" -d '{"add": ["b.png"], "remove": []}'
+curl -s "$IMGGEN_URL/api/images?album=<id>" -H "$H"            # album=none: pictures in no album
 curl -s -X POST "$IMGGEN_URL/api/images/<name>/favorite" -H "$H" -H "Content-Type: application/json" -d '{"on": true}'
 curl -s -X POST "$IMGGEN_URL/api/story/<id>/cover" -H "$H"      # cover picture (needs the GPU)
 curl -s "$IMGGEN_URL/api/characters" -H "$H"                   # also /api/templates, /api/presets (POST adds or, with id, replaces; DELETE /<id>)

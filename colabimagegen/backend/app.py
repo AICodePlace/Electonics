@@ -36,6 +36,7 @@ from catalog import Catalog, Secrets  # noqa: E402
 import promptai  # noqa: E402
 import search  # noqa: E402
 import story  # noqa: E402
+import albums  # noqa: E402
 import favs  # noqa: E402
 import jsonstore  # noqa: E402
 import rules  # noqa: E402
@@ -2461,6 +2462,7 @@ _meta_cache = {}
 
 
 FAVS = favs.Favs(DATA / "favorites.json")
+ALBUMS = albums.Albums(DATA / "albums.json")
 
 # Starter prompt templates ({slot}s are filled in the apps; a {character} slot takes one from the Cast).
 _LIGHT = ["golden hour", "soft window light", "neon night", "candlelight", "overcast daylight"]
@@ -2599,13 +2601,20 @@ def image_path(name):
 
 
 @app.get("/api/images", dependencies=[Depends(auth)])
-def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = ""):
-    """Newest first; kind: all | image | video | fav (favourites); q: words that must all be in the prompt."""
+def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = "", album: str = ""):
+    """Newest first; kind: all | image | video | fav (favourites); q: words that must all be in the prompt;
+    album: an album's id, "none" (in no album) or empty (any)."""
     globs = {"image": ["*.png"], "video": ["*.mp4"]}.get(kind, ["*.png", "*.mp4"])
     files = sorted([p for g in globs for p in IMAGES.glob(g)], key=lambda p: p.stat().st_mtime, reverse=True)
     fav = FAVS.get()
     if kind == "fav":
         files = [p for p in files if p.name in fav]
+    if album:
+        try:
+            keep = ALBUMS.in_any() if album == "none" else ALBUMS.members(album)
+        except LookupError:
+            raise HTTPException(404, "No such album.")
+        files = [p for p in files if (p.name not in keep) == (album == "none")]
     if q.strip():
         files = [p for p in files if favs.matches(image_meta(p), q)]
     page = files[offset:offset + limit]
@@ -2621,6 +2630,67 @@ def favorite_image(name: str, body: dict = Body(default={})):
     on = bool(body.get("on", True))
     FAVS.set(name, on)
     return {"name": name, "fav": on}
+
+
+@app.get("/api/albums", dependencies=[Depends(auth)])
+def list_albums():
+    """[{id, name, created, count, cover}] by name; count and cover only include items still in the gallery."""
+    out = ALBUMS.listing()
+    for a in out:
+        names = [n for n in ALBUMS.get(a["id"])["items"] if NAME_RE.match(n) and (IMAGES / n).is_file()]
+        a["count"], a["cover"] = len(names), (names[-1] if names else None)
+    return {"albums": out}
+
+
+def _album_view(a):
+    return {"id": a["id"], "name": a["name"], "created": a["created"], "count": len(a["items"]),
+            "cover": a["items"][-1] if a["items"] else None}
+
+
+@app.post("/api/albums", dependencies=[Depends(auth)])
+def new_album(body: dict = Body(...)):
+    """{name, items?: [...]} -> the album (items are gallery names to put in it)."""
+    try:
+        a = ALBUMS.create(body.get("name"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    items = [str(n) for n in (body.get("items") or [])][:5000]
+    if items:
+        a = ALBUMS.change(a["id"], add=[n for n in items if NAME_RE.match(n) and (IMAGES / n).is_file()])
+    return _album_view(a)
+
+
+@app.patch("/api/albums/{aid}", dependencies=[Depends(auth)])
+def rename_album(aid: str, body: dict = Body(...)):
+    """{name} -> the album."""
+    try:
+        return _album_view(ALBUMS.rename(aid, body.get("name")))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/albums/{aid}", dependencies=[Depends(auth)])
+def delete_album(aid: str):
+    """Deletes the album only: its pictures and videos stay in the gallery."""
+    try:
+        ALBUMS.delete(aid)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    return Response(status_code=204)
+
+
+@app.post("/api/albums/{aid}/items", dependencies=[Depends(auth)])
+def album_items(aid: str, body: dict = Body(...)):
+    """{add?: [...], remove?: [...]} -> the album. Unknown gallery names are skipped when adding."""
+    add = [str(n) for n in (body.get("add") or [])][:5000]
+    remove = [str(n) for n in (body.get("remove") or [])][:5000]
+    try:
+        return _album_view(ALBUMS.change(aid, add=[n for n in add if NAME_RE.match(n) and (IMAGES / n).is_file()],
+                                         remove=remove))
+    except LookupError as e:
+        raise HTTPException(404, str(e))
 
 
 @app.get("/api/images/{name}", dependencies=[Depends(auth)])
@@ -2669,6 +2739,7 @@ def delete_image(name: str):
 def _delete_image_files(name):
     p = image_path(name)
     FAVS.discard(name)
+    ALBUMS.forget(name)
     covers = [s for s in STORIES.values()
               if s.get("cover") == name or any(i.get("image") == name for i in s.get("illustrations") or [])]
     for s in covers:  # a story whose cover (or illustration) this was shows none

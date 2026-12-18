@@ -170,6 +170,10 @@ const parseSessions = (o: any): ColabSessions => ({
   balance: o.usage?.balance ?? null, ratePerHour: o.usage?.rate_per_hour ?? null,
 });
 
+/** A gallery album: a named group of pictures and videos (an item can be in several). */
+export interface Album { id: string; name: string; count: number; cover: string | null }
+const parseAlbum = (o: any): Album => ({ id: o.id ?? "", name: o.name ?? "", count: num(o.count, 0), cover: str(o, "cover") });
+
 export interface BatchItem { idea: string; status: string; prompt: string | null; model: string | null; images: string[]; error: string | null }
 /** target: "image" or "video" (one clip per idea). */
 export interface Batch { id: string; created: number; status: string; count: number; target: string; items: BatchItem[] }
@@ -492,9 +496,9 @@ export class ApiClient {
   cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 
-  /** kind: all | image | video | fav; q: words in the prompt. */
-  images = async (offset = 0, limit = 100, kind = "all", q = "") => {
-    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}`);
+  /** kind: all | image | video | fav; q: words in the prompt; album: an album id, "none" (in no album) or "" (any). */
+  images = async (offset = 0, limit = 100, kind = "all", q = "", album = "") => {
+    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}${album ? `&album=${enc(album)}` : ""}`);
     return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
   };
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };
@@ -519,6 +523,12 @@ export class ApiClient {
   presets = async (): Promise<Preset[]> => (await this.request("GET", "/api/presets")).presets ?? [];
   savePreset = async (p: Partial<Preset>): Promise<Preset> => this.request("POST", "/api/presets", p);
   deletePreset = async (id: string) => this.request("DELETE", `/api/presets/${enc(id)}`);
+  albums = async (): Promise<Album[]> => ((await this.request("GET", "/api/albums")).albums ?? []).map(parseAlbum);
+  createAlbum = async (name: string, items: string[] = []) => parseAlbum(await this.request("POST", "/api/albums", { name, items }));
+  renameAlbum = async (id: string, name: string) => parseAlbum(await this.request("PATCH", `/api/albums/${enc(id)}`, { name }));
+  deleteAlbum = async (id: string) => { await this.request("DELETE", `/api/albums/${enc(id)}`); };
+  albumItems = async (id: string, add: string[], remove: string[] = []) =>
+    parseAlbum(await this.request("POST", `/api/albums/${enc(id)}/items`, { add, remove }));
   deleteImages = async (names: string[]): Promise<{ deleted: string[]; failed: string[] }> => {
     const r = await this.request("POST", "/api/images/delete", { names });
     return { deleted: strings(r.deleted), failed: strings(r.failed) };

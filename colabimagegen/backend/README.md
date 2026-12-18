@@ -99,6 +99,9 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET | `/api/jobs/{id}` | `status`, `progress`, `images` |
 | GET | `/api/images` / `/api/images/{name}` / `/api/images/{name}/thumb` | the gallery: images (`.png`) and videos (`.mp4`, `meta.type` is `video`; the thumb is the first frame), newest first, with the settings used |
 | DELETE | `/api/images/{name}` | delete an image or video |
+| GET / POST | `/api/albums` | gallery albums `[{id, name, count, cover}]`; POST `{name, items?}` makes one (`albums.json`) |
+| PATCH / DELETE | `/api/albums/{id}` | rename (`{name}`) / delete an album (its pictures stay) |
+| POST | `/api/albums/{id}/items` | `{add?: [...], remove?: [...]}`; `GET /api/images?album=<id>` lists one album, `album=none` the pictures in none |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
 | POST | `/api/batch` `{ideas: [..] (up to 150), mode?, model?, count?, label?, target?: image\|video, seconds?: 2-5}` | multi generator (`label`: print the model and LoRAs under each picture): each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed); `target: video` makes one clip per idea, `seconds` fixes its length (else Prompt AI picks it) |

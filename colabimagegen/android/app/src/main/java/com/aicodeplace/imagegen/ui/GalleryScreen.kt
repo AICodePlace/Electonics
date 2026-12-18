@@ -12,6 +12,17 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DriveFileRenameOutline
+import androidx.compose.material.icons.outlined.FolderDelete
+import androidx.compose.material.icons.outlined.FolderOff
+import androidx.compose.material.icons.outlined.DriveFileMove
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -61,13 +72,18 @@ fun GalleryScreen(vm: AppViewModel) {
     var selecting by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(setOf<String>()) }
     var confirm by remember { mutableStateOf(false) }
+    // album dialogs: "add" (put the picked items in one), "new", "rename", "delete"
+    var albumDlg by remember { mutableStateOf<String?>(null) }
+    var albumName by remember { mutableStateOf("") }
+    val album = vm.galleryAlbum
+    val current = vm.albums.firstOrNull { it.id == album }
     fun stop() { selecting = false; picked = emptySet() }
     if (selecting) androidx.activity.compose.BackHandler { stop() }
     PullToRefreshBox(vm.galleryLoading, { vm.refreshGallery() },
         Modifier.fillMaxSize()) {
         if (items.isEmpty() && !vm.galleryLoading) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (vm.galleryQuery.isNotBlank()) "Nothing matches." else when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; "fav" -> "No favourites yet: tap ♥ on a picture."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
+                Text(if (vm.galleryQuery.isNotBlank()) "Nothing matches." else if (album == "none") "Everything is in an album." else if (album.isNotEmpty()) "This album is empty: long-press pictures in All albums, then tap Album." else when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; "fav" -> "No favourites yet: tap ♥ on a picture."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -84,6 +100,20 @@ fun GalleryScreen(vm: AppViewModel) {
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val opts = listOf("", "none") + vm.albums.map { it.id }
+                    Picker("Album", album, opts, Modifier.weight(1f), text = { id ->
+                        when (id) { "" -> "All albums"; "none" -> "Not in an album"
+                            else -> vm.albums.firstOrNull { it.id == id }?.let { "${it.name} (${it.count})" } ?: "…" }
+                    }) { stop(); vm.setGalleryAlbumTo(it) }
+                    if (current != null && !selecting) {
+                        IconButton({ albumName = current.name; albumDlg = "rename" }) { Icon(Icons.Outlined.DriveFileRenameOutline, "Rename album") }
+                        IconButton({ albumDlg = "delete" }) { Icon(Icons.Outlined.FolderDelete, "Delete album (keeps the pictures)") }
+                    }
+                    if (!selecting) IconButton({ albumName = ""; albumDlg = "new" }) { Icon(Icons.Outlined.CreateNewFolder, "New album") }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 androidx.compose.material3.OutlinedTextField(vm.galleryQuery, vm::setGalleryQueryTo,
                     Modifier.fillMaxWidth().padding(horizontal = 4.dp), singleLine = true,
                     placeholder = { Text("Search prompts… (e.g. beach sunset)") },
@@ -96,11 +126,14 @@ fun GalleryScreen(vm: AppViewModel) {
                             Modifier.weight(1f).padding(8.dp), style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (selecting) {
-                            TextButton({ confirm = true }, enabled = picked.isNotEmpty() && !vm.actionBusy) {
-                                IconLabel(Icons.Outlined.Delete, "Delete")
+                            val can = picked.isNotEmpty() && !vm.actionBusy
+                            IconButton({ albumName = ""; albumDlg = "add" }, enabled = can) { Icon(Icons.Outlined.DriveFileMove, "Put in an album") }
+                            if (current != null) IconButton({ vm.removeFromAlbum(album, picked.toList()); stop() }, enabled = can) {
+                                Icon(Icons.Outlined.FolderOff, "Take out of this album")
                             }
+                            IconButton({ confirm = true }, enabled = can) { Icon(Icons.Outlined.Delete, "Delete") }
                             IconButton({ stop() }) { Icon(Icons.Outlined.Close, "Done selecting") }
-                        } else IconButton({ selecting = true }) { Icon(Icons.Outlined.Checklist, "Select to delete") }
+                        } else IconButton({ selecting = true }) { Icon(Icons.Outlined.Checklist, "Select (albums, delete)") }
                     }
                 }
             }
@@ -140,6 +173,56 @@ fun GalleryScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+    when (albumDlg) {
+        "add" -> {
+            val others = vm.albums.filter { it.id != album }
+            fun makeNew() { if (albumName.isNotBlank()) { albumDlg = null; vm.createAlbum(albumName.trim(), picked.toList()); stop() } }
+            AlertDialog(
+                onDismissRequest = { albumDlg = null },
+                title = { Text("Put ${picked.size} item${if (picked.size == 1) "" else "s"} in an album") },
+                text = {
+                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        others.forEach { a ->
+                            OutlinedButton({ albumDlg = null; vm.addToAlbum(a.id, picked.toList()); stop() }, Modifier.fillMaxWidth()) {
+                                Text("${a.name} (${a.count})")
+                            }
+                        }
+                        OutlinedTextField(albumName, { albumName = it }, Modifier.fillMaxWidth(), singleLine = true,
+                            label = { Text(if (others.isEmpty()) "New album" else "Or a new album") },
+                            placeholder = { Text("e.g. Kate, Beach, Best of") })
+                    }
+                },
+                confirmButton = { TextButton(::makeNew, enabled = albumName.isNotBlank()) { Text("New album") } },
+                dismissButton = { TextButton({ albumDlg = null }) { Text("Cancel") } },
+            )
+        }
+        "new", "rename" -> {
+            val isNew = albumDlg == "new"
+            AlertDialog(
+                onDismissRequest = { albumDlg = null },
+                title = { Text(if (isNew) "New album" else "Rename album") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(albumName, { albumName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
+                        if (isNew) Text("Then long-press pictures, tap the album button and pick it.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = { TextButton({
+                    albumDlg = null
+                    if (isNew) vm.createAlbum(albumName.trim(), open = true) else vm.renameAlbum(album, albumName.trim())
+                }, enabled = albumName.isNotBlank()) { Text(if (isNew) "Make" else "Rename") } },
+                dismissButton = { TextButton({ albumDlg = null }) { Text("Cancel") } },
+            )
+        }
+        "delete" -> if (current != null) AlertDialog(
+            onDismissRequest = { albumDlg = null },
+            title = { Text("Delete the album \"${current.name}\"?") },
+            text = { Text("Only the album goes: its ${current.count} pictures and videos stay in the gallery.") },
+            confirmButton = { TextButton({ albumDlg = null; vm.deleteAlbum(album) }) { Text("Delete album") } },
+            dismissButton = { TextButton({ albumDlg = null }) { Text("Cancel") } },
+        )
     }
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },

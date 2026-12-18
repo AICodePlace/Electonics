@@ -114,6 +114,13 @@ class ApiTest {
     fun tearDown() = server.stop(0)
 
     @Test
+    fun parsesAlbums() {
+        val a = Album.parse(org.json.JSONObject("""{"id":"ab12","name":"Beach","count":3,"cover":"x.png"}"""))
+        assertEquals(Album("ab12", "Beach", 3, "x.png"), a)
+        assertEquals(null, Album.parse(org.json.JSONObject("""{"id":"c","name":"Empty","count":0,"cover":null}""")).cover)
+    }
+
+    @Test
     fun normalizesUrls() {
         assertEquals("https://img.example.com", ApiClient.normalizeUrl(" img.example.com/ "))
         assertEquals("https://img.example.com", ApiClient.normalizeUrl("https://img.example.com/api/"))
