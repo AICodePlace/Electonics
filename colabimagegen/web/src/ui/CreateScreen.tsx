@@ -24,7 +24,7 @@ export function CreateScreen() {
 
   return (
     <div className="page">
-      <MediaSwitch video={false} />
+      <MediaSwitch kind="CREATE" />
       {!isReady(s) && (
         <Card>
           <p className="body">{s?.state === "starting" ? "The GPU is still starting. You can write your prompt meanwhile." : "The GPU is not running."}</p>

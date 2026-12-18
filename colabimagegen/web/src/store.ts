@@ -168,7 +168,7 @@ export const A = {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
     save("mode", m);
     const tab = get().tab;
-    set({ mode: m, tab: (m !== "god" && tab === "MULTI") || (m === "horror" && tab === "STORY") ? "SESSION" : m === "horror" && tab === "LIBRARY" ? "GALLERY" : tab });
+    set({ mode: m, tab: m !== "god" && tab === "MULTI" ? "CREATE" : m === "horror" && tab === "STORY" ? "SESSION" : m === "horror" && tab === "LIBRARY" ? "GALLERY" : tab });
   },
 
   connect(url: string, key: string, remember: boolean) {
@@ -603,8 +603,8 @@ export const A = {
     });
   },
   editStoryPlan(p: StoryPlan) { set({ stPlan: p }); save("st_plan", p); },
-  /** Create's Photo / Video switch: both live under one bottom-bar icon. */
-  setCreateKind(k: "CREATE" | "VIDEO") { save("create_kind", k); set({ createKind: k, tab: k }); },
+  /** Create's Photo / Video / Multi switch: all live under one bottom-bar icon. */
+  setCreateKind(k: "CREATE" | "VIDEO" | "MULTI") { save("create_kind", k); set({ createKind: k, tab: k }); },
 
   // -- Prompt AI, Complex tab
   updateCx(p: Partial<Pick<S, "aiTab" | "cxIdea" | "cxMulti" | "cxCount" | "cxPer">>) {

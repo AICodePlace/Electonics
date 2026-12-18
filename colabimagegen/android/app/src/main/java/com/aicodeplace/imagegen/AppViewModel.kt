@@ -154,7 +154,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (m !in MODES || m == mode) return
         mode = m
         prefs.edit().putString("mode", m).apply()
-        if (m != "god" && tab == Tab.MULTI) tab = Tab.SESSION  // the multi generator is a God mode tab
+        if (m != "god" && tab == Tab.MULTI) tab = Tab.CREATE  // the multi generator is a God mode tab
         if (m == "horror" && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
         if (m == "horror" && tab == Tab.LIBRARY) tab = Tab.GALLERY
     }
@@ -1250,10 +1250,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Create's Photo / Video switch: both live under one bottom-bar icon, which reopens the last one used. */
-    var createKind by mutableStateOf(if (prefs.getString("create_kind", "CREATE") == "VIDEO") Tab.VIDEO else Tab.CREATE)
+    var createKind by mutableStateOf(when (prefs.getString("create_kind", "CREATE")) { "VIDEO" -> Tab.VIDEO; "MULTI" -> Tab.MULTI; else -> Tab.CREATE })
         private set
+    /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */
+    val createTab: Tab get() = if (createKind == Tab.MULTI && mode != "god") Tab.CREATE else createKind
     fun rememberCreateKind(t: Tab) {
-        if (t != Tab.CREATE && t != Tab.VIDEO || t == createKind) return
+        if (t != Tab.CREATE && t != Tab.VIDEO && t != Tab.MULTI || t == createKind) return
         createKind = t; prefs.edit().putString("create_kind", t.name).apply()
     }
 

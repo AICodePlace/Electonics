@@ -151,13 +151,19 @@ fun appendKeyword(prompt: String, word: String) =
 /** Create's Photo / Video switch at the top of both screens: they share one bottom-bar icon. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-fun MediaSwitch(vm: com.aicodeplace.imagegen.AppViewModel, video: Boolean) {
+fun MediaSwitch(vm: com.aicodeplace.imagegen.AppViewModel, kind: com.aicodeplace.imagegen.Tab) {
+    // Photo / Video / Multi under one Create icon; Multi stays a God-mode feature.
+    val god = vm.mode == "god"
+    val n = if (god) 3 else 2
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        SegmentedButton(!video, { vm.tab = com.aicodeplace.imagegen.Tab.CREATE },
-            SegmentedButtonDefaults.itemShape(0, 2),
+        SegmentedButton(kind == com.aicodeplace.imagegen.Tab.CREATE, { vm.tab = com.aicodeplace.imagegen.Tab.CREATE },
+            SegmentedButtonDefaults.itemShape(0, n),
             icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Image, null) }) { Text("Photo") }
-        SegmentedButton(video, { vm.tab = com.aicodeplace.imagegen.Tab.VIDEO },
-            SegmentedButtonDefaults.itemShape(1, 2),
+        SegmentedButton(kind == com.aicodeplace.imagegen.Tab.VIDEO, { vm.tab = com.aicodeplace.imagegen.Tab.VIDEO },
+            SegmentedButtonDefaults.itemShape(1, n),
             icon = { Icon(androidx.compose.material.icons.Icons.Outlined.Movie, null) }) { Text("Video") }
+        if (god) SegmentedButton(kind == com.aicodeplace.imagegen.Tab.MULTI, { vm.tab = com.aicodeplace.imagegen.Tab.MULTI },
+            SegmentedButtonDefaults.itemShape(2, n),
+            icon = { Icon(androidx.compose.material.icons.Icons.Outlined.DynamicFeed, null) }) { Text("Multi") }
     }
 }

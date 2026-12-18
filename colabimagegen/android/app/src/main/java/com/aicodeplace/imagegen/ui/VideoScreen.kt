@@ -76,7 +76,7 @@ fun VideoScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        MediaSwitch(vm, video = true)
+        MediaSwitch(vm, com.aicodeplace.imagegen.Tab.VIDEO)
         if (s?.isReady != true) {
             SectionCard {
                 Text(

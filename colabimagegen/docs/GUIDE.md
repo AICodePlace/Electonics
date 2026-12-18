@@ -53,15 +53,15 @@ The **mode switch** at the top (Sex · BDSM · Horror · God) decides several th
 - what Prompt AI writes;
 - the colours: purple, black, dark red, black and gold.
 
-God mode lists everything, and adds the Multi tab.
+God mode lists everything, and adds Multi to Create's switch.
 
 | tab | what it does |
 |---|---|
 | **GPU** | three parts at the top. **Server**: start or stop a Colab GPU (T4, L4, A100, A100 80 GB, with compute units per hour), auto-stop, the Colab sessions on the account, the server log. **Manage**: the loaded model, **Manage models & LoRAs**, **Rules & keywords**, download models and LoRAs to the VM ahead of time. **Train**: your own LoRAs from your pictures (see [Training your own LoRA](#training-your-own-lora)) |
-| **Create** | **Photo / Video** switch at the top (one bottom-bar icon for both; it reopens the last one). Photo: prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
+| **Create** | **Photo / Video / Multi** switch at the top (one bottom-bar icon for all; it reopens the last one; Multi shows in God mode only). Photo: prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
 | Create → **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
 | **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video. **Simple** / **Complex** / **Story** tabs: Complex plans up to 30 different prompts from one idea and makes them all; Story turns your own words into a story plan |
-| **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
+| **Multi** (God, under Create) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
 | **Chat** | two parts at the top. **Role play**: your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays |

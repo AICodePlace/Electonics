@@ -60,6 +60,7 @@ fun MultiScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        MediaSwitch(vm, com.aicodeplace.imagegen.Tab.MULTI)
         GpuNeeded(vm, "the multi generator")
         SectionCard("Multi generator", icon = Icons.Outlined.DynamicFeed) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

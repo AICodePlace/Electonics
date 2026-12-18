@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Bell, BookOpen, FolderOpen, Layers, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
+import { Bell, BookOpen, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel } from "../api";
 import { IconBtn } from "./common";
@@ -20,7 +20,7 @@ import { Viewer } from "./Viewer";
 
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "Prompt", Lightbulb],
-  ["MULTI", "Multi", Layers], ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["GALLERY", "Files", FolderOpen],
+  ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["GALLERY", "Files", FolderOpen],
 ];
 
 export function App() {
@@ -32,7 +32,7 @@ export function App() {
     return () => { stop.stopped = true; };
   }, []);
   useEffect(() => { document.documentElement.className = "mode-" + mode; }, [mode]);
-  useEffect(() => { if ((tab === "CREATE" || tab === "VIDEO") && useApp.getState().createKind !== tab) A.setCreateKind(tab); }, [tab]);
+  useEffect(() => { if ((tab === "CREATE" || tab === "VIDEO" || tab === "MULTI") && useApp.getState().createKind !== tab) A.setCreateKind(tab); }, [tab]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || useApp.getState().viewer) return;
@@ -51,7 +51,9 @@ export function App() {
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
 
-  const items = NAV.filter(([t]) => (t !== "MULTI" || mode === "god") && (t !== "STORY" || mode !== "horror"));
+  const items = NAV.filter(([t]) => t !== "STORY" || mode !== "horror");
+  /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */
+  const createTab = (): Tab => { const k = useApp.getState().createKind; return k === "VIDEO" || (k === "MULTI" && mode === "god") ? k : "CREATE"; };
   return (
     <div className="app">
       <header className="topbar">
@@ -81,8 +83,8 @@ export function App() {
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (
-          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST")) || (t === "CREATE" && tab === "VIDEO") ? "on" : ""}
-            onClick={() => (t === "GALLERY" ? A.openFiles() : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && A.setTab(useApp.getState().createKind === "VIDEO" ? "VIDEO" : "CREATE")) : A.setTab(t))} title={label}>
+          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST")) || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
+            onClick={() => (t === "GALLERY" ? A.openFiles() : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && tab !== "MULTI" && A.setTab(createTab())) : A.setTab(t))} title={label}>
             <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
           </button>
         ))}

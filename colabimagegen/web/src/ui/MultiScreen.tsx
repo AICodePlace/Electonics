@@ -3,7 +3,7 @@ import { Ban, Film, Image as ImageIcon, Images, Layers, Sparkles } from "lucide-
 import { useApp, A, currentPromptModel } from "../store";
 import { Batch, BatchItem, isReady, splitIdeas, videoModelsIn } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, Chip, Chips, Field, GpuNeeded, Progress, Switch, Thumb } from "./common";
+import { Btn, Card, Chip, Chips, Field, GpuNeeded, MediaSwitch, Progress, Switch, Thumb } from "./common";
 
 export const fmtDay = (t: number) => new Date(t * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
@@ -23,6 +23,7 @@ export function MultiScreen() {
   const total = video ? ideas.length : ideas.length * st.multiCount;
   return (
     <div className="page">
+      <MediaSwitch kind="MULTI" />
       <GpuNeeded what="the multi generator" />
       <Card title="Multi generator" icon={Layers}>
         <Chips>

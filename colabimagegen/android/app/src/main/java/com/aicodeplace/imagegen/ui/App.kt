@@ -26,7 +26,6 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.DynamicFeed
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -118,20 +117,19 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
                     Triple(Tab.PROMPT_AI, "Prompt", Icons.Outlined.Lightbulb),
-                    Triple(Tab.MULTI, "Multi", Icons.Outlined.DynamicFeed),
                     Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
-                ).filter { (it.first != Tab.MULTI || vm.mode == "god") && (it.first != Tab.STORY || vm.mode != "horror") }
+                ).filter { it.first != Tab.STORY || vm.mode != "horror" }
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
                         selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST)) ||
-                            (t == Tab.CREATE && vm.tab == Tab.VIDEO),
+                            (t == Tab.CREATE && (vm.tab == Tab.VIDEO || vm.tab == Tab.MULTI)),
                         onClick = {
                             when {
                                 t == Tab.GALLERY -> vm.openFiles()
-                                t == Tab.CREATE -> if (vm.tab != Tab.CREATE && vm.tab != Tab.VIDEO) vm.tab = vm.createKind
+                                t == Tab.CREATE -> if (vm.tab != Tab.CREATE && vm.tab != Tab.VIDEO && vm.tab != Tab.MULTI) vm.tab = vm.createTab
                                 else -> vm.tab = t
                             }
                         }, alwaysShowLabel = labels,

@@ -70,7 +70,7 @@ fun CreateScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        MediaSwitch(vm, video = false)
+        MediaSwitch(vm, com.aicodeplace.imagegen.Tab.CREATE)
         if (s?.isReady != true) {
             SectionCard {
                 Text(
