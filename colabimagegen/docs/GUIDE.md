@@ -262,7 +262,7 @@ Chat models are listed in `config.json` → `llms`:
 - `exclusive`: needs the whole GPU;
 - `ctx` and `size_gb`.
 
-An exclusive model (Cydonia, Rocinante) unloads the image model, and images and videos wait until it is
+An exclusive model (Cydonia, Forgotten-Safeword, Rocinante) unloads the image model, and images and videos wait until it is
 stopped (Chat tab → **Stop and unload**). Prompt models run next to the image model.
 
 > Before a Multi run, stop the chat models: Prompt AI can't start while one holds the GPU.

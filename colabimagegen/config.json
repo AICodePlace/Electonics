@@ -65,6 +65,14 @@
       "size_gb": 14.3,
       "title": "Cydonia 24B v4.3: the best uncensored roleplay model that fits the L4. Uses the whole GPU."
     },
+    "safeword-24b": {
+      "source": "hf.co/mradermacher/Forgotten-Safeword-24B-v4.0-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 14.3,
+      "title": "Forgotten-Safeword 24B v4.0: dark, kink and BDSM roleplay (Cydonia base). Uses the whole GPU."
+    },
     "rocinante-12b": {
       "source": "hf.co/TheDrummer/Rocinante-X-12B-v1-GGUF:Q4_K_M",
       "role": "chat",

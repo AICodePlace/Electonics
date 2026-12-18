@@ -1682,7 +1682,9 @@ class VMLink:
             src, trainer = (rdir / "server.py").read_bytes(), (rdir / "train_lora.py").read_bytes()
             code = UPDATE_VM_CODE.replace("@HOME@", imggen.REMOTE_HOME).replace(
                 "@SRC@", base64.b64encode(src).decode()).replace(
-                "@TRAIN@", base64.b64encode(trainer).decode()).replace("@MARK@", imggen.MARK)
+                "@TRAIN@", base64.b64encode(trainer).decode()).replace(
+                "@CFG@", base64.b64encode(json.dumps(imggen.CONFIG_PROVIDER(), indent=1).encode()).decode()).replace(
+                "@MARK@", imggen.MARK)
             r = _orig_colab("exec", "-s", imggen.SESSION, *imggen.exec_extra(), capture=True, stdin=code,
                             timeout=150)
             if imggen.MARK not in (r.stdout or ""):
@@ -1698,6 +1700,7 @@ import base64, json, os, signal, subprocess, time
 home = "@HOME@"
 open(home + "/server.py", "wb").write(base64.b64decode("@SRC@"))
 open(home + "/train_lora.py", "wb").write(base64.b64decode("@TRAIN@"))
+open(home + "/config.json", "wb").write(base64.b64decode("@CFG@"))  # new chat models and settings
 pid = open(home + "/server.pid").read().strip() if os.path.exists(home + "/server.pid") else ""
 if not pid or not os.path.exists("/proc/" + pid):
     pid = (subprocess.run(["pgrep", "-f", "python3 server.py"], capture_output=True, text=True).stdout.split()

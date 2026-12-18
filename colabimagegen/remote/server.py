@@ -305,7 +305,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 5
+SERVER_VERSION = 6
 
 
 class Engine:
