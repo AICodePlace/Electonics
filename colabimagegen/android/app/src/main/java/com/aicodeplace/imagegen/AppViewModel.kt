@@ -880,6 +880,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteTrain(id: String) = trainCall { call { it.deleteTrain(id) }; trains = trains.orEmpty().filter { it.id != id } }
 
     /** Sends the picked pictures one by one; a bad one is reported and skipped. */
+    /** The picture as a JPEG of at most 2048 px, upright: phones' HEIC photos too, which the server can't read.
+     *  Falls back to the file's own bytes if Android can't decode it. */
+    private fun trainJpeg(ctx: Application, uri: android.net.Uri): ByteArray {
+        try {
+            val bmp = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(ctx.contentResolver, uri)) { dec, info, _ ->
+                dec.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width; val h = info.size.height
+                val scale = 2048.0 / maxOf(w, h)
+                if (scale < 1) dec.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+            }
+            val out = java.io.ByteArrayOutputStream()
+            bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
+            bmp.recycle()
+            return out.toByteArray()
+        } catch (_: Exception) {
+            return ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("Can't read the picture.")
+        }
+    }
+
     fun addTrainImages(id: String, uris: List<android.net.Uri>) {
         if (uris.isEmpty() || trainUpload != null) return
         val ctx = getApplication<Application>()
@@ -888,9 +907,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 uris.forEachIndexed { i, uri ->
                     trainUpload = id to "Uploading ${i + 1} of ${uris.size}…"
                     try {
-                        val bytes = withContext(Dispatchers.IO) {
-                            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        } ?: throw IOException("Can't read the picture.")
+                        val bytes = withContext(Dispatchers.IO) { trainJpeg(ctx, uri) }
                         putTrain(call { it.addTrainImage(id, bytes) })
                     } catch (e: Exception) { say("Picture ${i + 1}: ${errorText(e)}") }
                 }

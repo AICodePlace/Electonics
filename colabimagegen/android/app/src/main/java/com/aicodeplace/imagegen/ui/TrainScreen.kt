@@ -1,7 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -194,7 +193,7 @@ private fun TrainCard(vm: AppViewModel, t: Train, onEdit: () -> Unit) {
     val c = vm.client ?: return
     var captionFor by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         vm.addTrainImages(t.id, uris)
     }
     val editable = !t.running
@@ -276,7 +275,7 @@ private fun TrainCard(vm: AppViewModel, t: Train, onEdit: () -> Unit) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             } else {
                 OutlinedButton(
-                    { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    { picker.launch("image/*") },
                     Modifier.fillMaxWidth(),
                 ) { IconLabel(Icons.Outlined.AddPhotoAlternate, "Add pictures") }
             }
