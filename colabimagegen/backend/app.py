@@ -608,6 +608,13 @@ def stamp(path, text):
 # made. It goes on with the app closed; the pictures land in the gallery.
 BATCHES = {}
 SHAPE_SIZES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
+VIDEO_SIZES = {"portrait": (480, 832), "landscape": (832, 480), "square": (640, 640)}  # as the Video tab
+TARGETS = ("image", "video")
+
+
+def video_frames(seconds, fps=24):
+    """Wan wants 4k+1 frames; the same count as the apps' Video tab."""
+    return int(seconds * fps) // 4 * 4 + 1
 
 
 def _batch_view(b):
@@ -617,20 +624,32 @@ def _batch_view(b):
 @app.post("/api/batch", dependencies=[Depends(auth)])
 def start_batch(body: dict = Body(...)):
     """{ideas: [text, ...], mode?: sex|bdsm|horror|god, model?: prompt model, count?: images per idea (1-4),
-    label?: print the model and LoRAs under each picture}
-    -> the batch. Each idea goes to Prompt AI, then its image is made; see GET /api/batch."""
+    label?: print the model and LoRAs under each picture, target?: image|video, seconds?: video length 2-5
+    (empty: Prompt AI picks it)}
+    -> the batch. Each idea goes to Prompt AI, then its image (or one video clip) is made; see GET /api/batch."""
     _need_gpu()
     ideas = [str(i).strip() for i in body.get("ideas") or [] if str(i).strip()][:150]
     if not ideas:
         raise HTTPException(400, "Write at least one idea (one per paragraph).")
+    target = str(body.get("target") or "image")
+    if target not in TARGETS:
+        raise HTTPException(400, "target must be image or video.")
+    seconds = None
+    if target == "video" and body.get("seconds") not in (None, "", 0):
+        try:
+            seconds = max(2, min(5, int(body["seconds"])))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "seconds must be 2 to 5.")
+    if target == "video" and not any(CATALOG.is_video_model(m["name"]) for m in CATALOG.listing()["models"]):
+        raise HTTPException(400, "There is no video model on the server.")
     b = _new_batch(ideas, str(body.get("mode") or "god"), body.get("count") or 1, bool(body.get("label", True)),
-                   body.get("model"))
-    event("info", "job", f"Multi generator started: {len(ideas)} ideas")
+                   body.get("model"), target=target, seconds=seconds)
+    event("info", "job", f"Multi generator started: {len(ideas)} {'video ' if target == 'video' else ''}ideas")
     return _batch_view(b)
 
 
-def _new_batch(ideas, mode, count, label, model):
-    """Starts a multi generation (Prompt AI writes each prompt, then the image is made) and returns it."""
+def _new_batch(ideas, mode, count, label, model, target="image", seconds=None):
+    """Starts a multi generation (Prompt AI writes each prompt, then the image or video is made) and returns it."""
     llms = {m["name"]: m for m in llm_view()}
     name = model if model in llms else \
         next((n for n, m in llms.items() if m["role"] == "prompt"), None)
@@ -640,9 +659,10 @@ def _new_batch(ideas, mode, count, label, model):
         raise HTTPException(409, "A multi generation is already running: wait for it or cancel it.")
     bid = uuid.uuid4().hex[:10]
     b = BATCHES[bid] = {
-        "id": bid, "created": time.time(), "status": "running", "mode": mode,
-        "count": max(1, min(4, int(count or 1))), "prompt_model": name, "cancel": False,
-        "label": label,  # on unless the app turns it off
+        "id": bid, "created": time.time(), "status": "running", "mode": mode, "target": target,
+        "seconds": seconds,  # videos: a fixed length, or None for Prompt AI's choice
+        "count": 1 if target == "video" else max(1, min(4, int(count or 1))), "prompt_model": name, "cancel": False,
+        "label": label and target == "image",  # on unless the app turns it off; videos get no band
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }
@@ -681,6 +701,8 @@ def _wait(get, done, limit):
 
 def _run_batch(bid):
     b = BATCHES[bid]
+    target = b.get("target", "image")
+    video = target == "video"
     for it in b["items"]:
         if b["cancel"]:
             it["status"] = "cancelled"
@@ -690,10 +712,10 @@ def _run_batch(bid):
             continue
         try:
             it["status"] = "writing"
-            messages, schema, cands = promptai.build(it["idea"], "image", CATALOG.listing(),
+            messages, schema, cands = promptai.build(it["idea"], target, CATALOG.listing(),
                                                      CATALOG.listing().get("default_model"), b["mode"])
             cj = _start_chat(b["prompt_model"], messages, {"temperature": 0.7, "num_predict": 700}, schema,
-                             after=lambda text, c=cands: promptai.check(text, "image", c))["job"]
+                             after=lambda text, c=cands: promptai.check(text, target, c))["job"]
             j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
             if j["status"] == "error":
                 raise RuntimeError(j.get("error") or "Prompt AI failed")
@@ -702,13 +724,18 @@ def _run_batch(bid):
             if b["cancel"]:
                 it["status"] = "cancelled"
                 continue
-            w, h = SHAPE_SIZES.get(res.get("shape"), SHAPE_SIZES["portrait"])
+            sizes = VIDEO_SIZES if video else SHAPE_SIZES
+            w, h = sizes.get(res.get("shape"), sizes["portrait"])
             params = {"prompt": res["prompt"], "negative_prompt": res.get("negative_prompt"), "model": res["model"],
                       "loras": res["loras"], "width": w, "height": h, "count": b["count"], "label": b.get("label")}
+            if video:
+                secs = b.get("seconds") or res.get("seconds") or 3
+                it["seconds"] = secs
+                params.update(frames=video_frames(secs), fps=24)
             check_generate(params)
             it["status"] = "generating"
             gid = B.generate(params)
-            g = _wait(lambda: B.jobs.get(gid), lambda g: g["status"] in ("done", "error"), 30 * 60)
+            g = _wait(lambda: B.jobs.get(gid), lambda g: g["status"] in ("done", "error"), (60 if video else 30) * 60)
             if g["status"] == "error":
                 raise RuntimeError(g.get("error") or "the image failed")
             it.update(status="done", images=list(g.get("images") or []))
@@ -719,7 +746,7 @@ def _run_batch(bid):
             it.update(status="error", error=str(e)[:300])
     done = sum(i["status"] == "done" for i in b["items"])
     b["status"] = "cancelled" if b["cancel"] else "done"
-    event("info", "job", f"Multi generator finished: {done} of {len(b['items'])} ideas made")
+    event("info", "job", f"Multi generator finished: {done} of {len(b['items'])} {'video ' if video else ''}ideas made")
 
 
 # ------------------------------------------------------------ story writer
@@ -760,7 +787,7 @@ def _save_stories():
 
 
 def _story_view(s, text=True):
-    v = {k: x for k, x in s.items() if k != "cancel"}
+    v = {k: x for k, x in s.items() if k not in ("cancel", "rewrite")}
     if not text:
         v["text"] = (s.get("text") or "")[:300]
         v.pop("prev_text", None)
@@ -825,6 +852,69 @@ def next_chapter(sid: str, body: dict = Body(default={})):
     if not prev.get("series"):
         prev.update(series=prev["id"], part_no=1)
         _save_stories()
+    return _story_view(s)
+
+
+@app.post("/api/story/{sid}/rewrite", dependencies=[Depends(auth)])
+def rewrite_story(sid: str, body: dict = Body(default={})):
+    """{notes?: what to improve, model?} -> a new story: the chat model reads this one and writes it again,
+    section by section, as better prose with the same events and characters. Titled "1 <title>" (a rewrite of
+    a rewrite: "2 <title>"); the original is not changed. Kept in Files → Stories if the original was."""
+    _need_gpu()
+    prev = STORIES.get(sid)
+    if not prev:
+        raise HTTPException(404, "Unknown story.")
+    if prev["status"] in story.RUNNING:
+        raise HTTPException(409, "This story is still being written.")
+    text = (prev.get("text") or "").strip()
+    if not text:
+        raise HTTPException(400, "This story has no text to rewrite.")
+    direction = str(body.get("notes") or "")
+    try:
+        story.check(prev["women"], prev["men"], prev["plot"], direction)
+        story.check(prev["women"], prev["men"], prev["plot"], text)  # an edited text gets every check too
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    root = prev.get("rewrite_of") or prev["id"]
+    n = 1 + max([int(s.get("rewrite_no") or 0) for s in STORIES.values() if s.get("rewrite_of") == root] or [0])
+    words = len(text.split())
+    s = _create_story(prev["women"], prev["men"], prev["plot"], prev.get("notes") or "",
+                      {"model": body.get("model") or prev.get("model"), "words": words},  # as long as the original
+                      length=prev.get("length"), title=story.rewrite_title(prev.get("title"), n),
+                      rewrite_of=root, rewrite_no=n,
+                      kept=bool(prev.get("kept")), part_no=prev.get("part_no"), context=prev.get("context"),
+                      rewrite={"text": text, "notes": direction})
+    return _story_view(s)
+
+
+@app.post("/api/story/from-chat", dependencies=[Depends(auth)])
+def story_from_chat(body: dict = Body(...)):
+    """{title, character: {name, persona, scenario?}, user_name?, messages: [{role: user|assistant, content}],
+    notes?, model?} -> a new story: the chat model turns the roleplay into prose, part by part, in order.
+    Chats live on the device, so the app sends the conversation. Every story check applies."""
+    _need_gpu()
+    title = str(body.get("title") or "").strip()[:120]
+    if not title:
+        raise HTTPException(400, "Give the story a title.")
+    c = body.get("character") or {}
+    name = str(c.get("name") or "").strip()[:80] or "The character"
+    user = str(body.get("user_name") or "").strip()[:80] or "You"
+    plot = story.chat_plot(name, str(c.get("persona") or ""), str(c.get("scenario") or ""), user)
+    transcript = story.chat_transcript(body.get("messages"), name, user)
+    words = len(transcript.split())
+    if not words:
+        raise HTTPException(400, "The chat is empty: there is nothing to turn into a story.")
+    if words > 20000:
+        raise HTTPException(400, f"The chat is too long ({words} words; up to 20000): undo some of it or start over.")
+    direction = str(body.get("notes") or "")
+    try:
+        for t in (title, direction, transcript):
+            story.check("", "", plot, t)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    s = _create_story("", "", plot, "", {"model": body.get("model"), "words": max(500, min(6000, int(words * 1.3)))},
+                      title=title, from_chat=name,
+                      rewrite={"text": transcript, "notes": direction, "kind": "chat", "user": user})
     return _story_view(s)
 
 
@@ -1068,6 +1158,9 @@ def _run_story(sid, more=None):
         if more is not None:
             _continue_story(s, write, args, notes, more)
             return
+        if s.get("rewrite"):
+            _rewrite_story(s, write, args, notes, s.pop("rewrite"))
+            return
 
         beats = None
         if s["parts"] > 1 and not s["cancel"]:
@@ -1123,6 +1216,29 @@ def _continue_story(s, write, args, notes, more):
     s.update(status="cancelled" if s["cancel"] else "done", progress="")
     event("info", "chat", f"Story {'continuation cancelled' if s['cancel'] else 'continued'}: "
                           f"{len(s['text'].split())} words")
+
+
+def _rewrite_story(s, write, args, notes, src):
+    """Writes the original again section by section; the new text grows live."""
+    chat = src.get("kind") == "chat"  # a roleplay turned into a story, else a rewrite of a story
+    chunks = story.rewrite_chunks(src["text"], 900 if chat else 700)
+    s["parts"] = len(chunks)
+    done = ""
+    for i, chunk in enumerate(chunks, 1):
+        if s["cancel"]:
+            break
+        if B.state != "ready":
+            raise RuntimeError("The GPU session stopped.")
+        s.update(status="writing", part=i, progress=f"{'writing' if chat else 'rewriting'} part {i} of {len(chunks)}")
+        size = len(chunk.split())
+        msgs = (story.chat_story_messages(*args, chunk, i, len(chunks), done, notes, src["notes"], src.get("user", "You"))
+                if chat else story.rewrite_messages(*args, chunk, i, len(chunks), done, notes, src["notes"]))
+        piece = write(msgs, int(size * 2.0) + 300, done)
+        done = (done + "\n\n" + story.whole_sentences(piece)).strip()
+        s["text"] = done
+    s.update(status="cancelled" if s["cancel"] else "done", progress="")
+    what = "Chat story" if chat else "Story rewrite"
+    event("info", "chat", f"{what} {'cancelled' if s['cancel'] else 'finished'}: {len(s['text'].split())} words")
 
 
 @app.get("/api/jobs", dependencies=[Depends(auth)])
