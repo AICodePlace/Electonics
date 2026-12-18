@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, Images, LibraryBig, ListPlus, RefreshCw, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, Images, LibraryBig, ListPlus, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { STORY_LENGTHS, Story, isReady, storyParagraphs, storyRunning } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Thumb } from "./common";
@@ -230,11 +230,7 @@ function LibraryReader({ s }: { s: Story }) {
   );
 }
 
-/** Next chapter (a new story that follows this one), Rewrite (a better version as a new story) and Illustrate
- *  (pictures between the paragraphs). */
-/** The new story's title: "1 <title>"; the server numbers a rewrite of a rewrite (2, 3…). */
-const rewriteTitle = (t: string) => `1 ${t.replace(/^\d+\s+/, "") || "Story"}`;
-
+/** Next chapter (a new story that follows this one) and Illustrate (pictures between the paragraphs). */
 function StoryExtras({ s }: { s: Story }) {
   const busy = useApp((x) => x.actionBusy);
   const ready = useApp((x) => isReady(x.state));
@@ -244,18 +240,12 @@ function StoryExtras({ s }: { s: Story }) {
   const [notes, setNotes] = useState("");
   const [illus, setIllus] = useState(false);
   const [count, setCount] = useState(6);
-  const [rewrite, setRewrite] = useState(false);
-  const [rwNotes, setRwNotes] = useState("");
   const st = s.illusStatus;
   const working = !!st && /^(choosing|making)/.test(st);
   return <>
     <div className="row nowrap">
       <span className="small grow muted">{s.partNo ? `Part ${s.partNo} of a series.` : "Write what happens next as a new story."}</span>
       <Btn kind="text" icon={ListPlus} disabled={busy || !ready || otherRunning} onClick={() => setNext(true)}>Next chapter</Btn>
-    </div>
-    <div className="row nowrap">
-      <span className="small grow muted">{ready ? "Write it again, better, as a new story." : "Start the GPU session to rewrite."}</span>
-      <Btn kind="text" icon={RefreshCw} disabled={busy || !ready || otherRunning} onClick={() => setRewrite(true)}>Rewrite</Btn>
     </div>
     <div className="row nowrap">
       <span className={"small grow " + (st?.startsWith("failed") ? "err" : "muted")}>
@@ -272,15 +262,6 @@ function StoryExtras({ s }: { s: Story }) {
         <span className="small">Length</span>
         <Chips>{STORY_LENGTHS.map(([id, label]) => <Chip key={id} on={len === id} onClick={() => setLen(id)}>{label}</Chip>)}</Chips>
         <Field label="What should happen (optional)" rows={3} value={notes} onChange={setNotes} placeholder="A week later they meet again in Rome…" />
-      </Dialog>
-    )}
-    {rewrite && (
-      <Dialog title="Rewrite the story" onClose={() => setRewrite(false)} actions={<>
-        <Btn kind="text" onClick={() => setRewrite(false)}>Cancel</Btn>
-        <Btn kind="text" icon={RefreshCw} onClick={() => { setRewrite(false); A.rewriteStory(s.id, rwNotes); }}>Rewrite</Btn>
-      </>}>
-        <p className="small muted">The AI reads this story and writes it again, part by part, as better prose: same characters and events, about the same length. It is saved as a new story, {/^\d+\s/.test(s.title) ? "with the next number before the title" : `“${rewriteTitle(s.title)}”`}; this one stays as it is.{s.kept ? " The new one is kept in Files → Stories too." : ""}</p>
-        <Field label="What to improve (optional)" rows={3} value={rwNotes} onChange={setRwNotes} placeholder="More dialogue, slower build-up, richer descriptions…" />
       </Dialog>
     )}
     {illus && (

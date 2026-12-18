@@ -468,25 +468,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var multiLabel by mutableStateOf(prefs.getBoolean("multi_label", true))
         private set
     fun updateMultiLabel(on: Boolean) { multiLabel = on; prefs.edit().putBoolean("multi_label", on).apply() }
-    /** Multi makes video clips instead of pictures. */
-    var multiVideo by mutableStateOf(prefs.getBoolean("multi_video", false))
-        private set
-    fun updateMultiVideo(on: Boolean) { multiVideo = on; prefs.edit().putBoolean("multi_video", on).apply() }
-    /** Length of each clip in seconds; 0: Prompt AI picks it. */
-    var multiSeconds by mutableStateOf(prefs.getInt("multi_seconds", 0))
-        private set
-    fun updateMultiSeconds(n: Int) { multiSeconds = n; prefs.edit().putInt("multi_seconds", n).apply() }
 
     fun startBatch() = action {
         val ideas = splitIdeas(multiText)
         if (ideas.isEmpty()) return@action say("Write one idea per paragraph first.")
         if (state?.isReady != true) return@action say("Start the GPU session first.")
-        val video = multiVideo
-        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount, multiLabel, video,
-            multiSeconds.takeIf { s -> s > 0 }) }
+        val b = call { it.startBatch(ideas, mode, currentPromptModel?.name, multiCount, multiLabel) }
         batches = listOf(b) + batches.filter { it.id != b.id }
-        watch(WatchItem("batch", b.id, if (video) "Multi video run" else "Multi run"))
-        say("Started ${ideas.size} ideas: you can close the app, the ${if (video) "videos" else "pictures"} go to the gallery.")
+        watch(WatchItem("batch", b.id, "Multi run"))
+        say("Started ${ideas.size} ideas: you can close the app, the pictures go to the gallery.")
     }
 
     fun cancelBatch(id: String) = action {
@@ -627,32 +617,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (libraryStory != null) libraryStory = st else openStory = st
         watch(WatchItem("story", st.id, st.title))
         say("Writing ${st.title}: you can close the app and come back.")
-    }
-
-    /** The whole roleplay becomes a story with the given title; it opens on the Story tab and fills in live. */
-    fun chatToStory(title: String, notes: String) = action {
-        val c = character
-        if (state?.isReady != true) return@action say("Start the GPU session first.")
-        if (c == null || chatMessages.isEmpty()) return@action say("The chat is empty.")
-        if (title.isBlank()) return@action say("Give the story a title.")
-        val msgs = (if (c.greeting.isNotBlank()) listOf(ChatMsg("assistant", c.greeting)) else emptyList()) + chatMessages
-        val st = call { it.storyFromChat(title.trim(), c.name, c.persona, c.scenario, c.userName, msgs, notes, currentChatModel?.name) }
-        stories = listOf(st) + stories.filter { it.id != st.id }
-        libraryStory = null
-        openStory = st
-        tab = Tab.STORY
-        watch(WatchItem("story", st.id, st.title))
-        say("Writing \"${st.title}\" from the chat: you can close the app and come back.")
-    }
-
-    /** A better version as a new story ("1 <title>"); it opens and fills in live. The original stays. */
-    fun rewriteStory(id: String, notes: String) = action {
-        if (state?.isReady != true) return@action say("Start the GPU session first.")
-        val st = call { it.rewriteStory(id, notes) }
-        stories = listOf(st) + stories.filter { it.id != st.id }
-        if (libraryStory != null) libraryStory = st else openStory = st
-        watch(WatchItem("story", st.id, st.title))
-        say("Rewriting as ${st.title}: you can close the app and come back.")
     }
 
     /** Pictures for 4–8 moments of the story, shown between its paragraphs. */

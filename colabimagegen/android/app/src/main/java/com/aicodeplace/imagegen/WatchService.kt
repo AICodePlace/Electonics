@@ -105,7 +105,7 @@ class WatchService : Service() {
             when {
                 b == null -> "gone"
                 b.isRunning -> null
-                else -> "Multi run done: ${b.items.sumOf { it.images.size }} ${if (b.isVideo) "videos" else "pictures"}"
+                else -> "Multi run done: ${b.items.sumOf { it.images.size }} pictures"
             }
         }
         "video" -> api.job(item.id).let { j ->

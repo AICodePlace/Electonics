@@ -61,10 +61,10 @@ God mode lists everything, and adds the Multi tab.
 | **Create** | prompt, model, shape, 1–4 images, the mode's LoRAs for that model's family (tick one to see its keywords; tap a keyword to add it), more options (negative, steps, CFG, sampler, seed) |
 | **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
 | **Prompt** | Prompt AI: write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video |
-| **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
+| **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; optional label with the model and LoRAs under each picture |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
-| **Chat** | roleplay with your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab) |
+| **Chat** | roleplay with your own characters on a chat model; save the chat as .txt |
 | **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
 
 Top bar:
@@ -114,9 +114,6 @@ Prompt AI is a small uncensored chat model (Qwen 3.5 9B or 4B) running next to t
 4. its JSON answer is checked and repaired: real names only, LoRAs that fit, keywords present, weights 0.2–1.2.
 
 **Multi** runs up to 150 ideas in turn on the server, Prompt AI first, then the picture. The app can be closed.
-Switch it to **Videos** to make one clip per idea instead: Prompt AI picks the video model, its LoRAs (the
-`wan5b` ones) and the shape, and the length too unless you pick 2–5 s. A clip takes minutes, so a long list
-runs for hours; the clips land in the Gallery.
 Example ideas:
 
 ```text
@@ -180,9 +177,6 @@ your own), **Use**. Save your own from the viewer (**Template**; on the phone: I
 **Next chapter and Illustrate.** In Files → Stories, Options: **Next chapter** writes a new story with the same
 characters that knows how this part ended (titled "… — Part 2"). **Illustrate** lets Prompt AI pick 4–8
 moments and makes a picture of each (a Multi run, every check); they show between the paragraphs.
-**Rewrite** has the chat model read the story and write it again, part by part, as better prose (same
-characters and events, about the same length; optionally say what to improve). It is a new story titled
-"1 <title>" (a rewrite of that one: "2 <title>"); the original stays as it is.
 **Story** in the viewer (phone: Info → Write a story) starts a story whose plot begins from that picture's prompt.
 The Story tab lists only stories you have not kept; kept ones are in Files → Stories.
 
