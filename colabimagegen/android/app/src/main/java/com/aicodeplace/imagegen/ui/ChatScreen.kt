@@ -1,5 +1,8 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,8 +74,10 @@ fun ChatScreen(vm: AppViewModel) {
     var storyTitle by remember { mutableStateOf("") }
     var storyNotes by remember { mutableStateOf("") }
     val list = rememberLazyListState()
+    val plain = vm.chatPlain
+    val them = if (plain) m?.name ?: "Model" else c?.name ?: ""
     val shown = buildList {
-        if (!c?.greeting.isNullOrBlank()) add(ChatMsg("assistant", c!!.greeting))
+        if (!plain && !c?.greeting.isNullOrBlank()) add(ChatMsg("assistant", c!!.greeting))
         addAll(vm.chatMessages)
         if (vm.replying) add(ChatMsg("assistant", vm.replyText.ifBlank { "…" }))
     }
@@ -87,6 +92,12 @@ fun ChatScreen(vm: AppViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf(false to "Role play", true to "Chat").forEachIndexed { i, (p, label) ->
+                    SegmentedButton(plain == p, { vm.updateChatPlain(p) }, SegmentedButtonDefaults.itemShape(i, 2),
+                        enabled = !vm.replying) { Text(label) }
+                }
+            }
             GpuNeeded(vm, "the chat")
             // Model: a one-line summary, unfolds to pick, start and stop.
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -106,7 +117,11 @@ fun ChatScreen(vm: AppViewModel) {
                         "GPU session downloads it (a few minutes).",
                 ) { vm.selectChatModel(it) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (plain) {
+                Text("Plain chat: only your messages and the replies go to the model, no character, names or " +
+                    "instructions.", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     Picker("Character", c, vm.characters, enabled = !vm.replying, text = { it?.name ?: "" }) {
                         if (it != null) vm.selectCharacter(it.id)
@@ -122,15 +137,15 @@ fun ChatScreen(vm: AppViewModel) {
             contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (shown.isEmpty()) item {
-                Text("Say something to start the scene.", style = MaterialTheme.typography.bodyMedium,
+                Text(if (plain) "Ask anything." else "Say something to start the scene.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(shown) { msg -> Bubble(msg, if (msg.role == "user") c?.userName ?: "You" else c?.name ?: "") }
+            items(shown) { msg -> Bubble(msg, if (msg.role == "user") (if (plain) "You" else c?.userName ?: "You") else them) }
         }
 
         if (vm.replying) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text("${c?.name ?: ""} is ${vm.replyStatus.ifBlank { "writing" }}…".replace("……", "…"),
+            Text("$them is ${vm.replyStatus.ifBlank { "writing" }}…".replace("……", "…"),
                 Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -145,12 +160,12 @@ fun ChatScreen(vm: AppViewModel) {
             SmallAction(Icons.Outlined.FileDownload, "Save .txt", vm.chatMessages.isNotEmpty()) {
                 exporter.launch(vm.chatFileName())
             }
-            SmallAction(Icons.AutoMirrored.Outlined.MenuBook, "Make story",
+            if (!plain) SmallAction(Icons.AutoMirrored.Outlined.MenuBook, "Make story",
                 !vm.replying && !vm.actionBusy && vm.chatMessages.isNotEmpty()) { storyTitle = ""; toStory = true }
         }
         Row(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), maxLines = 5,
-                placeholder = { Text("Message ${c?.name ?: ""} (empty: let them go on)") })
+                placeholder = { Text(if (plain) "Message" else "Message ${c?.name ?: ""} (empty: let them go on)") })
             IconButton(
                 { vm.sendChat(input); input = "" },
                 enabled = m?.isReady == true && !vm.replying,
@@ -180,7 +195,7 @@ fun ChatScreen(vm: AppViewModel) {
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("Start over?") },
-        text = { Text("This deletes the conversation with ${c?.name}. The character stays.") },
+        text = { Text(if (plain) "This deletes the conversation." else "This deletes the conversation with ${c?.name}. The character stays.") },
         confirmButton = { Button({ vm.clearChat(); confirmClear = false }) { Text("Start over") } },
         dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
     )

@@ -62,11 +62,15 @@ interface S {
   searchSource: string; searchKind: string; searchQuery: string; searchResults: SearchItem[]; searchNext: string | null; searching: boolean;
   searchError: string | null; addedFromSearch: Set<string>;
   characters: Character[]; characterId: string; chatMessages: ChatMsg[]; chatModel: string | null; replying: boolean; replyText: string; replyStatus: string;
+  /** Chat tab: "roleplay" (a character, with its persona, scenario, names and first message) or "plain" (only the messages). */
+  chatMode: ChatMode;
   aiIdea: string; aiTarget: string; aiModel: string | null; aiAutoSend: boolean; aiBusy: boolean; aiStatus: string; aiResult: PromptResult | null;
   videoDraft: VideoDraft; videoJob: Job | null; videoResult: string | null;
   resumed: boolean;
 }
 
+export type ChatMode = "roleplay" | "plain";
+const chatMode0: ChatMode = load<string>("chat_mode", "roleplay") === "plain" ? "plain" : "roleplay";
 const characters0 = load<Character[]>("characters", []);
 const chars = characters0.length ? characters0 : [STARTER];
 const charId0 = load<string | null>("character", null) ?? chars[0].id;
@@ -89,7 +93,8 @@ export const useApp = create<S>(() => ({
   cast: null, templates: null, presets: null,
   searchSource: load("search_source", "civitai_red"), searchKind: "loras", searchQuery: "", searchResults: [], searchNext: null, searching: false,
   searchError: null, addedFromSearch: new Set(),
-  characters: chars, characterId: charId0, chatMessages: load<ChatMsg[]>("chat_" + charId0, []), chatModel: load("chat_model", null),
+  characters: chars, characterId: charId0, chatMessages: load<ChatMsg[]>(chatMode0 === "plain" ? "chat_plain" : "chat_" + charId0, []), chatModel: load("chat_model", null),
+  chatMode: chatMode0,
   replying: false, replyText: "", replyStatus: "",
   aiIdea: load("ai_idea", ""), aiTarget: load("ai_target", "image"), aiModel: load("ai_model", null), aiAutoSend: load("ai_auto", true),
   aiBusy: false, aiStatus: "", aiResult: null,
@@ -466,10 +471,15 @@ export const A = {
 
   // -- roleplay chat
   selectChatModel(n: string) { set({ chatModel: n }); save("chat_model", n); },
+  setChatMode(mode: ChatMode) {
+    if (get().replying || get().chatMode === mode) return;
+    save("chat_mode", mode);
+    set({ chatMode: mode, chatMessages: load<ChatMsg[]>(mode === "plain" ? "chat_plain" : "chat_" + get().characterId, []) });
+  },
   selectCharacter(id: string) {
     if (get().replying) return;
     save("character", id);
-    set({ characterId: id, chatMessages: load<ChatMsg[]>("chat_" + id, []) });
+    set(get().chatMode === "plain" ? { characterId: id } : { characterId: id, chatMessages: load<ChatMsg[]>("chat_" + id, []) });
   },
   saveCharacter(c: Character) {
     const list = get().characters.some((x) => x.id === c.id) ? get().characters.map((x) => (x.id === c.id ? c : x)) : [...get().characters, c];
@@ -483,6 +493,7 @@ export const A = {
   clearChat() { if (!get().replying) setChat([]); },
   sendChat(text: string) {
     const s = get();
+    if (s.chatMode === "plain" && !text.trim()) return;
     const history = text.trim() ? [...s.chatMessages, { role: "user", content: text.trim() }] : s.chatMessages;
     if (!history.length && !currentCharacter()?.greeting.trim()) return;
     setChat(history); reply(history);
@@ -500,7 +511,7 @@ export const A = {
     setChat(i >= 0 ? m.slice(0, i) : m.slice(0, -1));
   },
   exportChat() {
-    const name = (currentCharacter()?.name ?? "chat").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "chat";
+    const name = (get().chatMode === "plain" ? currentChatModel()?.name ?? "chat" : currentCharacter()?.name ?? "chat").replace(/[^A-Za-z0-9 _-]/g, "").trim() || "chat";
     const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
     downloadText(`Chat with ${name} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}${p(d.getMinutes())}.txt`, chatAsText());
     say("Chat saved");
@@ -780,11 +791,15 @@ function loadGallery(reset: boolean) {
   }).catch((e) => say(errorText(e))).finally(() => set({ galleryLoading: false }));
 }
 
-function setChat(list: ChatMsg[]) { set({ chatMessages: list }); save("chat_" + get().characterId, list); }
+function setChat(list: ChatMsg[]) {
+  set({ chatMessages: list });
+  save(get().chatMode === "plain" ? "chat_plain" : "chat_" + get().characterId, list);
+}
 
 function reply(history: ChatMsg[]) {
+  const plain = get().chatMode === "plain";
   const c = currentCharacter();
-  if (!c) return;
+  if (!c && !plain) return;
   const m = currentChatModel();
   if (!m) return say("There is no chat model on the server.");
   if (!llmReady(m)) return say(`Start ${m.name} first.`);
@@ -792,10 +807,14 @@ function reply(history: ChatMsg[]) {
   set({ replying: true, replyText: "", replyStatus: "writing" });
   (async () => {
     try {
-      const send: ChatMsg[] = [{ role: "system", content: systemPrompt(c) }];
-      if (c.greeting.trim()) send.push({ role: "assistant", content: c.greeting });
+      // Plain chat: only the conversation goes to the model (no system prompt, names or first message).
+      const send: ChatMsg[] = [];
+      if (!plain && c) {
+        send.push({ role: "system", content: systemPrompt(c) });
+        if (c.greeting.trim()) send.push({ role: "assistant", content: c.greeting });
+      }
       send.push(...history.slice(-60));
-      const id = await call((cl) => cl.chat(m.name, send, 0.9, 450));
+      const id = await call((cl) => plain ? cl.chat(m.name, send, 0.7, 1200) : cl.chat(m.name, send, 0.9, 450));
       for (;;) {
         await sleep(1200);
         const j = await patient((t) => set({ replyStatus: t }), (cl) => cl.chatJob(id));
@@ -811,8 +830,8 @@ function reply(history: ChatMsg[]) {
 }
 
 function chatAsText() {
-  const s = get(), c = currentCharacter();
-  const me = c?.userName.trim() || "You", them = c?.name.trim() || "Character";
+  const s = get(), plain = s.chatMode === "plain", c = plain ? undefined : currentCharacter();
+  const me = c?.userName.trim() || "You", them = plain ? s.chatModel || "Model" : c?.name.trim() || "Character";
   const d = new Date(), p = (n: number) => String(n).padStart(2, "0");
   let t = `Chat with ${them}\n${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   if (s.chatModel) t += " · " + s.chatModel;

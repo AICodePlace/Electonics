@@ -64,7 +64,7 @@ God mode lists everything, and adds the Multi tab.
 | **Multi** (God) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
-| **Chat** | roleplay with your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab) |
+| **Chat** | two parts at the top. **Role play**: your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays |
 | **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
 
 Top bar:

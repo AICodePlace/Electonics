@@ -18,8 +18,10 @@ export function ChatScreen() {
   const [storyTitle, setStoryTitle] = useState("");
   const [storyNotes, setStoryNotes] = useState("");
   const list = useRef<HTMLDivElement>(null);
+  const plain = st.chatMode === "plain";
+  const them = plain ? m?.name ?? "Model" : c?.name ?? "";
   const shown: ChatMsg[] = [];
-  if (c?.greeting.trim()) shown.push({ role: "assistant", content: c.greeting });
+  if (!plain && c?.greeting.trim()) shown.push({ role: "assistant", content: c.greeting });
   shown.push(...st.chatMessages);
   if (st.replying) shown.push({ role: "assistant", content: st.replyText || "…" });
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [shown.length, st.replyText.length]);
@@ -30,6 +32,12 @@ export function ChatScreen() {
   return (
     <div className="chat-page">
       <div className="col" style={{ padding: "6px 12px" }}>
+        <div className="segmented" role="tablist">
+          {([["roleplay", "Role play"], ["plain", "Chat"]] as const).map(([id, l]) => (
+            <button key={id} role="tab" aria-selected={st.chatMode === id} className={st.chatMode === id ? "on" : ""}
+              disabled={st.replying} onClick={() => A.setChatMode(id)}>{l}</button>
+          ))}
+        </div>
         <GpuNeeded what="the chat" />
         <div className="row nowrap">
           <span className={"label grow ellipsis " + (ready ? "ok" : "muted")}>{(m?.name ?? "No chat model") + " · " + (m ? llmStateText(m) : "")}</span>
@@ -42,34 +50,35 @@ export function ChatScreen() {
               onPick={A.selectChatModel} />
           </div>
         )}
+        {plain ? <p className="tiny muted">Plain chat: only your messages and the replies go to the model, no character, names or instructions.</p> :
         <div className="row nowrap">
           <div className="grow"><Picker label="Character" value={c} options={st.characters} disabled={st.replying} text={(x) => x?.name ?? ""} onPick={(x) => x && A.selectCharacter(x.id)} /></div>
           <SmallAction icon={Pencil} label="Edit" disabled={!c || st.replying} onClick={() => setEditing(c)} />
           <SmallAction icon={Plus} label="New" disabled={st.replying} onClick={() => setEditing({ id: newId(), name: "", persona: "", scenario: "", greeting: "", userName: "You" })} />
-        </div>
+        </div>}
       </div>
       <div className="chat-list" ref={list}>
-        {!shown.length && <p className="body muted">Say something to start the scene.</p>}
+        {!shown.length && <p className="body muted">{plain ? "Ask anything." : "Say something to start the scene."}</p>}
         {shown.map((msg, i) => (
           <div key={i} className={"bubble " + (msg.role === "user" ? "mine" : "theirs")}>
-            <div className="tiny muted">{msg.role === "user" ? c?.userName || "You" : c?.name}</div>
+            <div className="tiny muted">{msg.role === "user" ? (plain ? "You" : c?.userName || "You") : them}</div>
             <div className="body" style={{ fontStyle: msg.content.startsWith("*") && msg.content.endsWith("*") ? "italic" : "normal" }}>{msg.content}</div>
           </div>
         ))}
       </div>
-      {st.replying && <><Progress /><p className="tiny muted" style={{ padding: "0 12px" }}>{`${c?.name ?? ""} is ${st.replyStatus || "writing"}…`.replace("……", "…")}</p></>}
+      {st.replying && <><Progress /><p className="tiny muted" style={{ padding: "0 12px" }}>{`${them} is ${st.replyStatus || "writing"}…`.replace("……", "…")}</p></>}
       {!ready && <p className="small muted" style={{ padding: "0 12px" }}>Start the chat model (click its name above) to talk.</p>}
       <div className="row nowrap" style={{ justifyContent: "space-evenly", padding: "0 4px" }}>
         <SmallAction icon={RefreshCw} label="Again" disabled={st.replying || st.chatMessages[st.chatMessages.length - 1]?.role !== "assistant"} onClick={() => A.regenerate()} />
         <SmallAction icon={Undo2} label="Undo" disabled={st.replying || !st.chatMessages.length} onClick={() => A.undoChat()} />
         <SmallAction icon={Trash2} label="Start over" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
         <SmallAction icon={FileDown} label="Save .txt" disabled={!st.chatMessages.length} onClick={() => A.exportChat()} />
-        <SmallAction icon={BookOpen} label="Make story" disabled={st.replying || st.actionBusy || !st.chatMessages.length}
-          onClick={() => { setStoryTitle(""); setToStory(true); }} />
+        {!plain && <SmallAction icon={BookOpen} label="Make story" disabled={st.replying || st.actionBusy || !st.chatMessages.length}
+          onClick={() => { setStoryTitle(""); setToStory(true); }} />}
       </div>
       <div className="row nowrap" style={{ padding: "0 4px 10px 12px" }}>
         <div className="grow field">
-          <textarea rows={2} value={input} placeholder={`Message ${c?.name ?? ""} (empty: let them go on). Enter sends, Shift+Enter: new line`}
+          <textarea rows={2} value={input} placeholder={plain ? "Message. Enter sends, Shift+Enter: new line" : `Message ${c?.name ?? ""} (empty: let them go on). Enter sends, Shift+Enter: new line`}
             onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         </div>
         <IconBtn icon={Send} label="Send" disabled={!ready || st.replying} onClick={send} />
@@ -89,7 +98,7 @@ export function ChatScreen() {
         <Dialog title="Start over?" onClose={() => setConfirmClear(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirmClear(false)}>Cancel</Btn>
           <Btn onClick={() => { A.clearChat(); setConfirmClear(false); }}>Start over</Btn>
-        </>}><p className="body">This deletes the conversation with {c?.name}. The character stays.</p></Dialog>
+        </>}><p className="body">{plain ? "This deletes the conversation." : `This deletes the conversation with ${c?.name}. The character stays.`}</p></Dialog>
       )}
     </div>
   );

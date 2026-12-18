@@ -953,16 +953,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** "Chat with Mia 2026-12-15 2310.txt": the file name offered when saving the chat. */
     fun chatFileName(): String {
-        val name = (character?.name ?: "chat").replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "chat" }
+        val name = ((if (chatPlain) chatModel else character?.name) ?: "chat").replace(Regex("[^A-Za-z0-9 _-]"), "").trim().ifEmpty { "chat" }
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HHmm", java.util.Locale.US).format(java.util.Date())
         return "Chat with $name $stamp.txt"
     }
 
     /** The conversation as plain text: who said what, the character's greeting first. */
     fun chatAsText(): String {
-        val c = character
+        val plain = chatPlain
+        val c = if (plain) null else character
         val me = c?.userName?.ifBlank { "You" } ?: "You"
-        val them = c?.name?.ifBlank { "Character" } ?: "Character"
+        val them = if (plain) chatModel ?: "Model" else c?.name?.ifBlank { "Character" } ?: "Character"
         val sb = StringBuilder()
         sb.append("Chat with ").append(them).append('\n')
         sb.append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date()))
@@ -991,8 +992,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
-    var chatMessages by mutableStateOf(messagesFromJson(prefs.getString("chat_$characterId", null)))
+    /** Chat tab: plain chat (only the messages go to the model) instead of the roleplay with a character. */
+    var chatPlain by mutableStateOf(prefs.getBoolean("chat_plain_mode", false))
         private set
+    private val chatKey get() = if (chatPlain) "chat_plain" else "chat_$characterId"
+    var chatMessages by mutableStateOf(messagesFromJson(prefs.getString(chatKey, null)))
+        private set
+
+    fun updateChatPlain(on: Boolean) {
+        if (replying || on == chatPlain) return
+        chatPlain = on
+        prefs.edit().putBoolean("chat_plain_mode", on).apply()
+        chatMessages = messagesFromJson(prefs.getString(chatKey, null))
+    }
     var chatModel by mutableStateOf(prefs.getString("chat_model", null))
         private set
     var replying by mutableStateOf(false)
@@ -1008,14 +1020,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun setChat(list: List<ChatMsg>) {
         chatMessages = list
-        prefs.edit().putString("chat_$characterId", messagesToJson(list)).apply()
+        prefs.edit().putString(chatKey, messagesToJson(list)).apply()
     }
 
     fun selectCharacter(id: String) {
         if (replying) return
         characterId = id
         prefs.edit().putString("character", id).apply()
-        chatMessages = messagesFromJson(prefs.getString("chat_$id", null))
+        if (!chatPlain) chatMessages = messagesFromJson(prefs.getString("chat_$id", null))
     }
 
     fun saveCharacter(c: Character) {
@@ -1034,6 +1046,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Send a message (blank: let the character go on) and get the character's reply. */
     fun sendChat(text: String) {
+        if (chatPlain && text.isBlank()) return
         val history = if (text.isBlank()) chatMessages else chatMessages + ChatMsg("user", text.trim())
         if (history.isEmpty() && character?.greeting.isNullOrBlank()) return
         setChat(history)
@@ -1056,19 +1069,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun reply(history: List<ChatMsg>) {
-        val c = character ?: return
+        val plain = chatPlain
+        val c = character
+        if (c == null && !plain) return
         val m = currentChatModel ?: return say("There is no chat model on the server.")
         if (!m.isReady) return say("Start ${m.name} first.")
         if (replying) return
         replying = true; replyText = ""; replyStatus = "writing"
         viewModelScope.launch {
             try {
+                // Plain chat: only the conversation goes to the model (no system prompt, names or first message).
                 val send = buildList {
-                    add(ChatMsg("system", c.systemPrompt()))
-                    if (c.greeting.isNotBlank()) add(ChatMsg("assistant", c.greeting))
+                    if (!plain && c != null) {
+                        add(ChatMsg("system", c.systemPrompt()))
+                        if (c.greeting.isNotBlank()) add(ChatMsg("assistant", c.greeting))
+                    }
                     addAll(history.takeLast(60))
                 }
-                val id = call { it.chat(m.name, send, 0.9, 450) }
+                val id = call { if (plain) it.chat(m.name, send, 0.7, 1200) else it.chat(m.name, send, 0.9, 450) }
                 while (true) {
                     delay(1_200)
                     val j = patient({ replyStatus = it }) { it.chatJob(id) }
