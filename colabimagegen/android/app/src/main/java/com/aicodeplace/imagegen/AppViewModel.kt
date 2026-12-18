@@ -313,7 +313,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------ session
     fun startSession() {
         prefs.edit().putString("gpu", gpu).apply()
-        action { state = call { it.startSession(gpu) } }
+        action {
+            state = call { it.startSession(gpu) }
+            watch(WatchItem("gpu", "session", "GPU"))
+        }
     }
 
     fun stopSession() = action { state = call { it.stopSession() } }
@@ -359,6 +362,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun joinColabSession(key: String, label: String) = action {
         state = call { it.joinColabSession(key) }
+        watch(WatchItem("gpu", "session", "GPU"))
         say("Joining $label…")
     }
 
@@ -448,6 +452,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startDownloads(items: List<Pair<String, String>>) = action {
         if (items.isEmpty()) return@action say("Choose something to download first.")
         call { it.startDownloads(items) }
+        watch(WatchItem("downloads", "vm", "Downloads"))
         say("Downloading ${items.size} to the VM")
         refreshState()
     }
@@ -660,7 +665,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Pictures for 4–8 moments of the story, shown between its paragraphs. */
     fun illustrate(id: String, count: Int) = action {
         if (state?.isReady != true) return@action say("Start the GPU session first.")
-        putStory(call { it.illustrate(id, count) }, open = false)
+        val st = call { it.illustrate(id, count) }
+        putStory(st, open = false)
+        watch(WatchItem("illus", id, st.title))
         say("Choosing the scenes, then making the pictures: they appear in the story when ready.")
     }
 
@@ -862,7 +869,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startTrain(id: String) = trainCall {
         val gpu = trainGpu
-        putTrain(call { it.startTrain(id, gpu) })
+        val t = call { it.startTrain(id, gpu) }
+        putTrain(t)
+        watch(WatchItem("train", id, t.name))
         say(if (gpu == "main") "Training started: it runs on the server, you can close the app."
             else "Starting a $gpu for the training: it runs on the server, you can close the app.")
     }
@@ -906,6 +915,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val l = call { it.startLlm(name) }
             state = state?.copy(llms = l)
+            watch(WatchItem("llm", name, name))
             pollLlms()
         } catch (e: Exception) { say(errorText(e)) }
     }
@@ -1186,6 +1196,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val id = call { it.generate(params) }
+                watch(WatchItem("image", id, "Pictures"))
                 followImage(id)
             } catch (e: Exception) {
                 job = Job("error", "", emptyList(), errorText(e), null, null)

@@ -108,6 +108,55 @@ class WatchService : Service() {
                 else -> "Multi run done: ${b.items.sumOf { it.images.size }} ${if (b.isVideo) "videos" else "pictures"}"
             }
         }
+        "image" -> api.job(item.id).let { j ->
+            when (j.status) {
+                "done" -> "Pictures ready: ${j.images.size}"
+                "error" -> "Picture failed"
+                else -> null
+            }
+        }
+        "illus" -> api.story(item.id).let { st ->
+            when {
+                st.illustrating -> null
+                st.illusStatus == null -> "Illustrations ready: ${st.title.ifBlank { "Story" }} (${st.illustrations.size} pictures)"
+                else -> "Illustrations failed: ${st.title.ifBlank { "Story" }}"
+            }
+        }
+        "train" -> api.trains().firstOrNull { it.id == item.id }.let { t ->
+            when {
+                t == null -> "gone"
+                t.running -> null
+                t.status == "done" -> "LoRA trained: ${t.lora ?: t.name} is in your catalog"
+                t.status == "cancelled" -> "Training stopped: ${t.name}"
+                else -> "Training failed: ${t.name}"
+            }
+        }
+        "gpu" -> api.state().let { s ->
+            when (s.state) {
+                "ready" -> "GPU ready${s.gpu?.let { " ($it)" } ?: ""}"
+                "starting" -> null
+                "error" -> "The GPU did not start"
+                else -> "gone"
+            }
+        }
+        "llm" -> api.state().let { s ->
+            val m = s.llms.firstOrNull { it.name == item.id }
+            when {
+                m == null -> "gone"
+                m.state == "ready" -> "Chat model ready: ${m.title.ifBlank { m.name }}"
+                m.state in setOf("starting", "downloading", "loading") -> null
+                m.error != null -> "Chat model failed: ${m.title.ifBlank { m.name }}"
+                else -> "gone"
+            }
+        }
+        "downloads" -> api.state().let { s ->
+            when {
+                s.state != "ready" -> "gone"
+                s.downloads.values.any { it.state in setOf("queued", "downloading") } -> null
+                s.downloads.values.any { it.state == "error" } -> "Downloads to the VM finished, some failed"
+                else -> "Downloads to the VM finished"
+            }
+        }
         "video" -> api.job(item.id).let { j ->
             when (j.status) {
                 "done" -> "Video ready"

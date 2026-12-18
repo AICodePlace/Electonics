@@ -2079,8 +2079,10 @@ def _train_vm_up(j):
             r = _orig_colab("new", "-s", TRAIN_SESSION, *GPU_ARGS.get(gpu, ["--gpu", gpu]), capture=True, timeout=900)
         if r.returncode != 0:
             msg = (r.stderr or r.stdout or "").strip()[-300:]
-            raise RuntimeError(f"Colab did not give a second {gpu} GPU ({msg or 'no reason given'}). "
-                               "Try another GPU type, or train on the main GPU.")
+            raise RuntimeError(f"Colab did not give a {gpu} for the training ({msg or 'no reason given'}). "
+                               + ("Your main GPU is running and Colab may allow one GPU at a time: stop it on "
+                                  "GPU → Server and start the training again, or train on the main GPU."
+                                  if B.state in ("ready", "starting") else "Try again later or another GPU type."))
         event("info", "session", f"Started a {gpu} GPU for training {j['name']}")
     check_cancel()
     st = _tvm_patient(lambda: _tvm_api("GET", "/status"), "Asking the training GPU")
@@ -2102,17 +2104,44 @@ def _train_vm_up(j):
         time.sleep(10)
 
 
-def _stop_train_vm(name):
-    try:
-        r = _orig_colab("stop", "-s", TRAIN_SESSION, capture=True, timeout=300)
-        if r.returncode == 0:
-            event("info", "session", f"Stopped the training GPU of {name}")
-            return
-        msg = (r.stderr or r.stdout or "").strip()[-200:]
-    except Exception as e:
-        msg = str(e)
-    event("error", "session", f"Could not stop the training GPU ({msg}): delete it on GPU → Server → Colab sessions, "
-                              "it uses compute units.")
+def _stop_train_vm(name, tries=3):
+    """Deletes the training's Colab session so it stops billing; tried again, and checked by the watchdog."""
+    msg = ""
+    for i in range(tries):
+        try:
+            r = _orig_colab("stop", "-s", TRAIN_SESSION, capture=True, timeout=300)
+            if r.returncode == 0 or not _train_vm_alive():
+                event("info", "session", f"Deleted the training GPU of {name}")
+                return True
+            msg = (r.stderr or r.stdout or "").strip()[-200:]
+        except Exception as e:
+            msg = str(e)
+        time.sleep(20)
+    event("error", "session", f"Could not delete the training GPU ({msg}): ImageGen tries again in a few minutes; "
+                              "you can also delete it on GPU → Server → Colab sessions.")
+    return False
+
+
+def _train_vm_watchdog():
+    """Every 5 minutes: a training session with no training on it (after a crash, a failed stop or a restart of
+    this server) is deleted, so it never keeps billing."""
+    idle_since = None
+    while True:
+        time.sleep(300)
+        try:
+            if any(t["status"] in train.RUNNING and _own_gpu(t) for t in TRAINS.jobs.values()):
+                idle_since = None
+                continue
+            if not any(s["training"] for s in list_sessions()):
+                idle_since = None
+                continue
+            idle_since = idle_since or time.time()
+            if time.time() - idle_since >= 240:  # seen idle twice: not a training that is just starting
+                event("warn", "session", "A training GPU was running with no training on it: deleting it.")
+                _stop_train_vm("an earlier training", tries=1)
+                idle_since = None
+        except Exception as e:
+            print(f"[train-vm] watchdog: {e}", flush=True)
 
 
 def _run_train(tid, resume=False):
@@ -2212,6 +2241,8 @@ def _resume_trains():
 
 
 _resume_trains()
+if not os.environ.get("IMGGEN_NO_WATCHDOG"):
+    threading.Thread(target=_train_vm_watchdog, daemon=True).start()
 
 
 # ------------------------------------------------------------ catalog (models + LoRAs)

@@ -293,6 +293,11 @@ private fun TrainCard(vm: AppViewModel, t: Train, onEdit: () -> Unit) {
                 else "A separate Colab $gpu just for the training (its own compute units), stopped by itself when " +
                     "done. You keep making pictures and stories on the main GPU.",
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!main && s?.state in setOf("ready", "starting")) {
+                Text("Your main GPU is running: Colab may allow only one GPU at a time and refuse the training's " +
+                    "own $gpu. Stop the main GPU on Server first, or choose Main GPU.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             Button(
                 onClick = { vm.startTrain(t.id) },
                 enabled = (!main || (ready && !vm.actionBusy)) && t.imageCount >= 5 && uploading == null,

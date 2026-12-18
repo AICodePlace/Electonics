@@ -158,6 +158,7 @@ function TrainCard({ t, s, client, put, onEdit, onGone }: { t: Train; s: ServerS
         <Chips>{TRAIN_GPUS.map(([id, l]) => <Chip key={id} on={gpu === id} onClick={() => setGpu(id)}>{l}</Chip>)}</Chips>
         <p className="tiny muted">{main ? "The main GPU: its image model is unloaded while it trains, so pictures, videos, stories and chat wait."
           : `A separate Colab ${gpu} just for the training (its own compute units), stopped by itself when done. You keep making pictures and stories on the main GPU.`}</p>
+        {!main && s?.state && ["ready", "starting"].includes(s.state) && <p className="small err">Your main GPU is running: Colab may allow only one GPU at a time and refuse the training's own {gpu}. Stop the main GPU on Server first, or choose Main GPU.</p>}
         <Btn big full icon={Play} disabled={(main && (!ready || otherBusy)) || t.imageCount < 5 || !!uploading}
           onClick={() => run(() => client.startTrain(t.id, gpu))}>
           {main && !ready ? "Start the GPU to train" : t.imageCount < 5 ? `Add at least ${5 - t.imageCount} more` : `Train · ${estimate(s, t, gpu)}`}

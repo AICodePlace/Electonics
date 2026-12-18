@@ -119,7 +119,9 @@ character from your pictures. Video (Wan) LoRAs can't be trained here.
    - **Own L4 / T4 / A100** (default L4): a second Colab session just for the training. It starts by itself,
      installs the trainer (a few minutes), trains and is stopped when the training ends, also after an error
      or Stop. The main GPU keeps making pictures, videos and stories meanwhile, and doesn't need to run.
-     It shows as `imggen-train` under Colab sessions. If Colab has no second GPU of that type, try another one.
+     It shows as `imggen-train` under Colab sessions. Colab plans often allow one GPU at a time, so stop the
+     main GPU first. A training session left with nothing to train (a crash, a failed stop) is deleted by itself
+     within 10 minutes.
    - **Main GPU**: the running session. Its image model is unloaded meanwhile; images, videos and chat wait.
 4. You can close the app. When it is done the LoRA is in the catalog with its trigger word and a weight
    of 0.8; put the trigger word in the prompt. **Stop** saves what it has learned so far.
@@ -246,6 +248,12 @@ curl -s -X POST "$IMGGEN_URL/api/story/<id>/continue" -H "$H" -H "Content-Type: 
   -d '{"length": "medium", "notes": "optional: what happens next"}'   # goes on from where it stops
 curl -s -X DELETE "$IMGGEN_URL/api/story/<id>" -H "$H"
 ```
+
+### Notifications (Android)
+
+The app tells you when work started from the phone ends, also with the app closed: pictures and videos,
+Multi runs, stories (new, Continue, next chapter, Rewrite, Make story from a chat), covers, story
+illustrations, LoRA trainings, the GPU getting ready, chat models loaded and downloads to the VM.
 
 ## 6. Chat models and the GPU
 
