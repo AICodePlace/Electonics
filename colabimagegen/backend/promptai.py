@@ -162,6 +162,37 @@ def check(text, target, candidates):
     return check_obj(parse_json(text), target, candidates)
 
 
+_BOORU_PEOPLE = {"1girl": "a woman", "1woman": "a woman", "1boy": "a man", "1man": "a man"}
+
+
+def tidy(prompt, loras, family):
+    """Small fixes the prompt models often need: a LoRA's file name is not a word the model knows (its keywords
+    are), the picture's shape is not part of the prompt, and booru people tags don't suit realistic models."""
+    keep = {w.lower() for l in loras for w in l.get("trigger_words") or []}
+    parts = [p.strip() for p in prompt.split(",")]
+    out = []
+    for p in parts:
+        low = p.lower()
+        if not p or low in SHAPES or low in ("portrait orientation", "landscape orientation"):
+            continue
+        for l in loras:
+            n = l["name"].lower()
+            if n not in keep and re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", low):
+                name = re.escape(l["name"])
+                tail = r"(?![\w-])(\s+(model|figure|lora|woman))?"
+                p = re.sub(r"(?i)\b(a|an|the)\s+((?:[a-z]+\s+){0,2})" + name + tail, r"\1 \2woman", p)
+                p = re.sub(r"(?i)^" + name + tail + r"(?=\s+\w)", "a woman", p)  # "deskate2 sits..." -> "a woman sits..."
+                p = re.sub(r"(?i)(?<![\w-])" + name + tail, "", p)
+                p = re.sub(r"\s{2,}", " ", p).strip()
+                low = p.lower()
+        if family in ("sdxl", "sd15") and low in _BOORU_PEOPLE:
+            p = _BOORU_PEOPLE[low]
+        if p and p.lower() not in (x.lower() for x in out):
+            out.append(p)
+    out = [p for p in out if p.lower() in keep] + [p for p in out if p.lower() not in keep]  # keywords first
+    return ", ".join(out) or prompt
+
+
 def parse_json(text):
     try:
         return json.loads(text[text.index("{"): text.rindex("}") + 1])
@@ -200,9 +231,10 @@ def check_obj(r, target, candidates):
         loras.append({"name": l["name"], "weight": round(max(0.2, min(1.2, w)), 2)})
         words = l.get("trigger_words") or []
         if words and not any(w_.lower() in prompt.lower() for w_ in words):
-            prompt = f"{prompt.rstrip().rstrip(',')}, {words[0]}"
+            prompt = f"{words[0]}, {prompt.lstrip().lstrip(',')}"  # keywords lead the prompt
         if len(loras) == 4:
             break
+    prompt = tidy(prompt, candidates["loras"], family_of(m))
     if family_of(m) == "pony" and "score_9" not in prompt:
         prompt = "score_9, score_8_up, score_7_up, " + prompt
     shape = r.get("shape") if r.get("shape") in SHAPES else "portrait"
@@ -229,11 +261,12 @@ MAX_PLAN = 30
 EXPERT_IMAGE = """How to write an excellent image prompt:
 - Order: LoRA keywords first, then the subject (an adult; keep any person the idea describes exactly the same:
   age, hair, eyes, body), then the outfit with a precise colour and material, the pose or action, the place with
-  2-3 concrete details, the light, the framing and lens, and last the quality words.
+  two or three things seen in it (e.g. "seashells, a driftwood log"), the light, the framing and lens, and last the quality words.
+- Never write a LoRA's name in the prompt: write its keywords. Don't write the shape (portrait, square) in it.
 - Be concrete and visual: "black lace balconette bra, high-waisted panties" beats "sexy underwear".
   No story, no feelings that can't be seen, no negations in the prompt. 40 to 80 words.
 - Style by model family: realistic SDXL models want natural phrases plus photo words ("35mm photo, natural skin
-  texture, sharp focus, photorealistic"); Pony models start with "score_9, score_8_up, score_7_up" and, for photos,
+  texture, sharp focus, photorealistic") and "a woman", never tags like 1girl; Pony models start with "score_9, score_8_up, score_7_up" and, for photos,
   "source_real, photo"; Illustrious models want booru-style tags and "masterpiece, best quality, absurdres".
 - Model: pick the one whose description fits the idea best; for a realistic photo use a realistic model. If the
   idea names a LoRA, the model must suit that LoRA (same family).
@@ -261,7 +294,7 @@ def plan_messages(idea, count, target, mode):
     system = (
         f"{rules.prompt_ai_text(mode if mode in MODES else 'sex')}\n\n"
         f"You plan a set of {count} different {target}s from one idea. Write {count} variations, one line each "
-        "(15 to 35 words). Keep what the idea fixes the same in every line: the same person and their looks, any "
+        "(15 to 35 words), describing what is seen, not how it feels. Keep what the idea fixes the same in every line: the same person and their looks, any "
         "LoRA, model or keyword it names (copy those words exactly). Vary what the idea asks to vary, and otherwise "
         "vary outfit and colour, place, pose or action, light and framing, so no two lines are alike. Spread them "
         "over every option the idea lists (if it says bed, living room and kitchen, use all three about equally). "

@@ -42,8 +42,16 @@ class Plan(unittest.TestCase):
                                 "shape": "odd"}, "image", cands)
         self.assertEqual(r["model"], "juggernaut-xl")
         self.assertEqual(r["loras"], [{"name": "deskate2", "weight": 1.2}])  # pony LoRA doesn't fit; weight capped
-        self.assertIn("d3sk8te", r["prompt"])
+        self.assertTrue(r["prompt"].startswith("d3sk8te, "))
         self.assertEqual(r["shape"], "portrait")
+
+    def test_tidy(self):
+        loras = CATALOG["loras"]
+        self.assertEqual(promptai.tidy("deskate2, 1woman, red dress, beach, square", loras, "sdxl"),
+                         "a woman, red dress, beach")
+        self.assertEqual(promptai.tidy("d3sk8te, a deskate2 model in a red dress, portrait", loras, "sdxl"),
+                         "d3sk8te, a woman in a red dress")
+        self.assertEqual(promptai.tidy("1girl, red dress", loras, "illustrious"), "1girl, red dress")
 
     def test_refusals_still_apply(self):
         with self.assertRaises(promptai.PromptAIError):
