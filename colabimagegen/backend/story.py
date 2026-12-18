@@ -335,6 +335,46 @@ def rewrite_messages(women, men, plot, words, section, i, total, done, notes="",
     return msgs
 
 
+def chat_transcript(messages, name, user):
+    """[{role, content}] -> 'Name: text' paragraphs (user: the reader's side, assistant: the character)."""
+    out = []
+    for m in messages or []:
+        text = re.sub(r"\n\s*\n", "\n", str((m or {}).get("content") or "")).strip()
+        if text:
+            out.append(f"{user if (m or {}).get('role') == 'user' else name}: {text}")
+    return "\n\n".join(out)
+
+
+def chat_plot(name, persona, scenario, user):
+    """The story's plot line for a roleplay turned into a story (shown with the story, used for checks)."""
+    t = f"A story made from a roleplay between {name} and {user}.\n{name}: {persona.strip()}"
+    if scenario.strip():
+        t += f"\nScenario: {scenario.strip()}"
+    return t
+
+
+def chat_story_messages(women, men, plot, words, section, i, total, done, notes="", direction="", user="You"):
+    """Turns section i of `total` of a roleplay transcript into story prose."""
+    ask = (f"Below is part {i} of {total} of a roleplay chat. Turn it into a story in flowing prose: third person, "
+           "past tense, with setting, actions, feelings and sensual detail. Keep every event in the same order and "
+           "keep the best lines as quoted dialogue. Never mention a chat, a roleplay, messages or turns. "
+           f"\"{user}\" is the other main character: if that is not a real name, give them a fitting name and keep it. "
+           "Answer with the story text only, no heading, title or comment.")
+    if done.strip():
+        ask += " Continue seamlessly from the story text before it; do not repeat it."
+    if i == total:
+        ask += " This is the last part: the last paragraph must close the story."
+    if direction.strip():
+        ask += "\n\nWhat the reader wants (the rules above still apply):\n" + direction.strip()
+    ask += "\n\nChat part:\n" + section
+    msgs = [{"role": "system", "content": system()},
+            {"role": "user", "content": brief(women, men, plot, words, notes)}]
+    if done.strip():
+        msgs.append({"role": "assistant", "content": tail(done, 1200)})
+    msgs.append({"role": "user", "content": ask})
+    return msgs
+
+
 def with_previous(notes, previous_end):
     """The writer's extra instructions for a next chapter: the end of the previous part as context."""
     if not (previous_end or "").strip():

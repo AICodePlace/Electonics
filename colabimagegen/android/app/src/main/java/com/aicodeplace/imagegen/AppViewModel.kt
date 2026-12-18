@@ -629,6 +629,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say("Writing ${st.title}: you can close the app and come back.")
     }
 
+    /** The whole roleplay becomes a story with the given title; it opens on the Story tab and fills in live. */
+    fun chatToStory(title: String, notes: String) = action {
+        val c = character
+        if (state?.isReady != true) return@action say("Start the GPU session first.")
+        if (c == null || chatMessages.isEmpty()) return@action say("The chat is empty.")
+        if (title.isBlank()) return@action say("Give the story a title.")
+        val msgs = (if (c.greeting.isNotBlank()) listOf(ChatMsg("assistant", c.greeting)) else emptyList()) + chatMessages
+        val st = call { it.storyFromChat(title.trim(), c.name, c.persona, c.scenario, c.userName, msgs, notes, currentChatModel?.name) }
+        stories = listOf(st) + stories.filter { it.id != st.id }
+        libraryStory = null
+        openStory = st
+        tab = Tab.STORY
+        watch(WatchItem("story", st.id, st.title))
+        say("Writing \"${st.title}\" from the chat: you can close the app and come back.")
+    }
+
     /** A better version as a new story ("1 <title>"); it opens and fills in live. The original stays. */
     fun rewriteStory(id: String, notes: String) = action {
         if (state?.isReady != true) return@action say("Start the GPU session first.")

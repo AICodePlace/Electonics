@@ -127,6 +127,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET | `/api/chat/{job}` | `status`, the `text` so far, `error`, and for Prompt AI the `result` |
 | POST | `/api/story` `{women, men, plot, notes?, length: short\|medium\|long, model?}` | write a story on the server (planned, then in parts); refused words are named in the error |
 | GET | `/api/story` · `/api/story/{id}` | the last 30 stories (list: text cut short) / one story with all its text, `status`, `part` of `parts` |
+| POST | `/api/story/from-chat` `{title, character: {name, persona, scenario?}, user_name?, messages: [{role, content}], notes?, model?}` | the app's roleplay chat (kept on the device) turned into a story in prose, part by part; every story check applies; up to 20000 words of chat |
 | POST | `/api/story/{id}/rewrite` `{notes?, model?}` | a better version as a new story titled "1 <title>" (next number for a rewrite of a rewrite), written section by section; the original is not changed |
 | POST · DELETE | `/api/story/{id}/cancel` · `/api/story/{id}` | stop a story / delete it |
 | GET · PUT | `/api/rules` `{lists?: {id: [words]}, texts?: {id: text}}` | the content checks' built-in words (read only) and the owner's words and extra instructions; see [`../docs/CHECKS.md`](../docs/CHECKS.md) |

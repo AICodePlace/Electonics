@@ -118,5 +118,18 @@ class Rewrite(unittest.TestCase):
         self.assertNotIn("assistant", [m["role"] for m in first])
 
 
+class FromChat(unittest.TestCase):
+    def test_transcript_names_each_side(self):
+        t = story.chat_transcript([{"role": "assistant", "content": "Hi.\n\nWelcome."}, {"role": "user", "content": " "},
+                                   {"role": "user", "content": "Hello"}], "Mia", "You")
+        self.assertEqual(t, "Mia: Hi.\nWelcome.\n\nYou: Hello")
+        self.assertEqual(story.chat_transcript([], "Mia", "You"), "")
+
+    def test_plot_has_character_and_scenario(self):
+        p = story.chat_plot("Mia", "a 28-year-old bartender", "closing time", "You")
+        self.assertIn("Mia: a 28-year-old bartender", p)
+        self.assertIn("Scenario: closing time", p)
+
+
 if __name__ == "__main__":
     unittest.main()

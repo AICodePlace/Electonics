@@ -887,6 +887,37 @@ def rewrite_story(sid: str, body: dict = Body(default={})):
     return _story_view(s)
 
 
+@app.post("/api/story/from-chat", dependencies=[Depends(auth)])
+def story_from_chat(body: dict = Body(...)):
+    """{title, character: {name, persona, scenario?}, user_name?, messages: [{role: user|assistant, content}],
+    notes?, model?} -> a new story: the chat model turns the roleplay into prose, part by part, in order.
+    Chats live on the device, so the app sends the conversation. Every story check applies."""
+    _need_gpu()
+    title = str(body.get("title") or "").strip()[:120]
+    if not title:
+        raise HTTPException(400, "Give the story a title.")
+    c = body.get("character") or {}
+    name = str(c.get("name") or "").strip()[:80] or "The character"
+    user = str(body.get("user_name") or "").strip()[:80] or "You"
+    plot = story.chat_plot(name, str(c.get("persona") or ""), str(c.get("scenario") or ""), user)
+    transcript = story.chat_transcript(body.get("messages"), name, user)
+    words = len(transcript.split())
+    if not words:
+        raise HTTPException(400, "The chat is empty: there is nothing to turn into a story.")
+    if words > 20000:
+        raise HTTPException(400, f"The chat is too long ({words} words; up to 20000): undo some of it or start over.")
+    direction = str(body.get("notes") or "")
+    try:
+        for t in (title, direction, transcript):
+            story.check("", "", plot, t)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    s = _create_story("", "", plot, "", {"model": body.get("model"), "words": max(500, min(6000, int(words * 1.3)))},
+                      title=title, from_chat=name,
+                      rewrite={"text": transcript, "notes": direction, "kind": "chat", "user": user})
+    return _story_view(s)
+
+
 def _prompt_model():
     return next((m["name"] for m in llm_view() if m["role"] == "prompt"), None)
 
@@ -1189,7 +1220,8 @@ def _continue_story(s, write, args, notes, more):
 
 def _rewrite_story(s, write, args, notes, src):
     """Writes the original again section by section; the new text grows live."""
-    chunks = story.rewrite_chunks(src["text"])
+    chat = src.get("kind") == "chat"  # a roleplay turned into a story, else a rewrite of a story
+    chunks = story.rewrite_chunks(src["text"], 900 if chat else 700)
     s["parts"] = len(chunks)
     done = ""
     for i, chunk in enumerate(chunks, 1):
@@ -1197,14 +1229,16 @@ def _rewrite_story(s, write, args, notes, src):
             break
         if B.state != "ready":
             raise RuntimeError("The GPU session stopped.")
-        s.update(status="writing", part=i, progress=f"rewriting part {i} of {len(chunks)}")
+        s.update(status="writing", part=i, progress=f"{'writing' if chat else 'rewriting'} part {i} of {len(chunks)}")
         size = len(chunk.split())
-        piece = write(story.rewrite_messages(*args, chunk, i, len(chunks), done, notes, src["notes"]),
-                      int(size * 2.0) + 300, done)
+        msgs = (story.chat_story_messages(*args, chunk, i, len(chunks), done, notes, src["notes"], src.get("user", "You"))
+                if chat else story.rewrite_messages(*args, chunk, i, len(chunks), done, notes, src["notes"]))
+        piece = write(msgs, int(size * 2.0) + 300, done)
         done = (done + "\n\n" + story.whole_sentences(piece)).strip()
         s["text"] = done
     s.update(status="cancelled" if s["cancel"] else "done", progress="")
-    event("info", "chat", f"Story rewrite {'cancelled' if s['cancel'] else 'finished'}: {len(s['text'].split())} words")
+    what = "Chat story" if chat else "Story rewrite"
+    event("info", "chat", f"{what} {'cancelled' if s['cancel'] else 'finished'}: {len(s['text'].split())} words")
 
 
 @app.get("/api/jobs", dependencies=[Depends(auth)])

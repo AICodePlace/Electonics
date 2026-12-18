@@ -455,6 +455,10 @@ export class ApiClient {
   makeCover = async (id: string) => parseStory(await this.request("POST", `/api/story/${enc(id)}/cover`, {}));
   nextChapter = async (id: string, length: string, notes: string) =>
     parseStory(await this.request("POST", `/api/story/${enc(id)}/next`, { length, notes }));
+  /** The roleplay chat (kept on this device) turned into a story by the chat model. */
+  storyFromChat = async (title: string, character: { name: string; persona: string; scenario: string }, userName: string,
+    messages: ChatMsg[], notes: string, model: string | null) =>
+    parseStory(await this.request("POST", "/api/story/from-chat", { title, character, user_name: userName, messages, notes, ...(model ? { model } : {}) }));
   /** A better version of the story, written as a new story "1 <title>"; the original stays. */
   rewriteStory = async (id: string, notes: string) =>
     parseStory(await this.request("POST", `/api/story/${enc(id)}/rewrite`, { notes }));

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, FileDown, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, FileDown, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
 import { useApp, A, currentChatModel, currentCharacter } from "../store";
 import { ChatMsg, llmBusy, llmReady } from "../api";
 import { Character, newId } from "../characters";
@@ -14,6 +14,9 @@ export function ChatScreen() {
   const [editing, setEditing] = useState<Character | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [input, setInput] = useState("");
+  const [toStory, setToStory] = useState(false);
+  const [storyTitle, setStoryTitle] = useState("");
+  const [storyNotes, setStoryNotes] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const shown: ChatMsg[] = [];
   if (c?.greeting.trim()) shown.push({ role: "assistant", content: c.greeting });
@@ -61,6 +64,8 @@ export function ChatScreen() {
         <SmallAction icon={Undo2} label="Undo" disabled={st.replying || !st.chatMessages.length} onClick={() => A.undoChat()} />
         <SmallAction icon={Trash2} label="Start over" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
         <SmallAction icon={FileDown} label="Save .txt" disabled={!st.chatMessages.length} onClick={() => A.exportChat()} />
+        <SmallAction icon={BookOpen} label="Make story" disabled={st.replying || st.actionBusy || !st.chatMessages.length}
+          onClick={() => { setStoryTitle(""); setToStory(true); }} />
       </div>
       <div className="row nowrap" style={{ padding: "0 4px 10px 12px" }}>
         <div className="grow field">
@@ -70,6 +75,16 @@ export function ChatScreen() {
         <IconBtn icon={Send} label="Send" disabled={!ready || st.replying} onClick={send} />
       </div>
       {editing && <CharacterDialog start={editing} onClose={() => setEditing(null)} />}
+      {toStory && (
+        <Dialog title="Make it a story" onClose={() => setToStory(false)} actions={<>
+          <Btn kind="text" onClick={() => setToStory(false)}>Cancel</Btn>
+          <Btn icon={BookOpen} disabled={!storyTitle.trim()} onClick={() => { setToStory(false); A.chatToStory(storyTitle, storyNotes); }}>Write it</Btn>
+        </>}>
+          <p className="small muted">The chat model turns the whole roleplay with {c?.name} into a story in prose, part by part, in order. It opens on the Story tab; this chat stays as it is.</p>
+          <Field label="Title" value={storyTitle} onChange={setStoryTitle} placeholder={`A night with ${c?.name ?? ""}`} />
+          <Field label="Extra instructions (optional)" rows={2} value={storyNotes} onChange={setStoryNotes} placeholder="First person, from my side; slow build-up…" />
+        </Dialog>
+      )}
       {confirmClear && (
         <Dialog title="Start over?" onClose={() => setConfirmClear(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirmClear(false)}>Cancel</Btn>

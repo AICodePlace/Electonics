@@ -909,6 +909,13 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun makeCover(id: String) = Story.parse(request("POST", "/api/story/${enc(id)}/cover", JSONObject()))
     fun nextChapter(id: String, length: String, notes: String) =
         Story.parse(request("POST", "/api/story/${enc(id)}/next", JSONObject().put("length", length).put("notes", notes)))
+    /** The roleplay chat (kept on the phone) turned into a story by the chat model. */
+    fun storyFromChat(title: String, name: String, persona: String, scenario: String, userName: String,
+                      messages: List<ChatMsg>, notes: String, model: String?) = Story.parse(request(
+        "POST", "/api/story/from-chat", JSONObject().put("title", title)
+            .put("character", JSONObject().put("name", name).put("persona", persona).put("scenario", scenario))
+            .put("user_name", userName).put("messages", JSONArray(messages.map { it.toJson() })).put("notes", notes)
+            .apply { if (model != null) put("model", model) }))
     /** A better version of the story, written as a new story "1 <title>"; the original stays. */
     fun rewriteStory(id: String, notes: String) =
         Story.parse(request("POST", "/api/story/${enc(id)}/rewrite", JSONObject().put("notes", notes)))

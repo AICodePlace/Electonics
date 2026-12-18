@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -66,6 +67,9 @@ fun ChatScreen(vm: AppViewModel) {
     var editing by remember { mutableStateOf<Character?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
+    var toStory by remember { mutableStateOf(false) }
+    var storyTitle by remember { mutableStateOf("") }
+    var storyNotes by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     val shown = buildList {
         if (!c?.greeting.isNullOrBlank()) add(ChatMsg("assistant", c!!.greeting))
@@ -141,6 +145,8 @@ fun ChatScreen(vm: AppViewModel) {
             SmallAction(Icons.Outlined.FileDownload, "Save .txt", vm.chatMessages.isNotEmpty()) {
                 exporter.launch(vm.chatFileName())
             }
+            SmallAction(Icons.AutoMirrored.Outlined.MenuBook, "Make story",
+                !vm.replying && !vm.actionBusy && vm.chatMessages.isNotEmpty()) { storyTitle = ""; toStory = true }
         }
         Row(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(input, { input = it }, Modifier.weight(1f), maxLines = 5,
@@ -153,6 +159,24 @@ fun ChatScreen(vm: AppViewModel) {
     }
 
     editing?.let { e -> CharacterDialog(vm, e) { editing = null } }
+    if (toStory) AlertDialog(
+        onDismissRequest = { toStory = false },
+        title = { Text("Make it a story") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("The chat model turns the whole roleplay with ${c?.name ?: ""} into a story in prose, part by part, " +
+                    "in order. It opens on the Story tab; this chat stays as it is.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(storyTitle, { storyTitle = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Title") }, placeholder = { Text("A night with ${c?.name ?: ""}") })
+                OutlinedTextField(storyNotes, { storyNotes = it }, Modifier.fillMaxWidth(), minLines = 2,
+                    label = { Text("Extra instructions (optional)") },
+                    placeholder = { Text("First person, from my side; slow build-up…") })
+            }
+        },
+        confirmButton = { Button({ toStory = false; vm.chatToStory(storyTitle, storyNotes) }, enabled = storyTitle.isNotBlank()) { Text("Write it") } },
+        dismissButton = { TextButton({ toStory = false }) { Text("Cancel") } },
+    )
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
         title = { Text("Start over?") },

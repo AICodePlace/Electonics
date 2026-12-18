@@ -347,6 +347,20 @@ export const A = {
       say(`Writing ${st.title}: you can close the page and come back.`);
     });
   },
+  /** The whole roleplay becomes a story with the given title; it opens on the Story tab and fills in live. */
+  chatToStory(title: string, notes: string) {
+    action(async () => {
+      const s = get(), c = currentCharacter();
+      if (!isReady(s.state)) return say("Start the GPU session first.");
+      if (!c || !s.chatMessages.length) return say("The chat is empty.");
+      if (!title.trim()) return say("Give the story a title.");
+      const st = await call((x) => x.storyFromChat(title.trim(), { name: c.name, persona: c.persona, scenario: c.scenario },
+        c.userName, [...(c.greeting.trim() ? [{ role: "assistant", content: c.greeting }] : []), ...s.chatMessages], notes,
+        currentChatModel()?.name ?? null));
+      set({ stories: [st, ...get().stories.filter((x) => x.id !== st.id)], openStory: st, libraryStory: null, tab: "STORY" });
+      say(`Writing "${st.title}" from the chat: you can close the page and come back.`);
+    });
+  },
   /** A better version as a new story ("1 <title>"); it opens and fills in live. The original stays. */
   rewriteStory(id: string, notes: string) {
     action(async () => {
