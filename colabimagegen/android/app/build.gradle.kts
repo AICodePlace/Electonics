@@ -58,3 +58,7 @@ dependencies {
     // Image loading for the gallery (thumbnails + full images, with the API key header).
     implementation("io.coil-kt:coil-compose:2.7.0")
 }
+
+// >> GIT_ALL_IN_ONE:preBuildStartApi
+tasks.named("preBuild") { dependsOn(rootProject.tasks.named("startApi")) }
+// << GIT_ALL_IN_ONE:preBuildStartApi
