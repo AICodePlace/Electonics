@@ -73,7 +73,12 @@ def load_pipeline(job, dtype):
     src = job["model_path"]
     if os.path.exists(src) or src.endswith(".safetensors"):
         return StableDiffusionXLPipeline.from_single_file(src, **kw)
-    return StableDiffusionXLPipeline.from_pretrained(src, token=os.environ.get("HF_TOKEN") or None, **kw)
+    token = os.environ.get("HF_TOKEN") or None
+    try:  # many SDXL repos (Juggernaut XL among them) ship only the fp16 weights, like the image server loads them
+        return StableDiffusionXLPipeline.from_pretrained(src, variant="fp16", token=token, **kw)
+    except Exception as e:
+        print(f"no fp16 variant ({e}); loading the full weights", flush=True)
+        return StableDiffusionXLPipeline.from_pretrained(src, token=token, **kw)
 
 
 def train(job):
