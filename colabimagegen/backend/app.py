@@ -12,15 +12,18 @@ import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 import traceback
 import uuid
+import zipfile
 from collections import deque
 from pathlib import Path
 
 from fastapi import Body, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -489,6 +492,7 @@ def _startup():
     threading.Thread(target=B.monitor, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     threading.Thread(target=LINK.run, daemon=True).start()
+    _resume_workflows()
 
 
 @app.get("/api/health")
@@ -2078,9 +2082,34 @@ def prompt_story(body: dict = Body(...)):
 # (Prompt AI plans it, the chat model writes it), then each picture set (Prompt AI writes that many different
 # prompts with the model and LoRAs the reader picked, the pictures go into the set's album). It can start the
 # GPU first and stop it at the end. The draft (the lists being written) is shared by the web app and the phone.
-WORKFLOWS = {}
+WORKFLOWS_FILE = DATA / "workflows.json"
 WORKFLOW_DRAFT = DATA / "workflow_draft.json"
+WF_SAVED = jsonstore.JsonList(DATA / "workflows_saved.json")  # named lists to load again
 WF_SHAPES = ("portrait", "landscape", "square")
+WF_LOCK = threading.Lock()
+
+
+def _load_workflows():
+    try:
+        out = json.loads(WORKFLOWS_FILE.read_text())
+    except Exception:
+        return {}
+    for w in out.values():
+        w["cancel"] = False
+        if w["status"] == "running":  # cut off by a restart
+            w.update(status="error", error="The server restarted during the workflow.", step="")
+    return out
+
+
+WORKFLOWS = _load_workflows()
+
+
+def _save_workflows():
+    with WF_LOCK:
+        WORKFLOWS_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = WORKFLOWS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps({k: _wf_view(w) for k, w in WORKFLOWS.items()}))
+        tmp.replace(WORKFLOWS_FILE)
 
 
 def _wf_clean(body):
@@ -2088,6 +2117,7 @@ def _wf_clean(body):
     stories = [str(t).strip()[:6000] for t in (body.get("stories") or []) if str(t).strip()][:30]
     listing = CATALOG.listing()
     models = {m["name"] for m in listing["models"] if not CATALOG.is_video_model(m["name"])}
+    vmodels = {m["name"] for m in listing["models"] if CATALOG.is_video_model(m["name"])}
     lmap = {l["name"]: l for l in listing["loras"]}
     images = []
     for n, x in enumerate((body.get("images") or [])[:50], 1):
@@ -2097,8 +2127,9 @@ def _wf_clean(body):
         model = str(x.get("model") or "")
         if not album or not prompt:
             raise HTTPException(400, f"Picture set {n}: give it an album and a description.")
-        if model not in models:
-            raise HTTPException(400, f"Picture set {n}: pick an image model.")
+        video = x.get("kind") == "video"
+        if model not in (vmodels if video else models):
+            raise HTTPException(400, f"Set {n}: pick {'a video' if video else 'an image'} model.")
         loras = []
         for l in (x.get("loras") or [])[:4]:
             name = str((l or {}).get("name") or "")
@@ -2111,11 +2142,12 @@ def _wf_clean(body):
             loras.append({"name": name, "weight": w})
         try:
             count = max(1, min(50, int(x.get("count") or 1)))
+            seconds = max(2, min(5, int(x.get("seconds") or 3)))
         except (TypeError, ValueError):
-            raise HTTPException(400, f"Picture set {n}: the number of pictures must be 1 to 50.")
+            raise HTTPException(400, f"Set {n}: the number must be 1 to 50 (clips: 2 to 5 seconds).")
         shape = x.get("shape") if x.get("shape") in WF_SHAPES else "portrait"
         images.append({"album": album, "model": model, "loras": loras, "count": count, "shape": shape,
-                       "prompt": prompt})
+                       "prompt": prompt, "kind": "video" if video else "image", "seconds": seconds if video else None})
     return stories, images
 
 
@@ -2123,8 +2155,41 @@ def _wf_ideas(it):
     """The picture set as Multi ideas: naming the model and LoRAs makes Prompt AI use them."""
     names = " and ".join([it["model"]] + [l["name"] for l in it["loras"]])
     n = it["count"]
-    return [f"With {names}: {it['prompt']}" + (f" (picture {k} of {n}: a different pose, angle and moment "
+    what = "clip" if it.get("kind") == "video" else "picture"
+    return [f"With {names}: {it['prompt']}" + (f" ({what} {k} of {n}: a different pose, angle and moment "
                                                 f"from the others)" if n > 1 else "") for k in range(1, n + 1)]
+
+
+def _wf_draft_clean(body):
+    return {"stories": str(body.get("stories") or "")[:200000],
+            "images": [x for x in list(body.get("images") or [])[:50] if isinstance(x, dict)],
+            "stories_on": bool(body.get("stories_on", True)), "images_on": bool(body.get("images_on", True)),
+            "auto_gpu": bool(body.get("auto_gpu", True)), "story_cover": bool(body.get("story_cover", False)),
+            "story_pictures": bool(body.get("story_pictures", False)), "updated": time.time()}
+
+
+@app.get("/api/workflow/saved", dependencies=[Depends(auth)])
+def saved_workflows():
+    """Named Workflow lists, newest first: {saved: [{id, name, updated, draft}]}."""
+    return {"saved": sorted(WF_SAVED.list(), key=lambda x: -x.get("updated", 0))}
+
+
+@app.post("/api/workflow/saved", dependencies=[Depends(auth)])
+def save_workflow(body: dict = Body(...)):
+    """{id?, name, draft} -> the saved list (with its id: replaces it; a name already used replaces that one)."""
+    name = " ".join(str(body.get("name") or "").split())[:80]
+    if not name:
+        raise HTTPException(400, "Give the workflow a name.")
+    iid = body.get("id") or next((x["id"] for x in WF_SAVED.list() if x["name"].lower() == name.lower()), None)
+    return WF_SAVED.upsert({"id": iid, "name": name, "updated": time.time(),
+                            "draft": _wf_draft_clean(body.get("draft") or {})})
+
+
+@app.delete("/api/workflow/saved/{iid}", dependencies=[Depends(auth)])
+def delete_saved_workflow(iid: str):
+    if not WF_SAVED.delete(iid):
+        raise HTTPException(404, "Unknown saved workflow.")
+    return {"ok": True}
 
 
 @app.get("/api/workflow/draft", dependencies=[Depends(auth)])
@@ -2132,16 +2197,14 @@ def workflow_draft():
     try:
         return json.loads(WORKFLOW_DRAFT.read_text())
     except Exception:
-        return {"stories": "", "images": [], "stories_on": True, "images_on": True, "auto_gpu": True}
+        return _wf_draft_clean({})
 
 
 @app.put("/api/workflow/draft", dependencies=[Depends(auth)])
 @app.post("/api/workflow/draft", dependencies=[Depends(auth)])  # Android
 def save_workflow_draft(body: dict = Body(...)):
     """The Workflow tab's lists as they are being written, so the web app and the phone show the same."""
-    d = {"stories": str(body.get("stories") or "")[:200000], "images": list(body.get("images") or [])[:50],
-         "stories_on": bool(body.get("stories_on", True)), "images_on": bool(body.get("images_on", True)),
-         "auto_gpu": bool(body.get("auto_gpu", True)), "updated": time.time()}
+    d = _wf_draft_clean(body)
     WORKFLOW_DRAFT.parent.mkdir(parents=True, exist_ok=True)
     tmp = WORKFLOW_DRAFT.with_suffix(".tmp")
     tmp.write_text(json.dumps(d))
@@ -2166,28 +2229,43 @@ def start_workflow(body: dict = Body(...)):
         for t in stories:
             story.check("", "", t)
         for it in images:
-            promptai.candidates(_wf_ideas(it)[0], "image", CATALOG.listing(), mode)
+            promptai.candidates(_wf_ideas(it)[0], it["kind"], CATALOG.listing(), mode)
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
     auto = bool(body.get("auto_gpu", True))
-    if not auto:
+    at = None
+    if body.get("at"):
+        try:
+            at = float(body["at"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "at must be a time (seconds since 1970).")
+        if at < time.time() - 60 or at > time.time() + 8 * 86400:
+            raise HTTPException(400, "Pick a time within the next 7 days.")
+        if not auto:
+            raise HTTPException(400, "A run at a set time needs \"Start the GPU if needed\" on.")
+    elif not auto:
         _need_gpu()
-    if any(w["status"] == "running" for w in WORKFLOWS.values()):
-        raise HTTPException(409, "A workflow is already running: wait for it or cancel it.")
+    if any(w["status"] in ("running", "scheduled") for w in WORKFLOWS.values()):
+        raise HTTPException(409, "A workflow is already running or set for later: wait for it or cancel it.")
     gpu = str(body.get("gpu") or B.gpu or "L4").upper()
     wid = uuid.uuid4().hex[:10]
     w = WORKFLOWS[wid] = {
-        "id": wid, "created": time.time(), "status": "running", "step": "", "error": None, "cancel": False,
+        "id": wid, "created": time.time(), "status": "scheduled" if at else "running", "at": at,
+        "step": "", "error": None, "cancel": False,
+        "story_cover": bool(body.get("story_cover")), "story_pictures": bool(body.get("story_pictures")),
         "auto_gpu": auto, "gpu": gpu if gpu in GPUS else "L4", "mode": mode,
         "length": body.get("length") if body.get("length") in story.LENGTHS else "medium",
         "story_model": body.get("story_model"), "prompt_model": body.get("prompt_model"), "started_gpu": False,
-        "stories": [{"text": t, "status": "waiting", "story_id": None, "title": None, "error": None} for t in stories],
+        "stories": [{"text": t, "status": "waiting", "story_id": None, "title": None, "error": None, "extras": None}
+                    for t in stories],
         "images": [dict(it, status="waiting", done=0, batch_id=None, album_id=None, error=None) for it in images],
     }
     for old in sorted(WORKFLOWS, key=lambda k: WORKFLOWS[k]["created"])[:-10]:
-        WORKFLOWS.pop(old, None)
+        if WORKFLOWS[old]["status"] not in ("running", "scheduled"):
+            WORKFLOWS.pop(old, None)
+    _save_workflows()
     threading.Thread(target=_run_workflow, args=(wid,), daemon=True).start()
-    event("info", "job", f"Workflow started: {len(stories)} stories, {len(images)} picture sets")
+    event("info", "job", f"Workflow {'set for later' if at else 'started'}: {len(stories)} stories, {len(images)} sets")
     return _wf_view(w)
 
 
@@ -2208,6 +2286,11 @@ def cancel_workflow(wid: str):
     for x in w["images"]:
         if x["batch_id"] in BATCHES:
             BATCHES[x["batch_id"]]["cancel"] = True
+    if w["status"] == "scheduled":
+        w["status"] = "cancelled"
+        for x in w["stories"] + w["images"]:
+            x["status"] = "cancelled"
+        _save_workflows()
     return _wf_view(w)
 
 
@@ -2257,6 +2340,23 @@ def _wf_story(w, x):
         time.sleep(5)
     if s["status"] != "done":
         raise RuntimeError(s.get("error") or s["status"])
+    extras = []
+    for on, what, start, key in ((w.get("story_cover"), "cover", lambda: make_cover(s["id"]), "cover_status"),
+                                 (w.get("story_pictures"), "pictures", lambda: illustrate_story(s["id"], {}), "illus_status")):
+        if not on or w["cancel"]:
+            continue
+        while any(b["status"] == "running" for b in BATCHES.values()) and not w["cancel"]:
+            time.sleep(5)
+        x["status"] = f"making the {what}"
+        try:
+            start()
+            time.sleep(2)
+            while (s.get(key) or "").startswith(("making", "choosing")):
+                time.sleep(5)
+            extras.append(f"{what} failed" if (s.get(key) or "").startswith("failed") else what)
+        except HTTPException as e:
+            extras.append(f"{what}: {e.detail}")
+    x["extras"] = ", ".join(extras) or None
 
 
 def _wf_images(w, x):
@@ -2265,7 +2365,9 @@ def _wf_images(w, x):
         time.sleep(10)
     if w["cancel"]:
         raise RuntimeError("cancelled")
-    b = _new_batch(_wf_ideas(x), w["mode"], 1, False, w["prompt_model"],
+    video = x.get("kind") == "video"
+    b = _new_batch(_wf_ideas(x), w["mode"], 1, False, w["prompt_model"], target="video" if video else "image",
+                   seconds=x.get("seconds") if video else None,
                    force={"model": x["model"], "loras": x["loras"], "shape": x["shape"]})
     x.update(status="making", batch_id=b["id"])
     have = set()
@@ -2289,6 +2391,16 @@ def _wf_images(w, x):
 
 def _run_workflow(wid):
     w = WORKFLOWS[wid]
+    while w["status"] == "scheduled" and not w["cancel"]:  # a run set for later waits here
+        if time.time() >= (w.get("at") or 0):
+            w["status"] = "running"
+            _save_workflows()
+            break
+        time.sleep(15)
+    if w["status"] != "running":
+        return
+    saver = threading.Thread(target=_wf_autosave, args=(w,), daemon=True)
+    saver.start()
     try:
         for kind, run in (("stories", _wf_story), ("images", _wf_images)):
             for n, x in enumerate(w[kind], 1):
@@ -2316,9 +2428,24 @@ def _run_workflow(wid):
             w["step"] = "stopping the GPU"
             B.stop("The workflow is finished.")
         w["step"] = ""
+        _save_workflows()
         made = sum(x["done"] for x in w["images"])
         event("info", "job", f"Workflow {w['status']}: {sum(x['status'] == 'done' for x in w['stories'])} stories, "
                              f"{made} pictures")
+
+
+def _wf_autosave(w):
+    """Keeps workflows.json up to date while a run goes on (the apps can follow it after a restart too)."""
+    while w["status"] == "running":
+        time.sleep(30)
+        _save_workflows()
+
+
+def _resume_workflows():
+    """Runs set for later start again after a restart."""
+    for w in WORKFLOWS.values():
+        if w["status"] == "scheduled":
+            threading.Thread(target=_run_workflow, args=(w["id"],), daemon=True).start()
 
 
 def _wf_others_busy(wid):
@@ -2980,6 +3107,7 @@ _meta_cache = {}
 
 
 FAVS = favs.Favs(DATA / "favorites.json")
+RATINGS = favs.Ratings(DATA / "ratings.json")
 ALBUMS = albums.Albums(DATA / "albums.json")
 
 # Starter prompt templates ({slot}s are filled in the apps; a {character} slot takes one from the Cast).
@@ -3224,9 +3352,9 @@ def image_path(name):
 
 
 @app.get("/api/images", dependencies=[Depends(auth)])
-def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = "", album: str = ""):
-    """Newest first; kind: all | image | video | fav (favourites); q: words that must all be in the prompt;
-    album: an album's id, "none" (in no album) or empty (any)."""
+def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = "", album: str = "", sort: str = "new"):
+    """Newest first (sort=best: most stars first, then newest); kind: all | image | video | fav (favourites);
+    q: words that must all be in the prompt; album: an album's id, "none" (in no album) or empty (any)."""
     globs = {"image": ["*.png"], "video": ["*.mp4"]}.get(kind, ["*.png", "*.mp4"])
     files = sorted([p for g in globs for p in IMAGES.glob(g)], key=lambda p: p.stat().st_mtime, reverse=True)
     fav = FAVS.get()
@@ -3240,10 +3368,27 @@ def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = "", al
         files = [p for p in files if (p.name not in keep) == (album == "none")]
     if q.strip():
         files = [p for p in files if favs.matches(image_meta(p), q)]
+    stars = RATINGS.get()
+    if sort == "best":
+        files.sort(key=lambda p: -stars.get(p.name, 0))  # stable: newest first within the same stars
     page = files[offset:offset + limit]
     return {"total": len(files),
-            "images": [{"name": p.name, "time": int(p.stat().st_mtime), "meta": image_meta(p), "fav": p.name in fav}
-                       for p in page]}
+            "images": [{"name": p.name, "time": int(p.stat().st_mtime), "meta": image_meta(p), "fav": p.name in fav,
+                        "rating": stars.get(p.name)} for p in page]}
+
+
+@app.api_route("/api/images/{name}/rating", methods=["POST", "PATCH"], dependencies=[Depends(auth)])
+def rate_image(name: str, body: dict = Body(default={})):
+    """{rating: 1-5, or 0 to clear} -> {name, rating}: stars on a picture or video (ratings.json)."""
+    image_path(name)  # 404 for an unknown name
+    try:
+        r = int(body.get("rating") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "rating must be 0 to 5.")
+    if not 0 <= r <= 5:
+        raise HTTPException(400, "rating must be 0 to 5.")
+    RATINGS.set(name, r)
+    return {"name": name, "rating": r or None}
 
 
 @app.post("/api/images/{name}/favorite", dependencies=[Depends(auth)])
@@ -3304,6 +3449,26 @@ def delete_album(aid: str):
     return Response(status_code=204)
 
 
+@app.get("/api/albums/{aid}/zip", dependencies=[Depends(auth)])
+def album_zip(aid: str):
+    """The album's pictures and videos as one zip file (stored, not compressed: they are already PNG/MP4)."""
+    try:
+        a = ALBUMS.get(aid)
+        names = [n for n in ALBUMS.members(aid) if NAME_RE.match(n) and (IMAGES / n).is_file()]
+    except LookupError:
+        raise HTTPException(404, "No such album.")
+    if not names:
+        raise HTTPException(404, "The album is empty.")
+    tmp = tempfile.NamedTemporaryFile(prefix="album-", suffix=".zip", delete=False, dir=DATA)
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+        for n in names:
+            z.write(IMAGES / n, n)
+    tmp.close()
+    safe = re.sub(r"[^A-Za-z0-9 _.-]+", "", a["name"]).strip() or "album"
+    return FileResponse(tmp.name, media_type="application/zip", filename=f"{safe}.zip",
+                        background=BackgroundTask(os.unlink, tmp.name))
+
+
 @app.post("/api/albums/{aid}/items", dependencies=[Depends(auth)])
 def album_items(aid: str, body: dict = Body(...)):
     """{add?: [...], remove?: [...]} -> the album. Unknown gallery names are skipped when adding."""
@@ -3362,6 +3527,7 @@ def delete_image(name: str):
 def _delete_image_files(name):
     p = image_path(name)
     FAVS.discard(name)
+    RATINGS.discard(name)
     ALBUMS.forget(name)
     covers = [s for s in STORIES.values()
               if s.get("cover") == name or any(i.get("image") == name for i in s.get("illustrations") or [])]

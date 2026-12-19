@@ -721,6 +721,8 @@ data class ImageInfo(
     val startImage: String? = null,
     /** A heart (favourite), kept on the server. */
     val fav: Boolean = false,
+    /** Stars 0-5 (0 = not rated), kept on the server. */
+    val rating: Int = 0,
 ) {
     val isVideo get() = name.endsWith(".mp4")
     val seconds get() = if (frames != null && fps != null && fps > 0) frames.toDouble() / fps else null
@@ -745,6 +747,7 @@ data class ImageInfo(
             } ?: emptyList()
             return ImageInfo(
                 fav = o.optBoolean("fav", false),
+                rating = o.optInt("rating", 0).coerceIn(0, 5),
                 name = o.getString("name"),
                 time = o.optLong("time"),
                 prompt = m.str("prompt") ?: "",
@@ -1023,9 +1026,9 @@ class ApiClient(baseUrl: String, private val key: String) {
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))
 
     /** kind: all | image | video | fav; album: an album id, "none" (in no album) or "" (any). */
-    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all", q: String = "", album: String = ""): ImagePage {
+    fun images(offset: Int = 0, limit: Int = 100, kind: String = "all", q: String = "", album: String = "", sort: String = "new"): ImagePage {
         val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}&q=${enc(q)}" +
-            if (album.isNotEmpty()) "&album=${enc(album)}" else "")
+            (if (album.isNotEmpty()) "&album=${enc(album)}" else "") + (if (sort == "best") "&sort=best" else ""))
         val a = o.getJSONArray("images")
         return ImagePage(o.optInt("total"), (0 until a.length()).map { ImageInfo.parse(a.getJSONObject(it)) })
     }
@@ -1035,6 +1038,11 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun deleteImage(name: String) { request("DELETE", "/api/images/${enc(name)}") }
     /** Several gallery items at once: (deleted, failed) names. */
     fun favorite(name: String, on: Boolean) { request("POST", "/api/images/${enc(name)}/favorite", JSONObject().put("on", on)) }
+    /** Stars 0-5 (0 clears them). */
+    fun rateImage(name: String, rating: Int) { request("POST", "/api/images/${enc(name)}/rating", JSONObject().put("rating", rating)) }
+    /** The album as a zip, streamed into [out]; the number of bytes. */
+    fun albumZip(id: String, out: java.io.OutputStream): Long =
+        open("GET", "/api/albums/${enc(id)}/zip", null, true, readTimeoutMs = 900_000) { it.copyTo(out) }
     fun makeCover(id: String) = Story.parse(request("POST", "/api/story/${enc(id)}/cover", JSONObject()))
     fun nextChapter(id: String, length: String, notes: String) =
         Story.parse(request("POST", "/api/story/${enc(id)}/next", JSONObject().put("length", length).put("notes", notes)))
@@ -1064,6 +1072,11 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun startWorkflow(body: JSONObject): WfRun = WfRun.parse(request("POST", "/api/workflow", body))
     fun workflows(): List<WfRun> = request("GET", "/api/workflow").optJSONArray("workflows")?.let { a ->
         (0 until a.length()).map { WfRun.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun savedWorkflows(): List<WfSaved> = request("GET", "/api/workflow/saved").optJSONArray("saved")?.let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.map { WfSaved(it.optString("id"), it.optString("name"), it.optDouble("updated"),
+            WfDraft.parse(it.optJSONObject("draft") ?: JSONObject())) } } ?: emptyList()
+    fun saveWorkflow(name: String, d: WfDraft) { request("POST", "/api/workflow/saved", JSONObject().put("name", name).put("draft", d.toJson())) }
+    fun deleteSavedWorkflow(id: String) { request("DELETE", "/api/workflow/saved/${enc(id)}") }
     fun cancelWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/cancel") }
 
     /** Role-play characters for the Chat tab, shared with the web app: {id, name, persona, scenario, greeting, userName}. */
@@ -1225,8 +1238,12 @@ fun framesFor(seconds: Double, fps: Int = 24): Int = ((seconds * fps).toInt() / 
 /** Workflow: a picture set makes [count] pictures with this model and these LoRAs and puts them in [album]. */
 data class WfLora(val name: String, val weight: Double)
 data class WfImage(val album: String = "", val model: String = "", val loras: List<WfLora> = emptyList(), val count: Int = 10,
-                   val shape: String = "portrait", val prompt: String = "") {
+                   val shape: String = "portrait", val prompt: String = "",
+                   /** "image": pictures; "video": clips of [seconds] seconds. */
+                   val kind: String = "image", val seconds: Int = 3) {
+    val video get() = kind == "video"
     fun toJson(): JSONObject = JSONObject().put("album", album).put("model", model).put("count", count).put("shape", shape)
+        .put("kind", kind).put("seconds", seconds)
         .put("prompt", prompt).put("loras", JSONArray().apply { loras.forEach { put(JSONObject().put("name", it.name).put("weight", it.weight)) } })
 
     companion object {
@@ -1234,33 +1251,48 @@ data class WfImage(val album: String = "", val model: String = "", val loras: Li
             o.optJSONArray("loras")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }
                 .map { WfLora(it.optString("name"), it.optDouble("weight", 0.8)) }.filter { it.name.isNotBlank() } } ?: emptyList(),
             o.optInt("count", 1).coerceIn(1, 50), o.optString("shape", "portrait").takeIf { it in listOf("portrait", "landscape", "square") } ?: "portrait",
-            o.optString("prompt"))
+            o.optString("prompt"), if (o.optString("kind") == "video") "video" else "image", o.optInt("seconds", 3).coerceIn(2, 5))
     }
 }
 
 /** The Workflow tab's lists, kept on the server so the web app shows the same. */
 data class WfDraft(val stories: String = "", val images: List<WfImage> = emptyList(), val storiesOn: Boolean = true,
-                   val imagesOn: Boolean = true, val autoGpu: Boolean = true) {
+                   val imagesOn: Boolean = true, val autoGpu: Boolean = true,
+                   /** After each story: make its cover / its pictures. */
+                   val storyCover: Boolean = false, val storyPictures: Boolean = false) {
     fun toJson(): JSONObject = JSONObject().put("stories", stories).put("stories_on", storiesOn).put("images_on", imagesOn)
+        .put("story_cover", storyCover).put("story_pictures", storyPictures)
         .put("auto_gpu", autoGpu).put("images", JSONArray().apply { images.forEach { put(it.toJson()) } })
 
     companion object {
         fun parse(o: JSONObject) = WfDraft(o.optString("stories"),
             o.optJSONArray("images")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map(WfImage::parse) } ?: emptyList(),
-            o.optBoolean("stories_on", true), o.optBoolean("images_on", true), o.optBoolean("auto_gpu", true))
+            o.optBoolean("stories_on", true), o.optBoolean("images_on", true), o.optBoolean("auto_gpu", true),
+            o.optBoolean("story_cover", false), o.optBoolean("story_pictures", false))
     }
 }
 
-data class WfStep(val label: String, val status: String, val error: String?, val done: Int = 0, val count: Int = 0)
-data class WfRun(val id: String, val status: String, val step: String, val error: String?, val stories: List<WfStep>, val images: List<WfStep>) {
+/** A named Workflow list kept on the server. */
+data class WfSaved(val id: String, val name: String, val updated: Double, val draft: WfDraft)
+
+data class WfStep(val label: String, val status: String, val error: String?, val done: Int = 0, val count: Int = 0,
+                  val extras: String? = null, val video: Boolean = false)
+data class WfRun(val id: String, val status: String, val step: String, val error: String?, val stories: List<WfStep>, val images: List<WfStep>,
+                 /** For a run set for later: when it starts (seconds since 1970). */
+                 val at: Double? = null) {
     val running get() = status == "running"
+    val scheduled get() = status == "scheduled"
+    val active get() = running || scheduled
 
     companion object {
         private fun JSONObject.err() = optString("error").takeIf { it.isNotBlank() && it != "null" }
         fun parse(o: JSONObject) = WfRun(o.optString("id"), o.optString("status"), o.optString("step"), o.err(),
             o.optJSONArray("stories")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map {
-                WfStep(it.optString("title").takeIf { t -> t.isNotBlank() && t != "null" } ?: it.optString("text"), it.optString("status"), it.err()) } } ?: emptyList(),
+                WfStep(it.optString("title").takeIf { t -> t.isNotBlank() && t != "null" } ?: it.optString("text"), it.optString("status"), it.err(),
+                    extras = it.optString("extras").takeIf { t -> t.isNotBlank() && t != "null" }) } } ?: emptyList(),
             o.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map {
-                WfStep(it.optString("album"), it.optString("status"), it.err(), it.optInt("done"), it.optInt("count")) } } ?: emptyList())
+                WfStep(it.optString("album"), it.optString("status"), it.err(), it.optInt("done"), it.optInt("count"),
+                    video = it.optString("kind") == "video") } } ?: emptyList(),
+            if (o.isNull("at")) null else o.optDouble("at").takeIf { !it.isNaN() })
     }
 }

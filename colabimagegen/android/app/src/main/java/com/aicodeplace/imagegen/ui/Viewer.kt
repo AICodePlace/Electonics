@@ -131,6 +131,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
             ) {
                 IconButton({ vm.viewer = null }) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
                 Text("${pager.currentPage + 1} / ${names.size}", color = Color.White, modifier = Modifier.weight(1f))
+                if (current != null) Stars(vm.ratings[current] ?: vm.info(current)?.rating ?: 0, 20.dp) { vm.rate(current, it) }
             }
 
             if (current != null) {

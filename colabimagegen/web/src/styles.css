@@ -33,6 +33,11 @@ h1, h2, h3 { margin: 0; }
 .mode-switch button { flex: 1; border: 0; background: transparent; padding: 7px 0; border-radius: 999px; font-weight: 600; color: var(--on-surface-variant); cursor: pointer; }
 .mode-switch button.on { background: var(--primary); color: var(--on-primary); }
 .thumb-cell .fav-mark { position: absolute; right: 6px; top: 6px; color: #f43f5e; filter: drop-shadow(0 1px 2px #000); pointer-events: none; }
+.thumb-cell .stars-mark { position: absolute; left: 6px; bottom: 6px; display: flex; align-items: center; gap: 2px; padding: 1px 6px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fbbf24; font-size: 11px; font-weight: 600; pointer-events: none; }
+.stars { display: inline-flex; gap: 2px; }
+.stars .star { background: none; border: 0; padding: 4px; color: rgba(255,255,255,.55); cursor: pointer; border-radius: 8px; }
+.stars .star.on { color: #fbbf24; }
+.stars .star:hover { background: rgba(255,255,255,.1); }
 .small-action.fav-on { color: #f43f5e; }
 .story-cover { width: 48px; height: 48px; flex: none; border-radius: 8px; object-fit: cover; }
 .story-cover.empty { display: flex; align-items: center; justify-content: center; background: var(--surface-variant); color: var(--on-surface-variant); }
@@ -324,6 +329,8 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .chat-status .icon-btn { width: 34px; height: 34px; }
 /* Workflow */
 .wf-item { display: flex; align-items: center; gap: 4px; padding: 10px 4px 10px 12px; border: 1px solid var(--outline-variant); border-radius: 12px; background: var(--container-high); }
+.wf-tools { display: flex; flex-shrink: 0; }
+@media (max-width: 560px) { .wf-item { flex-wrap: wrap; } .wf-tools { width: 100%; justify-content: flex-end; } }
 .wf-step { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--outline-variant); }
 .wf-step:first-of-type { border-top: 0; }
 .wf-step .error-text { flex-basis: 100%; }

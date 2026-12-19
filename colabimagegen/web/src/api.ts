@@ -127,6 +127,8 @@ export interface ImageInfo {
   frames: number | null; fps: number | null; startImage: string | null;
   /** A heart (favourite), kept on the server. */
   fav: boolean;
+  /** Stars 0-5 (0 = not rated), kept on the server. */
+  rating: number;
 }
 export const infoSeconds = (i: ImageInfo) => (i.frames != null && i.fps ? i.frames / i.fps : null);
 function parseImage(o: any): ImageInfo {
@@ -134,7 +136,7 @@ function parseImage(o: any): ImageInfo {
   const loras: [string, number][] = Array.isArray(m.loras) ? m.loras.map((x: any) =>
     Array.isArray(x) ? [String(x[0]), num(x[1], 1)] : [String(x.name), num(x.weight, 1)]) : [];
   const n = (k: string) => (m[k] == null ? null : +m[k]);
-  return { name: o.name, fav: o.fav === true, time: num(o.time, 0), prompt: m.prompt ?? "", negativePrompt: str(m, "negative_prompt"), model: str(m, "model"),
+  return { name: o.name, fav: o.fav === true, rating: Math.max(0, Math.min(5, num(o.rating, 0))), time: num(o.time, 0), prompt: m.prompt ?? "", negativePrompt: str(m, "negative_prompt"), model: str(m, "model"),
     loras, seed: n("seed"), steps: n("steps"), cfg: n("cfg"), width: n("width"), height: n("height"), scheduler: str(m, "scheduler"),
     frames: n("frames"), fps: n("fps"), startImage: str(m, "start_image") };
 }
@@ -533,12 +535,15 @@ export class ApiClient {
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 
   /** kind: all | image | video | fav; q: words in the prompt; album: an album id, "none" (in no album) or "" (any). */
-  images = async (offset = 0, limit = 100, kind = "all", q = "", album = "") => {
-    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}${album ? `&album=${enc(album)}` : ""}`);
+  images = async (offset = 0, limit = 100, kind = "all", q = "", album = "", sort = "new") => {
+    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}${album ? `&album=${enc(album)}` : ""}${sort === "best" ? "&sort=best" : ""}`);
     return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
   };
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };
   favorite = async (name: string, on: boolean) => { await this.request("POST", `/api/images/${enc(name)}/favorite`, { on }); };
+  rateImage = async (name: string, rating: number) => { await this.request("POST", `/api/images/${enc(name)}/rating`, { rating }); };
+  /** The album's pictures and clips as one zip file. */
+  albumZip = async (id: string) => (await this.open("GET", `/api/albums/${enc(id)}/zip`, undefined, { timeoutMs: 900_000 })).blob();
   makeCover = async (id: string) => parseStory(await this.request("POST", `/api/story/${enc(id)}/cover`, {}));
   nextChapter = async (id: string, length: string, notes: string) =>
     parseStory(await this.request("POST", `/api/story/${enc(id)}/next`, { length, notes }));
@@ -563,6 +568,10 @@ export class ApiClient {
   saveWorkflowDraft = async (d: WfDraft): Promise<void> => { await this.request("PUT", "/api/workflow/draft", d); };
   startWorkflow = async (body: unknown): Promise<WfRun> => this.request("POST", "/api/workflow", body);
   workflows = async (): Promise<WfRun[]> => (await this.request("GET", "/api/workflow")).workflows ?? [];
+  savedWorkflows = async (): Promise<WfSaved[]> => ((await this.request("GET", "/api/workflow/saved")).saved ?? [])
+    .map((x: any): WfSaved => ({ id: String(x.id), name: String(x.name ?? ""), updated: num(x.updated, 0), draft: parseDraft(x.draft) }));
+  saveWorkflow = async (name: string, draft: WfDraft): Promise<void> => { await this.request("POST", "/api/workflow/saved", { name, draft }); };
+  deleteSavedWorkflow = async (id: string): Promise<void> => { await this.request("DELETE", `/api/workflow/saved/${enc(id)}`); };
   cancelWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/cancel`);
   roleplayList = async (): Promise<Character[]> => ((await this.request("GET", "/api/roleplay")).roleplay ?? []).map((c: Character) =>
     ({ id: c.id, name: c.name, persona: c.persona ?? "", scenario: c.scenario ?? "", greeting: c.greeting ?? "", userName: c.userName || "You" }));
@@ -596,20 +605,28 @@ export class ApiClient {
 }
 
 /** Workflow: story ideas, then picture sets (album, model, LoRAs, how many, shape, what they show). */
-export interface WfImage { album: string; model: string; loras: { name: string; weight: number }[]; count: number; shape: string; prompt: string }
-export interface WfDraft { stories: string; images: WfImage[]; stories_on: boolean; images_on: boolean; auto_gpu: boolean }
+export interface WfImage { album: string; model: string; loras: { name: string; weight: number }[]; count: number; shape: string; prompt: string;
+  /** image: pictures; video: clips (seconds long). */
+  kind: "image" | "video"; seconds: number }
+export interface WfDraft { stories: string; images: WfImage[]; stories_on: boolean; images_on: boolean; auto_gpu: boolean;
+  /** After each story: make its cover / its pictures. */
+  story_cover: boolean; story_pictures: boolean }
 export interface WfStep { status: string; error: string | null }
 export interface WfRun {
   id: string; created: number; status: string; step: string; error: string | null; auto_gpu: boolean;
-  stories: (WfStep & { text: string; title: string | null; story_id: string | null })[];
+  /** For a run set for later: when it starts (seconds since 1970). */
+  at: number | null;
+  stories: (WfStep & { text: string; title: string | null; story_id: string | null; extras: string | null })[];
   images: (WfStep & WfImage & { done: number; album_id: string | null })[];
 }
+export interface WfSaved { id: string; name: string; updated: number; draft: WfDraft }
 const parseDraft = (o: any): WfDraft => ({
   stories: typeof o?.stories === "string" ? o.stories : "", stories_on: o?.stories_on !== false, images_on: o?.images_on !== false,
-  auto_gpu: o?.auto_gpu !== false,
+  auto_gpu: o?.auto_gpu !== false, story_cover: o?.story_cover === true, story_pictures: o?.story_pictures === true,
   images: (Array.isArray(o?.images) ? o.images : []).filter((x: any) => x && typeof x === "object").map((x: any): WfImage => ({
     album: String(x.album ?? ""), model: String(x.model ?? ""), count: Math.max(1, Math.min(50, +x.count || 1)),
     shape: ["portrait", "landscape", "square"].includes(x.shape) ? x.shape : "portrait", prompt: String(x.prompt ?? ""),
+    kind: x.kind === "video" ? "video" : "image", seconds: Math.max(2, Math.min(5, +x.seconds || 3)),
     loras: (Array.isArray(x.loras) ? x.loras : []).map((l: any) => ({ name: String(l?.name ?? ""), weight: +l?.weight || 0.8 })).filter((l: any) => l.name),
   })),
 });

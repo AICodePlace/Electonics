@@ -1,21 +1,24 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Images, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
-import { WfDraft, WfImage, WfRun, familyLabel, familyOf, imageModelsIn, lorasFor } from "../api";
+import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, Pencil, Play, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
+import { WfDraft, WfImage, WfRun, WfSaved, familyLabel, familyOf, imageModelsIn, lorasFor, videoModelsIn } from "../api";
 import { A, call, errorText, say, useApp } from "../store";
 import { currentChatModel, currentPromptModel } from "../store";
 import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, LoraName, Picker, Slider, Switch } from "./common";
 
-const EMPTY: WfDraft = { stories: "", images: [], stories_on: true, images_on: true, auto_gpu: true };
+const EMPTY: WfDraft = { stories: "", images: [], stories_on: true, images_on: true, auto_gpu: true, story_cover: false, story_pictures: false };
 const SHAPES: [string, string][] = [["portrait", "Portrait"], ["landscape", "Landscape"], ["square", "Square"]];
 const paragraphs = (t: string) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-const running = (r?: WfRun | null) => r?.status === "running";
+const running = (r?: WfRun | null) => r?.status === "running" || r?.status === "scheduled";
+const fill = (d: WfDraft): WfDraft => ({ ...EMPTY, ...d, images: (d.images ?? []).map((x) => ({ ...x, kind: x.kind === "video" ? "video" : "image", seconds: x.seconds || 3 })) });
+/** "2026-12-19T21:30" for a datetime-local input, in this device's time. */
+const localInput = (t: number) => { const x = new Date(t); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
 
 // The lists are kept in this browser at once and sent to the server a moment later, or right away when you
 // leave the tab or close the page; a change not sent yet wins over the server's copy.
 const LOCAL = "imagegen.wf_draft";
 let pending: WfDraft | null = null;
 let timer: number | undefined;
-const local = (): WfDraft | null => { try { const t = localStorage.getItem(LOCAL); return t ? (JSON.parse(t) as WfDraft) : null; } catch { return null; } };
+const local = (): WfDraft | null => { try { const t = localStorage.getItem(LOCAL); return t ? fill(JSON.parse(t) as WfDraft) : null; } catch { return null; } };
 function flush() {
   window.clearTimeout(timer);
   const d = pending;
@@ -38,15 +41,18 @@ export function WorkflowScreen() {
   const mode = useApp((s) => s.mode);
   const [d, setD] = useState<WfDraft | null>(null);
   const [runs, setRuns] = useState<WfRun[]>([]);
-  const [editing, setEditing] = useState<{ index: number; item: WfImage } | null>(null);
+  const [editing, setEditing] = useState<{ index: number; item: WfImage; copy?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lists, setLists] = useState(false);
+  const [later, setLater] = useState(false);
+  const [at, setAt] = useState(() => localInput(Date.now() + 3600_000));
   const stories = mode !== "horror";  // no stories in horror mode
 
   const loadRuns = () => call((c) => c.workflows()).then(setRuns).catch(() => {});
   useEffect(() => {
     if (!client) return;
-    if (pending) { setD(pending); flush(); } else {
-      call((c) => c.workflowDraft()).then((x) => { setD(x); try { localStorage.setItem(LOCAL, JSON.stringify(x)); } catch { /* full */ } })
+    if (pending) { setD(fill(pending)); flush(); } else {
+      call((c) => c.workflowDraft()).then((x) => { setD(fill(x)); try { localStorage.setItem(LOCAL, JSON.stringify(x)); } catch { /* full */ } })
         .catch((e) => { setD(local() ?? EMPTY); say("Showing the copy in this browser: " + errorText(e)); });
     }
     loadRuns();
@@ -65,22 +71,37 @@ export function WorkflowScreen() {
 
   const ideas = stories && d.stories_on ? paragraphs(d.stories) : [];
   const sets = d.images_on ? d.images : [];
-  const total = sets.reduce((n, x) => n + x.count, 0);
+  const pics = sets.filter((x) => x.kind !== "video").reduce((n, x) => n + x.count, 0);
+  const clips = sets.filter((x) => x.kind === "video").reduce((n, x) => n + x.count, 0);
+  const plural = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : "");
+  const summary = [plural(ideas.length, "story", "stories"), plural(pics, "picture", "pictures"), plural(clips, "clip", "clips")].filter(Boolean).join(", ");
+  const atTime = later ? new Date(at).getTime() : NaN;
+  const move = (i: number, by: number) => {
+    const k = i + by;
+    if (k < 0 || k >= d.images.length) return;
+    const images = [...d.images];
+    [images[i], images[k]] = [images[k], images[i]];
+    update({ ...d, images });
+  };
   const run = async () => {
     setBusy(true);
     try {
       const st = useApp.getState();
       const r = await call((c) => c.startWorkflow({
-        stories: ideas, images: sets, auto_gpu: d.auto_gpu, mode: st.mode, length: st.storyLength,
+        stories: ideas, images: sets, auto_gpu: d.auto_gpu || later, mode: st.mode, length: st.storyLength,
+        story_cover: d.story_cover, story_pictures: d.story_pictures, ...(later ? { at: atTime / 1000 } : {}),
         story_model: currentChatModel()?.name ?? null, prompt_model: currentPromptModel()?.name ?? null,
       }));
       setRuns([r, ...runs]);
-      say("The workflow is running on the server: you can close the app.");
+      say(later ? `Set for ${new Date(atTime).toLocaleString()}: the server starts it, you can close the app.` : "The workflow is running on the server: you can close the app.");
     } catch (e) { say(errorText(e)); } finally { setBusy(false); }
   };
 
   return (
     <div className="page">
+      <div className="row" style={{ justifyContent: "flex-end" }}>
+        <Btn kind="text" icon={FolderOpen} onClick={() => setLists(true)}>Saved workflows</Btn>
+      </div>
       {stories && (
         <Card title="Stories" icon={BookOpen} action={<input type="checkbox" className="switch" aria-label="Stories on" checked={d.stories_on} onChange={(e) => update({ ...d, stories_on: e.target.checked })} />}>
           {d.stories_on && <>
@@ -88,58 +109,73 @@ export function WorkflowScreen() {
             <Field label="" rows={7} value={d.stories} onChange={(v) => update({ ...d, stories: v })}
               placeholder={"Two strangers share a cabin in a snowstorm…\n\nA wedding planner and the best man…"} />
             <p className="small muted">{paragraphs(d.stories).length} stor{paragraphs(d.stories).length === 1 ? "y" : "ies"}</p>
+            <Switch on={d.story_cover} onChange={(v) => update({ ...d, story_cover: v })} label="Make a cover for each story" />
+            <Switch on={d.story_pictures} onChange={(v) => update({ ...d, story_pictures: v })} label="Make pictures for each story"
+              hint="Pictures for the story's scenes, as in the Stories tab." />
           </>}
         </Card>
       )}
 
-      <Card title="Picture sets" icon={Images} action={<input type="checkbox" className="switch" aria-label="Picture sets on" checked={d.images_on} onChange={(e) => update({ ...d, images_on: e.target.checked })} />}>
+      <Card title="Picture and video sets" icon={Images} action={<input type="checkbox" className="switch" aria-label="Picture sets on" checked={d.images_on} onChange={(e) => update({ ...d, images_on: e.target.checked })} />}>
         {d.images_on && <>
-          {d.images.length === 0 && <p className="small muted">Each set makes a number of pictures with the model and LoRAs you pick and puts them in an album.</p>}
+          {d.images.length === 0 && <p className="small muted">Each set makes a number of pictures or clips with the model and LoRAs you pick and puts them in an album.</p>}
           {d.images.map((x, i) => (
             <div key={i} className="wf-item">
               <div className="grow" style={{ minWidth: 0 }}>
-                <div className="body ellipsis"><b>{x.album}</b> · {x.count} picture{x.count === 1 ? "" : "s"}</div>
+                <div className="body ellipsis"><b>{x.album}</b> · {x.kind === "video" ? `${x.count} clip${x.count === 1 ? "" : "s"} of ${x.seconds} s` : `${x.count} picture${x.count === 1 ? "" : "s"}`}</div>
                 <div className="small muted ellipsis">{x.model}{x.loras.length ? " · " + x.loras.map((l) => `${l.name} ${l.weight}`).join(", ") : ""}</div>
                 <div className="small ellipsis">{x.prompt}</div>
               </div>
-              <IconBtn icon={Pencil} label="Edit" onClick={() => setEditing({ index: i, item: x })} />
-              <IconBtn icon={Trash2} label="Remove" onClick={() => update({ ...d, images: d.images.filter((_, k) => k !== i) })} />
+              <div className="wf-tools">
+                <IconBtn icon={ArrowUp} label="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
+                <IconBtn icon={ArrowDown} label="Move down" disabled={i === d.images.length - 1} onClick={() => move(i, 1)} />
+                <IconBtn icon={Copy} label="Copy into a new set" onClick={() => setEditing({ index: i, item: { ...x, loras: [...x.loras] }, copy: true })} />
+                <IconBtn icon={Pencil} label="Edit" onClick={() => setEditing({ index: i, item: x })} />
+                <IconBtn icon={Trash2} label="Remove" onClick={() => update({ ...d, images: d.images.filter((_, k) => k !== i) })} />
+              </div>
             </div>
           ))}
           <Btn kind="outlined" icon={Plus} full onClick={() => setEditing({ index: -1, item: d.images[d.images.length - 1] ? { ...d.images[d.images.length - 1], prompt: "" } :
-            { album: "", model: "", loras: [], count: 10, shape: "portrait", prompt: "" } })}>Add picture set</Btn>
+            { album: "", model: "", loras: [], count: 10, shape: "portrait", prompt: "", kind: "image", seconds: 3 } })}>Add set</Btn>
         </>}
       </Card>
 
       <Card>
         <Switch on={d.auto_gpu} onChange={(v) => update({ ...d, auto_gpu: v })} label="Start the GPU if needed, stop it at the end"
           hint="So you only pay while the workflow runs." />
-        <Btn big full icon={Play} disabled={busy || running(last) || (!ideas.length && !sets.length)} onClick={run}>
-          {running(last) ? "Running…" : `Run · ${ideas.length ? `${ideas.length} stor${ideas.length === 1 ? "y" : "ies"}` : ""}${ideas.length && total ? ", " : ""}${total ? `${total} picture${total === 1 ? "" : "s"}` : ""}` || "Run"}
+        <Switch on={later} onChange={setLater} label="Start at a set time" hint="The server starts it then, with the GPU, even with the app closed." />
+        {later && <Field label="Start at" type="datetime-local" value={at} onChange={setAt}
+          error={!(atTime > Date.now() - 60_000 && atTime < Date.now() + 7 * 86400_000)} hint="Within the next 7 days." />}
+        <Btn big full icon={later ? Clock : Play} disabled={busy || running(last) || (!ideas.length && !sets.length) ||
+          (later && !(atTime > Date.now() - 60_000 && atTime < Date.now() + 7 * 86400_000))} onClick={run}>
+          {last?.status === "running" ? "Running…" : last?.status === "scheduled" ? "Set for later…" : `${later ? "Set" : "Run"}${summary ? " · " + summary : ""}`}
         </Btn>
       </Card>
 
       {last && <RunCard r={last} onCancel={() => call((c) => c.cancelWorkflow(last.id)).then(() => loadRuns()).catch((e) => say(errorText(e)))} />}
-      {editing && <SetDialog item={editing.item} onClose={() => setEditing(null)} onSave={(it) => {
-        const images = editing.index < 0 ? [...d.images, it] : d.images.map((x, k) => (k === editing.index ? it : x));
+      {lists && <SavedDialog draft={d} onClose={() => setLists(false)} onLoad={(x) => { update(fill(x)); setLists(false); say("Loaded: change it as you like, then Run."); }} />}
+      {editing && <SetDialog item={editing.item} copy={editing.copy} onClose={() => setEditing(null)} onSave={(it) => {
+        const images = editing.index < 0 ? [...d.images, it] : editing.copy ? [...d.images.slice(0, editing.index + 1), it, ...d.images.slice(editing.index + 1)]
+          : d.images.map((x, k) => (k === editing.index ? it : x));
         update({ ...d, images }); setEditing(null);
       }} />}
     </div>
   );
 }
 
-const STATUS: Record<string, string> = { waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
+const STATUS: Record<string, string> = { scheduled: "Set for later", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
 
 function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
-  const title = r.status === "running" ? "Running" : r.status === "done" ? "Last run: done" : r.status === "cancelled" ? "Last run: cancelled" : "Last run: failed";
+  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : r.status === "done" ? "Last run: done" : r.status === "cancelled" ? "Last run: cancelled" : "Last run: failed";
   return (
-    <Card title={title} icon={Workflow} action={r.status === "running" ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
+    <Card title={title} icon={Workflow} action={running(r) ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
       {r.step && <p className="small muted">{r.step}</p>}
       {r.error && <p className="small error-text">{r.error}</p>}
       {r.stories.map((x, i) => (
         <div key={"s" + i} className="wf-step">
           <span className={"dot " + x.status} /><span className="grow ellipsis">{x.title ?? x.text}</span>
           <span className="small muted">{STATUS[x.status] ?? x.status}</span>
+          {x.extras && <span className="small muted block">{x.extras}</span>}
           {x.error && <span className="small error-text block">{x.error}</span>}
         </div>
       ))}
@@ -155,29 +191,42 @@ function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
 }
 
 /** Add or edit a picture set: album (one you have or a new one), model, LoRAs, how many, shape and what they show. */
-function SetDialog({ item, onClose, onSave }: { item: WfImage; onClose: () => void; onSave: (x: WfImage) => void }) {
+function SetDialog({ item, copy, onClose, onSave }: { item: WfImage; copy?: boolean; onClose: () => void; onSave: (x: WfImage) => void }) {
   const s = useApp((x) => x.state);
   const mode = useApp((x) => x.mode);
   const albums = useApp((x) => x.albums);
-  const models = s ? imageModelsIn(s, mode) : [];
-  const [x, setX] = useState<WfImage>({ ...item, model: item.model || models[0] || "" });
+  const [x, setX] = useState<WfImage>(() => {
+    const ms = s ? (item.kind === "video" ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
+    return { ...item, model: ms.includes(item.model) ? item.model : ms[0] || "" };
+  });
+  const video = x.kind === "video";
+  const models = s ? (video ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
+  const kindTo = (k: "image" | "video") => {
+    if (!s || k === x.kind) return;
+    const ms = k === "video" ? videoModelsIn(s, mode) : imageModelsIn(s, mode);
+    const m = ms[0] || "";
+    setX({ ...x, kind: k, model: m, loras: x.loras.filter((l) => lorasFor(s, m, mode).some((q) => q.name === l.name)) });
+  };
   const known = albums.some((a) => a.name === x.album);
-  const [fresh, setFresh] = useState(!known && !!item.album);
+  const [fresh, setFresh] = useState(!known);
   const loras = s ? lorasFor(s, x.model, mode) : [];
   const ok = x.album.trim() && x.model && x.prompt.trim() && x.count >= 1;
   const NEW = "\u0000new";
   return (
-    <Dialog title={item.prompt ? "Edit picture set" : "Add picture set"} wide onClose={onClose} actions={<>
+    <Dialog title={copy ? "Copy of set: change it, then Save" : item.prompt ? "Edit set" : "Add set"} wide onClose={onClose} actions={<>
       <Btn kind="text" onClick={onClose}>Cancel</Btn>
-      <Btn disabled={!ok} onClick={() => onSave({ ...x, album: x.album.trim(), prompt: x.prompt.trim(), loras: x.loras.filter((l) => loras.some((k) => k.name === l.name)) })}>Save</Btn>
+      <Btn disabled={!ok} onClick={() => onSave({ ...x, album: x.album.trim(), prompt: x.prompt.trim(), loras: x.loras.filter((l) => loras.some((k) => k.name === l.name)) })}>{copy ? "Add as new set" : "Save"}</Btn>
     </>}>
       <div className="col" style={{ gap: 12 }}>
+        <Chips><Chip on={!video} onClick={() => kindTo("image")}>Pictures</Chip><Chip on={video} onClick={() => kindTo("video")}>Video clips</Chip></Chips>
+        {video && models.length === 0 && <p className="small error-text">No video model on the server yet.</p>}
         <Picker label="Album" value={fresh ? NEW : x.album} options={[NEW, ...albums.map((a) => a.name)]}
           text={(n) => (n === NEW ? "New album…" : `${n} (${albums.find((a) => a.name === n)?.count ?? 0})`)}
           onPick={(n) => { if (n === NEW) { setFresh(true); setX({ ...x, album: "" }); } else { setFresh(false); setX({ ...x, album: n }); } }} />
         {fresh && <Field label="New album name" value={x.album} onChange={(v) => setX({ ...x, album: v })} placeholder="Beach days" autoFocus />}
         {s && <Picker label="Model" value={x.model} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`}
           onPick={(m) => setX({ ...x, model: m, loras: x.loras.filter((l) => lorasFor(s, m, mode).some((k) => k.name === l.name)) })} />}
+        {x.model && loras.length === 0 && <p className="small muted">No LoRAs on the server for this model{video ? " (video LoRAs are made for one video model)" : ""}.</p>}
         {loras.length > 0 && <div className="col">
           <span className="field-label">LoRAs{x.loras.length ? ` · ${x.loras.length} on` : ""} (up to 4)</span>
           <div className="wf-loras">
@@ -198,13 +247,51 @@ function SetDialog({ item, onClose, onSave }: { item: WfImage; onClose: () => vo
             })}
           </div>
         </div>}
-        <div className="col"><span className="field-label">Pictures: {x.count}</span>
+        <div className="col"><span className="field-label">{video ? "Clips" : "Pictures"}: {x.count}</span>
           <Slider value={x.count} min={1} max={50} step={1} onChange={(v) => setX({ ...x, count: Math.round(v) })} /></div>
+        {video && <div className="col"><span className="field-label">Length: {x.seconds} s</span>
+          <Slider value={x.seconds} min={2} max={5} step={1} onChange={(v) => setX({ ...x, seconds: Math.round(v) })} /></div>}
         <div className="col"><span className="field-label">Shape</span>
           <Chips>{SHAPES.map(([k, l]) => <Chip key={k} on={x.shape === k} onClick={() => setX({ ...x, shape: k })}>{l}</Chip>)}</Chips></div>
-        <Field label="What the pictures show" rows={4} value={x.prompt} onChange={(v) => setX({ ...x, prompt: v })}
+        <Field label={video ? "What the clips show" : "What the pictures show"} rows={4} value={x.prompt} onChange={(v) => setX({ ...x, prompt: v })}
           placeholder="summer dresses on a beach at sunset, candid, natural light" />
-        <p className="small muted">Prompt AI writes a different prompt for each picture from this, with your model and LoRAs.</p>
+        <p className="small muted">Prompt AI writes a different prompt for each {video ? "clip" : "picture"} from this, with your model and LoRAs.</p>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Named Workflow lists kept on the server: save what is on the screen, load one back, delete. */
+function SavedDialog({ draft, onClose, onLoad }: { draft: WfDraft; onClose: () => void; onLoad: (d: WfDraft) => void }) {
+  const [list, setList] = useState<WfSaved[] | null>(null);
+  const [name, setName] = useState("");
+  const reload = () => call((c) => c.savedWorkflows()).then(setList).catch((e) => { setList([]); say(errorText(e)); });
+  useEffect(() => { reload(); }, []);
+  const save = () => call((c) => c.saveWorkflow(name.trim(), draft)).then(() => { say("Saved."); setName(""); reload(); }).catch((e) => say(errorText(e)));
+  const count = (x: WfDraft) => {
+    const n = paragraphs(x.stories).length;
+    return [n ? `${n} stor${n === 1 ? "y" : "ies"}` : "", x.images.length ? `${x.images.length} set${x.images.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ") || "empty";
+  };
+  return (
+    <Dialog title="Saved workflows" wide onClose={onClose} actions={<Btn kind="text" onClick={onClose}>Close</Btn>}>
+      <div className="col" style={{ gap: 12 }}>
+        <div className="row nowrap" style={{ alignItems: "flex-end" }}>
+          <div className="grow"><Field label="Save what is on the screen as" value={name} onChange={setName} onEnter={() => name.trim() && save()} placeholder="Weekend batch" /></div>
+          <Btn icon={Save} disabled={!name.trim()} onClick={save}>Save</Btn>
+        </div>
+        <p className="small muted">A name you already used replaces that one.</p>
+        {list === null && <p className="small muted">Loading…</p>}
+        {list?.length === 0 && <p className="small muted">Nothing saved yet.</p>}
+        {list?.map((x) => (
+          <div key={x.id} className="wf-item">
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="body ellipsis"><b>{x.name}</b></div>
+              <div className="small muted ellipsis">{count(x.draft)} · {new Date(x.updated * 1000).toLocaleDateString()}</div>
+            </div>
+            <Btn kind="outlined" onClick={() => onLoad(x.draft)}>Load</Btn>
+            <IconBtn icon={Trash2} label="Delete" onClick={() => { if (confirm(`Delete "${x.name}"?`)) call((c) => c.deleteSavedWorkflow(x.id)).then(reload).catch((e) => say(errorText(e))); }} />
+          </div>
+        ))}
       </div>
     </Dialog>
   );

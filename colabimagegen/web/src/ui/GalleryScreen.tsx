@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, CheckSquare, FolderMinus, FolderPlus, Heart, Pencil, PlayCircle, RefreshCw, Trash2, X } from "lucide-react";
+import { Check, CheckSquare, Download, FolderMinus, FolderPlus, Heart, Pencil, PlayCircle, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName } from "../api";
 import { Btn, Chip, Chips, Dialog, Field, IconBtn, Spinner, Thumb } from "./common";
@@ -11,6 +11,7 @@ export function GalleryScreen() {
   const kind = useApp((x) => x.galleryKind);
   const query = useApp((x) => x.galleryQuery);
   const album = useApp((x) => x.galleryAlbum);
+  const sort = useApp((x) => x.gallerySort);
   const albums = useApp((x) => x.albums);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -60,7 +61,14 @@ export function GalleryScreen() {
             {album && album !== "none" && !current && <option value={album}>…</option>}
           </select>
         </label>
+        <label className="field" style={{ margin: 0 }}>
+          <select value={sort} onChange={(e) => A.setGallerySort(e.target.value)} aria-label="Order">
+            <option value="new">Newest</option>
+            <option value="best">Best rated</option>
+          </select>
+        </label>
         {inAlbum && !selecting && <>
+          <IconBtn icon={Download} label="Download album (zip)" disabled={busy || !current!.count} onClick={() => A.downloadAlbum(current!.id, current!.name)} />
           <IconBtn icon={Pencil} label="Rename album" onClick={() => { setAlbumName(current!.name); setAlbumDlg("rename"); }} />
           <IconBtn icon={Trash2} label="Delete album (keeps the pictures)" onClick={() => setAlbumDlg("delete")} />
         </>}
@@ -74,6 +82,7 @@ export function GalleryScreen() {
             <div key={info.name} className={"thumb-cell" + (picked.has(info.name) ? " selected" : "")} title={info.prompt}>
               <Thumb name={info.name} alt={info.prompt} onClick={() => (selecting ? toggle(info.name) : A.openViewer(names, i))} />
               {info.fav && !selecting && <span className="fav-mark"><Heart size={16} fill="currentColor" /></span>}
+              {info.rating > 0 && !selecting && <span className="stars-mark"><Star size={12} fill="currentColor" />{info.rating}</span>}
               {selecting && <span className="tick">{picked.has(info.name) && <Check size={16} />}</span>}
               {isVideoName(info.name) && <>
                 <span className="play"><PlayCircle size={36} /></span>

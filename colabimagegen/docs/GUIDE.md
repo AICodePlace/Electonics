@@ -65,7 +65,7 @@ God mode lists everything, and adds Multi to Create's switch.
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
 | **Chat** | two parts at the top. **Role play**: your own characters on a chat model (kept on the server, so the web and the phone share them; the first time, each device uploads the ones it had); save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays. **Save** keeps the conversation on the server; from then on it saves itself after every message. **Saved chats** lists them (here and on the phone): open one to go on where you left off, rename or delete it. **New chat** starts afresh; the saved one stays. **Import .txt** (in Saved chats) turns a chat you saved with **Save .txt** into a saved chat and opens it; a role play gets its character back (name, scenario, first message; add the persona with Edit if it is a new character) |
-| **Workflow** | a list of work that runs on the server one after the other, with the app closed. **Stories** (switch it on or off): one story idea per paragraph; Prompt AI plans each one and the chat model writes it into your Stories. **Picture sets** (on or off): **Add picture set** asks for the album (one you have, or a new name), the image model, up to 4 LoRAs with their weights, how many pictures (1–50), the shape, and what the pictures show; Prompt AI writes a different prompt for each picture with exactly that model and those LoRAs, and the pictures go into the album as they come. **Start the GPU if needed, stop it at the end** saves money. **Run** shows each story and set as it goes (Cancel stops it after the step it is on). The lists are kept on the server, so the web app and the phone show the same; all the usual content rules apply |
+| **Workflow** | a list of work that runs on the server one after the other, with the app closed. **Stories** (switch it on or off): one story idea per paragraph; Prompt AI plans each one and the chat model writes it into your Stories; **Make a cover** and **Make pictures** add a cover and scene pictures to each story. **Picture and video sets** (on or off): **Add set** asks for **Pictures** or **Video clips**, the album (one you have, or a new name), the model, up to 4 LoRAs with their weights, how many (1–50), for clips their length (2–5 s), the shape, and what they show; Prompt AI writes a different prompt for each with exactly that model and those LoRAs, and they go into the album as they come. Each set has **Copy** (opens a copy to change, then adds it as a new set under the original) and arrows (on the phone in its ⋮ menu) to move it up or down. **Start the GPU if needed, stop it at the end** saves money. **Start at a set time** (within 7 days) lets the server start it later, GPU and all, with the app closed. **Run** shows each story and set as it goes (Cancel stops it after the step it is on, or cancels a run set for later); the phone shows a notification when a run ends. **Saved workflows** keeps named lists on the server: save what is on the screen, load one back later, delete. The lists are kept on the server, so the web app and the phone show the same; all the usual content rules apply |
 | **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
 
 Top bar:
@@ -249,6 +249,10 @@ box finds pictures whose prompt has all the words you type.
 (handy for tidying up). To file pictures: tap Select (on the phone, long-press a picture), pick them, tap the album
 button and choose an album or type a new name. A picture can be in several albums. In an album, Select → **Remove**
 takes pictures out of it (they stay in the gallery). The pencil renames the album; deleting an album keeps its pictures.
+The download button saves the whole album as one zip file (on the phone: Downloads/ImageGen).
+
+**Gallery: stars.** Tap 1–5 stars at the top of the viewer (tap the same star again to clear them). The
+order box (on the phone the **★ Best** chip) shows the best rated first, then the rest newest first.
 
 **Phone.** Work started from the phone (story, Continue, Multi, video, cover) shows a small "Working…"
 notification and then a "done" one (title or count only). **App lock** (Settings → Privacy, off until you turn it on): fingerprint or
@@ -280,6 +284,9 @@ curl -s "$IMGGEN_URL/api/albums" -H "$H"                       # [{id, name, cou
 curl -s -X POST "$IMGGEN_URL/api/albums" -H "$H" -H "Content-Type: application/json" -d '{"name": "Beach", "items": ["a.png"]}'
 curl -s -X POST "$IMGGEN_URL/api/albums/<id>/items" -H "$H" -H "Content-Type: application/json" -d '{"add": ["b.png"], "remove": []}'
 curl -s "$IMGGEN_URL/api/images?album=<id>" -H "$H"            # album=none: pictures in no album
+curl -s "$IMGGEN_URL/api/images?sort=best" -H "$H"              # most stars first
+curl -s -X POST "$IMGGEN_URL/api/images/a.png/rating" -H "$H" -H "Content-Type: application/json" -d '{"rating": 4}'
+curl -s "$IMGGEN_URL/api/albums/<id>/zip" -H "$H" -o album.zip  # the whole album
 curl -s -X POST "$IMGGEN_URL/api/images/<name>/favorite" -H "$H" -H "Content-Type: application/json" -d '{"on": true}'
 curl -s -X POST "$IMGGEN_URL/api/story/<id>/cover" -H "$H"      # cover picture (needs the GPU)
 curl -s "$IMGGEN_URL/api/characters" -H "$H"                   # also /api/templates, /api/presets (POST adds or, with id, replaces; DELETE /<id>)

@@ -47,7 +47,7 @@ interface S {
   client: ApiClient | null; page: Page; tab: Tab; state: ServerState | null; connError: string | null; actionBusy: boolean;
   gpu: string; mode: string; messages: { id: number; text: string }[];
   draft: Draft; job: Job | null; results: string[];
-  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; galleryQuery: string; galleryAlbum: string; albums: Album[]; infoCache: Record<string, ImageInfo>;
+  gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; gallerySort: string; galleryQuery: string; galleryAlbum: string; albums: Album[]; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number;
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
@@ -85,7 +85,7 @@ export const useApp = create<S>(() => ({
   tab: "SESSION", state: null, connError: null, actionBusy: false,
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
-  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
+  gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), gallerySort: load("gallery_sort", "new"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
   events: [], unseenProblems: 0, lastEventId: -1,
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
@@ -878,6 +878,26 @@ export const A = {
       galleryTotal: s.galleryKind === "fav" && was ? Math.max(0, s.galleryTotal - 1) : s.galleryTotal });
     say(was ? "Removed from favourites" : "Added to favourites");
   },
+  /** Stars 0-5 on a picture or video (0 clears them). */
+  async rate(name: string, rating: number) {
+    try { await call((c) => c.rateImage(name, rating)); } catch (e) { return say(errorText(e)); }
+    const s = get();
+    const cache = { ...s.infoCache };
+    if (cache[name]) cache[name] = { ...cache[name], rating };
+    set({ infoCache: cache, gallery: s.gallery.map((g) => (g.name === name ? { ...g, rating } : g)) });
+  },
+  /** new: newest first; best: most stars first. */
+  setGallerySort(sort: string) { if (sort === get().gallerySort) return; set({ gallerySort: sort, gallery: [], galleryTotal: 0 }); save("gallery_sort", sort); loadGallery(true); },
+  /** The album as a zip file, saved by the browser. */
+  downloadAlbum(id: string, name: string) {
+    say("Packing the album…");
+    action(async () => {
+      const blob = await call((c) => c.albumZip(id));
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = (name.replace(/[^\w .-]+/g, "_").trim() || "album") + ".zip"; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    });
+  },
   /** All, only photos, only videos or only favourites. */
   setGalleryKind(kind: string) { if (kind === get().galleryKind) return; set({ galleryKind: kind, gallery: [], galleryTotal: 0 }); save("gallery_kind", kind); loadGallery(true); },
   loadMoreGallery() { const s = get(); if (!s.galleryLoading && s.gallery.length < s.galleryTotal) loadGallery(false); },
@@ -1005,9 +1025,9 @@ function resumeJobs() {
 function loadGallery(reset: boolean) {
   if (!get().client) return;
   set({ galleryLoading: true });
-  const kind = get().galleryKind, q = get().galleryQuery, album = get().galleryAlbum;
-  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind, q, album)).then((p) => {
-    if (get().galleryKind !== kind || get().galleryQuery !== q || get().galleryAlbum !== album) return;  // the filter changed meanwhile
+  const kind = get().galleryKind, q = get().galleryQuery, album = get().galleryAlbum, sort = get().gallerySort;
+  call((c) => c.images(reset ? 0 : get().gallery.length, 60, kind, q, album, sort)).then((p) => {
+    if (get().galleryKind !== kind || get().galleryQuery !== q || get().galleryAlbum !== album || get().gallerySort !== sort) return;  // the filter changed meanwhile
     const cache = { ...get().infoCache };
     p.images.forEach((i) => { cache[i.name] = i; });
     set({ infoCache: cache, gallery: reset ? p.images : [...get().gallery, ...p.images], galleryTotal: p.total });

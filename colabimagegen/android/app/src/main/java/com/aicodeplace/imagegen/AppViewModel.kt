@@ -199,7 +199,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun makeClient(url: String?, key: String?) =
         if (url.isNullOrBlank() || key.isNullOrBlank()) null else ApiClient(url, key)
 
-    private fun say(msg: String) { messages.tryEmit(msg) }
+    fun say(msg: String) { messages.tryEmit(msg) }
 
     private fun errorText(e: Throwable) = when (e) {
         is ApiException -> e.message ?: "Server error ${e.code}"
@@ -1549,6 +1549,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             list.firstOrNull { it.second == "video" && !it.third.finished }?.let { (id, _, j) ->
                 if (videoJob == null) launch { videoJob = j; runCatching { followVideo(id) } }
             }
+            runCatching { call { it.workflows() } }.getOrNull()?.let { runs -> wfRuns = runs; runs.forEach(::watchWorkflow) }
         }
     }
 
@@ -1662,6 +1663,50 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say(if (was) "Removed from favourites" else "Added to favourites")
     }
 
+    /** Stars seen so far (the server keeps them); 0 = not rated. */
+    var ratings by mutableStateOf(mapOf<String, Int>())
+        private set
+    /** Stars 0-5 on a picture or video (0 clears them). */
+    fun rate(name: String, rating: Int) = viewModelScope.launch {
+        try { call { it.rateImage(name, rating) } } catch (e: Exception) { say(errorText(e)); return@launch }
+        ratings = ratings + (name to rating)
+        infoCache[name]?.let { infoCache[name] = it.copy(rating = rating) }
+    }
+    /** "new": newest first; "best": most stars first. */
+    var gallerySort by mutableStateOf(prefs.getString("gallery_sort", "new") ?: "new")
+        private set
+    fun setGallerySortTo(sort: String) {
+        if (sort == gallerySort) return
+        gallerySort = sort
+        prefs.edit().putString("gallery_sort", sort).apply()
+        gallery = emptyList(); galleryTotal = 0
+        loadGallery(reset = true)
+    }
+    /** The album as a zip in Downloads/ImageGen, streamed straight to the file. */
+    fun downloadAlbum(id: String, name: String) = action {
+        say("Packing the album…")
+        val ctx = getApplication<Application>()
+        val c = client ?: throw IOException("Not connected")
+        val file = (name.replace(Regex("[^\\w .-]+"), "_").trim().ifEmpty { "album" }) + ".zip"
+        val bytes = withContext(Dispatchers.IO) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, file)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ImageGen")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val r = ctx.contentResolver
+            val uri = r.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("Could not create the file")
+            try {
+                val n = r.openOutputStream(uri)!!.use { out -> c.albumZip(id, out) }
+                values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                r.update(uri, values, null, null)
+                n
+            } catch (e: Exception) { r.delete(uri, null, null); throw e }
+        }
+        say("Saved Downloads/ImageGen/$file (${bytes / 1_048_576} MB)")
+    }
+
     /** Words that must be in the prompt; reloads shortly after typing stops. */
     var galleryQuery by mutableStateOf("")
         private set
@@ -1711,7 +1756,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshWorkflows() = viewModelScope.launch { runCatching { wfRuns = call { it.workflows() } } }
+    fun refreshWorkflows() = viewModelScope.launch { runCatching { wfRuns = call { it.workflows() }; wfRuns.forEach(::watchWorkflow) } }
+
+    /** A notification when a run ends: followed while it runs, or when it is set to start within 3 hours. */
+    private fun watchWorkflow(r: com.aicodeplace.imagegen.core.WfRun) {
+        val soon = r.scheduled && (r.at ?: 0.0) - System.currentTimeMillis() / 1000.0 < 3 * 3600
+        if (r.running || soon) watch(WatchItem("workflow", r.id, "Workflow"))
+    }
+
+    var wfSaved by mutableStateOf<List<com.aicodeplace.imagegen.core.WfSaved>?>(null)
+        private set
+    fun loadSavedWorkflows() = viewModelScope.launch {
+        wfSaved = try { call { it.savedWorkflows() } } catch (e: Exception) { say(errorText(e)); emptyList() }
+    }
+    fun saveWorkflowAs(name: String) = viewModelScope.launch {
+        val d = wfDraft ?: return@launch
+        try { call { it.saveWorkflow(name.trim(), d) }; say("Saved."); loadSavedWorkflows() } catch (e: Exception) { say(errorText(e)) }
+    }
+    fun deleteSavedWorkflow(id: String) = viewModelScope.launch {
+        try { call { it.deleteSavedWorkflow(id) }; loadSavedWorkflows() } catch (e: Exception) { say(errorText(e)) }
+    }
 
     /** The lists are saved on the server a moment after each change (the web app shows the same). */
     fun updateWorkflow(d: com.aicodeplace.imagegen.core.WfDraft) {
@@ -1725,14 +1789,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun runWorkflow(stories: List<String>, images: List<com.aicodeplace.imagegen.core.WfImage>, autoGpu: Boolean) = action {
+    /** [at]: start then (seconds since 1970) instead of now. */
+    fun runWorkflow(stories: List<String>, images: List<com.aicodeplace.imagegen.core.WfImage>, autoGpu: Boolean, at: Double? = null) = action {
+        val d = wfDraft
         val body = org.json.JSONObject().put("stories", org.json.JSONArray(stories))
             .put("images", org.json.JSONArray().apply { images.forEach { put(it.toJson()) } })
-            .put("auto_gpu", autoGpu).put("mode", mode).put("length", storyLength)
+            .put("auto_gpu", autoGpu || at != null).put("mode", mode).put("length", storyLength)
+            .put("story_cover", d?.storyCover == true).put("story_pictures", d?.storyPictures == true)
             .put("story_model", currentChatModel?.name).put("prompt_model", currentPromptModel?.name)
+        if (at != null) body.put("at", at)
         val r = call { it.startWorkflow(body) }
         wfRuns = listOf(r) + wfRuns
-        say("The workflow is running on the server: you can close the app.")
+        watchWorkflow(r)
+        say(if (at != null) "Set for ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date((at * 1000).toLong()))}: the server starts it, you can close the app."
+            else "The workflow is running on the server: you can close the app. You get a notification when it ends.")
     }
 
     fun cancelWorkflow(id: String) = viewModelScope.launch {
@@ -1803,15 +1873,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val kind = galleryKind
                 val q = galleryQuery
                 val album = galleryAlbum
-                val page = try { call { it.images(if (reset) 0 else gallery.size, 60, kind, q, album) } } catch (e: Exception) {
+                val sort = gallerySort
+                val page = try { call { it.images(if (reset) 0 else gallery.size, 60, kind, q, album, sort) } } catch (e: Exception) {
                     if (album.isNotEmpty() && errorText(e).contains("no such album", ignoreCase = true)) {
                         galleryLoading = false; setGalleryAlbumTo(""); return@launch
                     }
                     throw e
                 }
-                if (kind != galleryKind || q != galleryQuery || album != galleryAlbum) return@launch  // the filter changed meanwhile
+                if (kind != galleryKind || q != galleryQuery || album != galleryAlbum || sort != gallerySort) return@launch  // the filter changed meanwhile
                 favs = favs + page.images.filter { it.fav }.map { it.name } - page.images.filter { !it.fav }.map { it.name }.toSet()
                 page.images.forEach { infoCache[it.name] = it }
+                ratings = ratings + page.images.associate { it.name to it.rating }
                 gallery = if (reset) page.images else gallery + page.images
                 galleryTotal = page.total
             } catch (e: Exception) {

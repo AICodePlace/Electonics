@@ -8,10 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FolderDelete
@@ -97,6 +99,8 @@ fun GalleryScreen(vm: AppViewModel) {
                     listOf("all" to "All", "image" to "Photos", "video" to "Videos", "fav" to "♥").forEach { (k, l) ->
                         FilterChip(vm.galleryKind == k, { stop(); vm.setGalleryKindTo(k) }, label = { Text(l) })
                     }
+                    FilterChip(vm.gallerySort == "best", { vm.setGallerySortTo(if (vm.gallerySort == "best") "new" else "best") },
+                        label = { Text("★ Best") })
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -107,6 +111,8 @@ fun GalleryScreen(vm: AppViewModel) {
                             else -> vm.albums.firstOrNull { it.id == id }?.let { "${it.name} (${it.count})" } ?: "…" }
                     }) { stop(); vm.setGalleryAlbumTo(it) }
                     if (current != null && !selecting) {
+                        IconButton({ vm.downloadAlbum(current.id, current.name) }, enabled = !vm.actionBusy && current.count > 0) {
+                            Icon(Icons.Outlined.Download, "Download album (zip)") }
                         IconButton({ albumName = current.name; albumDlg = "rename" }) { Icon(Icons.Outlined.DriveFileRenameOutline, "Rename album") }
                         IconButton({ albumDlg = "delete" }) { Icon(Icons.Outlined.FolderDelete, "Delete album (keeps the pictures)") }
                     }
@@ -156,6 +162,13 @@ fun GalleryScreen(vm: AppViewModel) {
                     )
                     if (!selecting && info.name in vm.favs) Icon(Icons.Filled.Favorite, "Favourite", tint = Color(0xFFF43F5E),
                         modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(18.dp))
+                    val stars = vm.ratings[info.name] ?: info.rating
+                    if (!selecting && stars > 0) Row(Modifier.align(Alignment.BottomStart).padding(5.dp)
+                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Star, null, tint = Color(0xFFF5B301), modifier = Modifier.size(12.dp))
+                        Text("$stars", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    }
                     if (selecting) Icon(if (info.name in picked) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                         null, tint = if (info.name in picked) MaterialTheme.colorScheme.primary else Color.White,
                         modifier = Modifier.align(Alignment.TopStart).padding(6.dp).size(24.dp)

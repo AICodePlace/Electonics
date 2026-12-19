@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Download, FileText, Film, Heart, Info, RotateCcw, Share2, Trash2, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Download, FileText, Film, Heart, Info, RotateCcw, Share2, Star, Trash2, X } from "lucide-react";
 import { SaveTemplateDialog } from "./Extras";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName, videoModels } from "../api";
@@ -35,6 +35,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
       <div className="viewer-top">
         <IconBtn icon={X} label="Close" onClick={() => A.closeViewer()} />
         <span className="grow">{i + 1} / {names.length}</span>
+        {info && <Stars value={info.rating} onRate={(r) => A.rate(current, r === info.rating ? 0 : r)} />}
       </div>
       <div className="viewer-stage">
         {isVideoName(current) ? <VideoPlayer key={current} name={current} /> : <ZoomImage key={current} name={current} onSwipe={go} />}
@@ -127,5 +128,17 @@ function ZoomImage({ name, onSwipe }: { name: string; onSwipe: (d: number) => vo
       onDoubleClick={() => (scale > 1 ? reset() : setScale(2.5))}
       onWheel={(e) => setScale((s) => { const n = Math.max(1, Math.min(6, s * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); if (n === 1) setOff({ x: 0, y: 0 }); return n; })}
       onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
+  );
+}
+
+/** 1-5 stars; tapping the stars it already has clears them. */
+function Stars({ value, onRate }: { value: number; onRate: (r: number) => void }) {
+  return (
+    <span className="stars" role="group" aria-label="Rating">
+      {[1, 2, 3, 4, 5].map((k) => (
+        <button key={k} type="button" className={"star" + (k <= value ? " on" : "")} title={k === value ? "Clear the rating" : `${k} star${k === 1 ? "" : "s"}`}
+          aria-label={`${k} star${k === 1 ? "" : "s"}`} onClick={() => onRate(k)}><Star size={20} fill={k <= value ? "currentColor" : "none"} /></button>
+      ))}
+    </span>
   );
 }

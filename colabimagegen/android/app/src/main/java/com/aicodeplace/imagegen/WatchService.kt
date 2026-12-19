@@ -122,6 +122,21 @@ class WatchService : Service() {
                 else -> "Illustrations failed: ${st.title.ifBlank { "Story" }}"
             }
         }
+        "workflow" -> api.workflows().firstOrNull { it.id == item.id }.let { w ->
+            val pics = w?.images?.filter { !it.video }?.sumOf { it.done } ?: 0
+            val clips = w?.images?.filter { it.video }?.sumOf { it.done } ?: 0
+            val stories = w?.stories?.count { it.status == "done" } ?: 0
+            val made = listOfNotNull(stories.takeIf { it > 0 }?.let { "$it ${if (it == 1) "story" else "stories"}" },
+                pics.takeIf { it > 0 }?.let { "$it ${if (it == 1) "picture" else "pictures"}" },
+                clips.takeIf { it > 0 }?.let { "$it ${if (it == 1) "clip" else "clips"}" }).joinToString(", ").ifEmpty { "nothing made" }
+            when {
+                w == null -> "gone"
+                w.active -> null
+                w.status == "done" -> "Workflow finished: $made"
+                w.status == "cancelled" -> "Workflow cancelled: $made"
+                else -> "Workflow failed: ${w.error ?: made}"
+            }
+        }
         "train" -> api.trains().firstOrNull { it.id == item.id }.let { t ->
             when {
                 t == null -> "gone"
