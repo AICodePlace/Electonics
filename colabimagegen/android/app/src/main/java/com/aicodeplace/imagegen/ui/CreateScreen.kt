@@ -121,8 +121,6 @@ fun CreateScreen(vm: AppViewModel) {
         if (loras.isNotEmpty()) {
             SectionCard("${modeLabel(vm.mode)} LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)}" +
                     if (d.loras.isEmpty()) "" else " · ${d.loras.size} on", icon = Icons.Outlined.Layers) {
-                Text("Tick a LoRA to use it; its keywords then show, tap one to add it to the prompt.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight

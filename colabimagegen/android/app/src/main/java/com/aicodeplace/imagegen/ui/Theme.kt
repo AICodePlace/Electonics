@@ -1,7 +1,9 @@
 package com.aicodeplace.imagegen.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -9,66 +11,63 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Dark canvases so the pictures stand out; modeScheme() tints them per mode.
+// Calm, near-neutral dark surfaces (the same palette as the web app); each mode only tints them.
 private val Dark = darkColorScheme(
-    primary = Color(0xFFA78BFA),
-    onPrimary = Color(0xFF1E1B4B),
-    primaryContainer = Color(0xFF3B2F7A),
-    onPrimaryContainer = Color(0xFFEDE9FE),
-    secondary = Color(0xFF94A3B8),
+    primary = Color(0xFFD68CF5),
+    onPrimary = Color(0xFF26072F),
+    secondary = Color(0xFFA7A2B0),
     tertiary = Color(0xFFFBBF24),
-    background = Color(0xFF0B0B10),
-    onBackground = Color(0xFFE8E8EF),
-    surface = Color(0xFF0B0B10),
-    onSurface = Color(0xFFE8E8EF),
-    surfaceVariant = Color(0xFF1C1C26),
-    onSurfaceVariant = Color(0xFFA1A1B5),
-    surfaceContainer = Color(0xFF14141C),
-    surfaceContainerHigh = Color(0xFF1A1A23),
-    surfaceContainerHighest = Color(0xFF22222C),
-    outline = Color(0xFF3D3D4D),
-    outlineVariant = Color(0xFF282835),
-    error = Color(0xFFF97066),
+    background = Color(0xFF0F0D12),
+    onBackground = Color(0xFFECEBF0),
+    surface = Color(0xFF0F0D12),
+    onSurface = Color(0xFFECEBF0),
+    error = Color(0xFFF2766B),
 )
 
-/** Each mode has its own canvas: Sex dark purple, BDSM black, Horror very dark red, God black and gold. */
+/** Sex: violet, BDSM: rose on black, Horror: ember, God: gold. */
 private fun modeScheme(mode: String) = when (mode) {
     "bdsm" -> Dark.copy(
-        primary = Color(0xFFF43F5E), onPrimary = Color(0xFF1A0006),
-        primaryContainer = Color(0xFF4C0519), onPrimaryContainer = Color(0xFFFFE4E6),
-        background = Color(0xFF000000), surface = Color(0xFF000000),
-        surfaceVariant = Color(0xFF1A1A1A), surfaceContainer = Color(0xFF0E0E0E),
-        surfaceContainerHigh = Color(0xFF141414), surfaceContainerHighest = Color(0xFF1C1C1C),
-        outline = Color(0xFF3A3A3A), outlineVariant = Color(0xFF242424),
+        primary = Color(0xFFF0546F), onPrimary = Color(0xFF1D0208),
+        primaryContainer = Color(0x29F0546F), onPrimaryContainer = Color(0xFFFFE1E6),
+        background = Color(0xFF0B0B0C), surface = Color(0xFF0B0B0C),
+        surfaceVariant = Color(0xFF1F1F22), onSurfaceVariant = Color(0xFFA3A3AB),
+        surfaceContainerLowest = Color(0xFF0B0B0C), surfaceContainerLow = Color(0xFF141416),
+        surfaceContainer = Color(0xFF141416), surfaceContainerHigh = Color(0xFF19191C),
+        surfaceContainerHighest = Color(0xFF212125),
+        outline = Color(0xFF36363B), outlineVariant = Color(0xFF27272B),
     )
     "horror" -> Dark.copy(
-        primary = Color(0xFFFB923C), onPrimary = Color(0xFF2A0A00),
-        primaryContainer = Color(0xFF5C1A0A), onPrimaryContainer = Color(0xFFFFEDD5),
-        background = Color(0xFF140303), surface = Color(0xFF140303),
-        surfaceVariant = Color(0xFF2E0B0B), onSurfaceVariant = Color(0xFFC4A5A5),
-        surfaceContainer = Color(0xFF1E0606), surfaceContainerHigh = Color(0xFF260909),
-        surfaceContainerHighest = Color(0xFF300C0C),
-        outline = Color(0xFF5A2020), outlineVariant = Color(0xFF3A1212),
+        primary = Color(0xFFF5904A), onPrimary = Color(0xFF2A0D00),
+        primaryContainer = Color(0x29F5904A), onPrimaryContainer = Color(0xFFFFE8D6),
+        background = Color(0xFF100B0A), surface = Color(0xFF100B0A),
+        surfaceVariant = Color(0xFF241B19), onSurfaceVariant = Color(0xFFB2A39F),
+        surfaceContainerLowest = Color(0xFF100B0A), surfaceContainerLow = Color(0xFF171211),
+        surfaceContainer = Color(0xFF171211), surfaceContainerHigh = Color(0xFF1D1715),
+        surfaceContainerHighest = Color(0xFF261E1B),
+        outline = Color(0xFF3D322E), outlineVariant = Color(0xFF2C2421),
     )
     "god" -> Dark.copy(
-        primary = Color(0xFFFBBF24), onPrimary = Color(0xFF2A1A00),
-        primaryContainer = Color(0xFF5C4200), onPrimaryContainer = Color(0xFFFEF3C7),
-        background = Color(0xFF0F0C05), surface = Color(0xFF0F0C05),
-        surfaceVariant = Color(0xFF2A2210), onSurfaceVariant = Color(0xFFCFC2A0),
-        surfaceContainer = Color(0xFF18130A), surfaceContainerHigh = Color(0xFF1F190C),
-        surfaceContainerHighest = Color(0xFF282010),
-        outline = Color(0xFF5C4A1E), outlineVariant = Color(0xFF3A2F14),
+        primary = Color(0xFFF2C14E), onPrimary = Color(0xFF2A1D00),
+        primaryContainer = Color(0x29F2C14E), onPrimaryContainer = Color(0xFFFBEFCF),
+        background = Color(0xFF0E0D0A), surface = Color(0xFF0E0D0A),
+        surfaceVariant = Color(0xFF221F18), onSurfaceVariant = Color(0xFFACA690),
+        surfaceContainerLowest = Color(0xFF0E0D0A), surfaceContainerLow = Color(0xFF16150F),
+        surfaceContainer = Color(0xFF16150F), surfaceContainerHigh = Color(0xFF1C1A13),
+        surfaceContainerHighest = Color(0xFF24211A),
+        outline = Color(0xFF3B372B), outlineVariant = Color(0xFF2A271E),
     )
     else -> Dark.copy(
-        primary = Color(0xFFE879F9), onPrimary = Color(0xFF2E0638),
-        primaryContainer = Color(0xFF5B1A72), onPrimaryContainer = Color(0xFFFAE8FF),
-        background = Color(0xFF1A0B26), surface = Color(0xFF1A0B26),
-        surfaceVariant = Color(0xFF34184A), onSurfaceVariant = Color(0xFFC3A9D6),
-        surfaceContainer = Color(0xFF231035), surfaceContainerHigh = Color(0xFF2A143E),
-        surfaceContainerHighest = Color(0xFF331A4A),
-        outline = Color(0xFF5E3A7A), outlineVariant = Color(0xFF3D2452),
+        primary = Color(0xFFD68CF5), onPrimary = Color(0xFF26072F),
+        primaryContainer = Color(0x29D68CF5), onPrimaryContainer = Color(0xFFF3DCFC),
+        background = Color(0xFF0F0D12), surface = Color(0xFF0F0D12),
+        surfaceVariant = Color(0xFF221E28), onSurfaceVariant = Color(0xFFA7A2B0),
+        surfaceContainerLowest = Color(0xFF0F0D12), surfaceContainerLow = Color(0xFF16141A),
+        surfaceContainer = Color(0xFF16141A), surfaceContainerHigh = Color(0xFF1C1921),
+        surfaceContainerHighest = Color(0xFF24212A),
+        outline = Color(0xFF3A3542), outlineVariant = Color(0xFF2A2630),
     )
 }
 
@@ -81,13 +80,18 @@ private val AppTypography = Typography().run {
     )
 }
 
-val Ready = Color(0xFF22C55E)
-val Busy = Color(0xFFF59E0B)
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(16.dp), extraLarge = RoundedCornerShape(22.dp),
+)
+
+val Ready = Color(0xFF34C77B)
+val Busy = Color(0xFFF0A33A)
 val Off = Color(0xFF71717A)
 
 @Composable
 fun ImageGenTheme(mode: String = "sex", content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = modeScheme(mode), typography = AppTypography) {
+    MaterialTheme(colorScheme = modeScheme(mode), typography = AppTypography, shapes = AppShapes) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }

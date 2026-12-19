@@ -96,10 +96,7 @@ fun VideoScreen(vm: AppViewModel) {
         SectionCard("Start image", icon = Icons.Outlined.Image) {
             val start = d.startImage
             if (start == null) {
-                Text("None: the video is made from the prompt alone. To animate a picture, open it in the " +
-                    "Gallery and tap Animate.", style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedButton({ vm.tab = Tab.GALLERY }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.PhotoLibrary, "Pick from the Gallery") }
+                OutlinedButton({ vm.tab = Tab.GALLERY }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.PhotoLibrary, "Animate a picture from the Gallery") }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AsyncImage(

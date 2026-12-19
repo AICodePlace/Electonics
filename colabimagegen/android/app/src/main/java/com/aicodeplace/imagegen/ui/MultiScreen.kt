@@ -68,9 +68,7 @@ fun MultiScreen(vm: AppViewModel) {
                 FilterChip(video, { vm.updateMultiVideo(true) }, label = { IconLabel(Icons.Outlined.Movie, "Videos") })
             }
             val what = if (video) "video clip" else "picture"
-            Text("Write one idea per paragraph, with a blank line between ideas. Each idea goes to Prompt AI, " +
-                "which writes the prompt and picks the model and LoRAs, then the $what is made. It all runs on " +
-                "your server: close the app and come back later, the ${what}s are in the gallery.",
+            Text("One idea per paragraph. Prompt AI writes each prompt, then it runs on the server; the ${what}s land in the Gallery.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             key(video) {
                 TemplatesButton(vm, if (video) "video" else "image") { p, _ -> vm.updateMultiText((if (vm.multiText.isBlank()) "" else vm.multiText.trim() + "\n\n") + p) }

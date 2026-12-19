@@ -43,6 +43,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -91,7 +99,9 @@ fun App(vm: AppViewModel) {
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("ImageGen")
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
+                        ModePicker(vm.mode, vm::selectMode)
+                        Spacer(Modifier.width(6.dp))
                         StatusPill(vm.state, vm.connError != null)
                     }
                 },
@@ -108,7 +118,6 @@ fun App(vm: AppViewModel) {
                     }
                 },
             )
-            ModeSwitch(vm.mode, vm::selectMode)
           }
         },
         bottomBar = {
@@ -159,24 +168,37 @@ fun App(vm: AppViewModel) {
     vm.viewer?.let { (names, index) -> Viewer(vm, names, index) }
 }
 
-/** Sex · BDSM · Horror: picks the LoRAs every tab shows, what Prompt AI writes, and the colours. */
+private val MODE_HINT = mapOf("sex" to "Adult content", "bdsm" to "Kink and bondage", "horror" to "Horror (no stories)", "god" to "Everything, plus Multi")
+
+/** The content mode, as a small menu in the header: it tints the app and picks the LoRAs and checks. */
 @Composable
-fun ModeSwitch(mode: String, onSelect: (String) -> Unit) {
+fun ModePicker(mode: String, onSelect: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(50)).background(c.surfaceVariant).padding(3.dp),
-    ) {
-        MODES.forEach { m ->
-            val on = m == mode
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(50))
-                    .background(if (on) c.primary else Color.Transparent)
-                    .clickable { onSelect(m) }.padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(modeLabel(m), style = MaterialTheme.typography.labelLarge,
-                    color = if (on) c.onPrimary else c.onSurfaceVariant)
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(c.surfaceContainerHigh)
+                .border(1.dp, c.outlineVariant, RoundedCornerShape(50))
+                .clickable { open = true }.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(7.dp).clip(CircleShape).background(c.primary))
+            Spacer(Modifier.width(6.dp))
+            Text(modeLabel(mode), style = MaterialTheme.typography.labelMedium, color = c.onSurface)
+            Icon(Icons.Outlined.ExpandMore, "Change mode", Modifier.size(16.dp), tint = c.onSurfaceVariant)
+        }
+        DropdownMenu(open, { open = false }) {
+            MODES.forEach { m ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(modeLabel(m), style = MaterialTheme.typography.bodyMedium)
+                            MODE_HINT[m]?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant) }
+                        }
+                    },
+                    trailingIcon = { if (m == mode) Icon(Icons.Outlined.Check, null, tint = c.primary) },
+                    onClick = { open = false; onSelect(m) },
+                )
             }
         }
     }
@@ -210,7 +232,7 @@ fun StatusPill(s: ServerState?, offline: Boolean) {
         Spacer(Modifier.width(6.dp))
         Text(
             if (offline) "No server" else if (stuck) "Stuck" else
-                stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" }?.let { " · $it" } ?: ""),
+                stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" && s.state != "ready" }?.let { " · $it" } ?: ""),
             style = MaterialTheme.typography.labelMedium, color = color,
         )
     }

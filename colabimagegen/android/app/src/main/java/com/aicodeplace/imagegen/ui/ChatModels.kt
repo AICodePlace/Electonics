@@ -1,10 +1,22 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -12,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
@@ -24,12 +35,19 @@ import com.aicodeplace.imagegen.core.LlmModel
 fun GpuNeeded(vm: AppViewModel, what: String) {
     val s = vm.state
     if (s?.isReady == true) return
-    SectionCard {
-        Text(if (s?.state == "starting") "The GPU is still starting." else "The GPU is not running: $what needs it.",
+    val starting = s?.state == "starting"
+    val c = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(c.surfaceContainer)
+            .border(1.dp, c.outlineVariant, MaterialTheme.shapes.small)
+            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp).heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (starting) Busy else Off))
+        Spacer(Modifier.width(10.dp))
+        Text(if (starting) "The GPU is starting…" else "The GPU is off", Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium)
-        if (s?.state != "starting") {
-            OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Bolt, "Go to GPU and start it") }
-        }
+        if (!starting) TextButton({ vm.tab = Tab.SESSION }) { IconLabel(Icons.Outlined.Bolt, "Start GPU") }
     }
 }
 

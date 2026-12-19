@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -105,28 +110,22 @@ fun ChatScreen(vm: AppViewModel) {
                         enabled = !vm.replying) { Text(label) }
                 }
             }
+            // One line: model and its state, whether the chat is saved, then the actions as icons.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (vm.chatSavedId != null) "☁ ${savedTitle ?: "Saved chat"} · saves itself" else "Not saved",
-                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SmallAction(Icons.Outlined.FolderOpen, "Saved chats", !vm.replying) { vm.refreshSavedChats(); sessions = true }
-                SmallAction(Icons.Outlined.AddComment, "New chat", !vm.replying && vm.chatMessages.isNotEmpty()) { confirmClear = true }
-            }
-            GpuNeeded(vm, "the chat")
-            // Model: a one-line summary, unfolds to pick, start and stop.
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (m?.isReady == true) Ready else Off))
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    (m?.name ?: "No chat model") + " · " + (m?.let { llmStateText(it) } ?: ""),
-                    Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                    color = if (m?.isReady == true) Ready else MaterialTheme.colorScheme.onSurfaceVariant,
+                    (m?.name ?: "No chat model") + (if (m != null && !m.isReady) " · " + llmStateText(m) else "") +
+                        " · " + (if (vm.chatSavedId != null) "☁ ${savedTitle ?: "Saved chat"}" else "not saved"),
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                IconButton({ vm.refreshSavedChats(); sessions = true }, enabled = !vm.replying) { Icon(Icons.Outlined.FolderOpen, "Saved chats") }
+                IconButton({ confirmClear = true }, enabled = !vm.replying && vm.chatMessages.isNotEmpty()) { Icon(Icons.Outlined.AddComment, "New chat") }
                 IconButton({ vm.showSettings = true }) { Icon(Icons.Outlined.Settings, "Chat model (Settings)") }
             }
-            if (plain) {
-                Text("Plain chat: only your messages and the replies go to the model, no character, names or " +
-                    "instructions.", style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
+            GpuNeeded(vm, "the chat")
+            if (!plain) Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                     Picker("Character", c, vm.characters, enabled = !vm.replying, text = { it?.name ?: "" }) {
                         if (it != null) vm.selectCharacter(it.id)
@@ -154,9 +153,8 @@ fun ChatScreen(vm: AppViewModel) {
                 Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (m != null && !m.isReady && !vm.replying) Text("${m.name} starts by itself when you send (the first time in a GPU " +
-            "session it downloads: a few minutes). Pictures being made finish first.",
-            Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
+        if (m != null && !m.isReady && !vm.replying) Text("The model starts by itself when you send.",
+            Modifier.padding(horizontal = 14.dp), style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             SmallAction(Icons.Outlined.Refresh, "Again",
