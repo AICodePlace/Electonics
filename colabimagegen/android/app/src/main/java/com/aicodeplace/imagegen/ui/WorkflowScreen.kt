@@ -67,6 +67,7 @@ private val SHAPES = listOf("portrait" to "Portrait", "landscape" to "Landscape"
 @Composable
 fun WorkflowScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadWorkflow() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.flushWorkflow() } }
     val last = vm.wfRuns.firstOrNull()
     LaunchedEffect(last?.id, last?.status) {
         while (last?.running == true) { delay(4000); vm.refreshWorkflows() }

@@ -54,6 +54,9 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
+/** Saves that must finish even when the app's screen is closed. */
+private val WF_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
 enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, GALLERY, LIBRARY, CAST, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
@@ -1678,10 +1681,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var wfRuns by mutableStateOf(listOf<com.aicodeplace.imagegen.core.WfRun>())
         private set
     private var wfSave: kotlinx.coroutines.Job? = null
+    /** A change not yet on the server (it is already in the phone's copy). */
+    private var wfPending: com.aicodeplace.imagegen.core.WfDraft? = null
 
+    private fun wfLocal(): com.aicodeplace.imagegen.core.WfDraft? = prefs.getString("wf_draft", null)?.let {
+        runCatching { com.aicodeplace.imagegen.core.WfDraft.parse(org.json.JSONObject(it)) }.getOrNull() }
+
+    /** The lists from the server; a change not sent yet wins, and with no server the phone's copy is used. */
     fun loadWorkflow() = viewModelScope.launch {
-        wfDraft = try { call { it.workflowDraft() } } catch (e: Exception) { say(errorText(e)); com.aicodeplace.imagegen.core.WfDraft() }
+        val pending = wfPending
+        if (pending != null) { wfDraft = pending; flushWorkflow() } else {
+            wfDraft = try { call { it.workflowDraft() }.also { d ->
+                prefs.edit().putString("wf_draft", d.toJson().toString()).apply() }
+            } catch (e: Exception) {
+                say("Showing the copy on this phone: ${errorText(e)}")
+                wfLocal() ?: com.aicodeplace.imagegen.core.WfDraft()
+            }
+        }
         refreshWorkflows(); loadAlbums()
+    }
+
+    /** Sends a change not yet on the server now (leaving the app); it finishes even if the screen goes. */
+    fun flushWorkflow() {
+        val d = wfPending ?: return
+        val c = client ?: return
+        wfSave?.cancel()
+        WF_SCOPE.launch {
+            runCatching { c.saveWorkflowDraft(d) }.onSuccess { if (wfPending === d) wfPending = null }
+        }
     }
 
     fun refreshWorkflows() = viewModelScope.launch { runCatching { wfRuns = call { it.workflows() } } }
@@ -1689,8 +1716,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The lists are saved on the server a moment after each change (the web app shows the same). */
     fun updateWorkflow(d: com.aicodeplace.imagegen.core.WfDraft) {
         wfDraft = d
+        wfPending = d
+        prefs.edit().putString("wf_draft", d.toJson().toString()).apply()  // kept on the phone at once
         wfSave?.cancel()
-        wfSave = viewModelScope.launch { kotlinx.coroutines.delay(600); runCatching { call { it.saveWorkflowDraft(d) } } }
+        wfSave = viewModelScope.launch {
+            kotlinx.coroutines.delay(400)
+            runCatching { call { it.saveWorkflowDraft(d) } }.onSuccess { if (wfPending === d) wfPending = null }
+        }
     }
 
     fun runWorkflow(stories: List<String>, images: List<com.aicodeplace.imagegen.core.WfImage>, autoGpu: Boolean) = action {

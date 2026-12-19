@@ -47,7 +47,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStart() { super.onStart(); lock.onStart() }
-    override fun onStop() { super.onStop(); lock.onStop() }
+    override fun onStop() { super.onStop(); lock.onStop(); vm.flushWorkflow() }
 }
 
 @androidx.compose.runtime.Composable

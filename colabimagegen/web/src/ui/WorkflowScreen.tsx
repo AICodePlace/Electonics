@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Images, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
 import { WfDraft, WfImage, WfRun, familyLabel, familyOf, imageModelsIn, lorasFor } from "../api";
 import { A, call, errorText, say, useApp } from "../store";
@@ -10,6 +10,27 @@ const SHAPES: [string, string][] = [["portrait", "Portrait"], ["landscape", "Lan
 const paragraphs = (t: string) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
 const running = (r?: WfRun | null) => r?.status === "running";
 
+// The lists are kept in this browser at once and sent to the server a moment later, or right away when you
+// leave the tab or close the page; a change not sent yet wins over the server's copy.
+const LOCAL = "imagegen.wf_draft";
+let pending: WfDraft | null = null;
+let timer: number | undefined;
+const local = (): WfDraft | null => { try { const t = localStorage.getItem(LOCAL); return t ? (JSON.parse(t) as WfDraft) : null; } catch { return null; } };
+function flush() {
+  window.clearTimeout(timer);
+  const d = pending;
+  if (!d) return;
+  call((c) => c.saveWorkflowDraft(d)).then(() => { if (pending === d) pending = null; }).catch(() => {});
+}
+function keep(d: WfDraft) {
+  pending = d;
+  try { localStorage.setItem(LOCAL, JSON.stringify(d)); } catch { /* full */ }
+  window.clearTimeout(timer);
+  timer = window.setTimeout(flush, 400);
+}
+window.addEventListener("pagehide", flush);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+
 /** Workflow: story ideas (one per paragraph), then picture sets, run one after the other on the server.
  *  The lists are kept on the server, so the phone shows the same. */
 export function WorkflowScreen() {
@@ -19,15 +40,18 @@ export function WorkflowScreen() {
   const [runs, setRuns] = useState<WfRun[]>([]);
   const [editing, setEditing] = useState<{ index: number; item: WfImage } | null>(null);
   const [busy, setBusy] = useState(false);
-  const saveTimer = useRef<number>();
   const stories = mode !== "horror";  // no stories in horror mode
 
   const loadRuns = () => call((c) => c.workflows()).then(setRuns).catch(() => {});
   useEffect(() => {
     if (!client) return;
-    call((c) => c.workflowDraft()).then(setD).catch((e) => { setD(EMPTY); say(errorText(e)); });
+    if (pending) { setD(pending); flush(); } else {
+      call((c) => c.workflowDraft()).then((x) => { setD(x); try { localStorage.setItem(LOCAL, JSON.stringify(x)); } catch { /* full */ } })
+        .catch((e) => { setD(local() ?? EMPTY); say("Showing the copy in this browser: " + errorText(e)); });
+    }
     loadRuns();
     A.loadAlbums();
+    return flush;  // leaving the tab sends what is not saved yet
   }, [client]);
   const last = runs[0] ?? null;
   useEffect(() => {
@@ -36,11 +60,7 @@ export function WorkflowScreen() {
     return () => window.clearInterval(t);
   }, [last?.id, last?.status]);
 
-  const update = (n: WfDraft) => {
-    setD(n);
-    window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => call((c) => c.saveWorkflowDraft(n)).catch(() => {}), 600);
-  };
+  const update = (n: WfDraft) => { setD(n); keep(n); };
   if (!d) return <div className="page"><p className="muted">Loading…</p></div>;
 
   const ideas = stories && d.stories_on ? paragraphs(d.stories) : [];
