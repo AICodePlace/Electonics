@@ -50,7 +50,21 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Spacer(Modifier.height(24.dp))
-            Text("ImageGen", style = MaterialTheme.typography.headlineSmall)
+            if (vm.client != null) {
+                Text("Settings", style = MaterialTheme.typography.headlineSmall)
+                Text("AI models", style = MaterialTheme.typography.titleMedium)
+                Text("Models start and stop by themselves. A big chat model needs the whole GPU, so pictures and videos " +
+                    "wait until a story or chat reply is finished, and a chat or story waits until the pictures being made " +
+                    "are done; then the right model is loaded and the other one unloaded. The first start in a GPU " +
+                    "session also downloads the model (a few minutes).",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LlmModelCard(vm, "Chat and story model", vm.llmsFor("chat"), vm.currentChatModel,
+                    "Writes the chat replies and the stories. Uses the whole GPU while it is loaded.") { vm.selectChatModel(it) }
+                LlmModelCard(vm, "Prompt AI model", vm.llmsFor("prompt"), vm.currentPromptModel,
+                    "Writes the prompts (Prompt AI, Multi, Illustrate, Cover). Small enough to run beside images and " +
+                        "videos; the bigger one writes better prompts.") { vm.updateAi(model = it) }
+                Text("Connection", style = MaterialTheme.typography.titleMedium)
+            } else Text("ImageGen", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "Connect to the ImageGen server you installed on your Ubuntu machine. " +
                     "install.sh printed the address and key at the end (they are also in /etc/colabimggen.env).",

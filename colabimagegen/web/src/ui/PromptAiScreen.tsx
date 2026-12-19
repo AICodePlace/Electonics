@@ -1,8 +1,8 @@
 import { useEffect } from "react";
-import { BookOpen, Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, PenLine, Play, RefreshCw, Sparkles, Square, Wand2, X } from "lucide-react";
+import { BookOpen, Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, PenLine, Play, RefreshCw, Sparkles, Settings, Square, Wand2, X } from "lucide-react";
 import { useApp, A, currentPromptModel, say } from "../store";
 import { isReady, planRunning } from "../api";
-import { Btn, Card, Chip, Chips, Field, GpuNeeded, LlmModelCard, Progress, Slider, Switch } from "./common";
+import { Btn, Card, Chip, Chips, Field, GpuNeeded, IconBtn, Progress, Slider, Switch, llmStateText } from "./common";
 import { cap } from "./CreateScreen";
 
 /** Prompt AI: describe an idea, get a finished prompt with the right model and LoRAs, sent to Create or Video. */
@@ -19,9 +19,7 @@ export function PromptAiScreen() {
         {stories && <button role="tab" className={sub === "story" ? "on" : ""} onClick={() => A.updateCx({ aiTab: "story" })}><BookOpen size={18} />Story</button>}
       </div>
       {sub === "complex" ? <ComplexPrompt /> : sub === "story" ? <StoryPrompt /> : <SimplePrompt />}
-      <LlmModelCard title="Prompt model" models={(st.state?.llms ?? []).filter((m) => m.role === "prompt")} current={currentPromptModel(st)}
-        note="Small enough to run beside images and videos. It loads by itself the first time you write a prompt (a few minutes); Stop frees its GPU memory. The bigger one writes better prompts."
-        onPick={(n) => A.updateAi({ aiModel: n })} />
+      <ModelLine />
     </div>
   );
 }
@@ -174,5 +172,17 @@ function SimplePrompt() {
       )}
       <div><Btn kind="text" icon={Eraser} onClick={() => A.updateAi({ aiIdea: "" })}>Clear the idea</Btn></div>
     </>
+  );
+}
+
+/** The prompt model in one line; it is picked, started and stopped in Settings → Models. */
+function ModelLine() {
+  const m = useApp((x) => currentPromptModel(x));
+  if (!m) return null;
+  return (
+    <div className="row nowrap">
+      <span className="small grow ellipsis muted">Prompt model: {m.name} · {llmStateText(m)}{m.state === "off" ? " (loads by itself)" : ""}</span>
+      <IconBtn icon={Settings} label="Prompt model (Settings)" onClick={() => A.setPage("settings")} />
+    </div>
   );
 }

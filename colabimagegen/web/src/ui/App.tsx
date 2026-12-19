@@ -3,7 +3,7 @@ import { Bell, BookOpen, FolderOpen, Lightbulb, MessagesSquare, Search, Settings
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel } from "../api";
 import { IconBtn } from "./common";
-import { SetupScreen } from "./SetupScreen";
+import { SettingsScreen, SetupScreen } from "./SetupScreen";
 import { SessionScreen } from "./SessionScreen";
 import { CreateScreen } from "./CreateScreen";
 import { VideoScreen } from "./VideoScreen";
@@ -46,7 +46,8 @@ export function App() {
 
   const toasts = <div className="toasts">{messages.map((m) => <div key={m.id} className="toast">{m.text}</div>)}</div>;
 
-  if (page === "settings" || !client) return <div className="app"><div className="content"><SetupScreen /></div>{toasts}</div>;
+  if (!client) return <div className="app"><div className="content"><SetupScreen /></div>{toasts}</div>;
+  if (page === "settings") return <div className="app"><SettingsScreen />{toasts}</div>;
   if (page === "search") return <div className="app"><SearchScreen />{toasts}</div>;
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
@@ -65,7 +66,7 @@ export function App() {
           <IconBtn icon={Bell} label="Events" onClick={() => A.setTab("EVENTS")} />
           {unseenProblems > 0 && <span className="badge">{unseenProblems > 99 ? "99+" : unseenProblems}</span>}
         </span>
-        <IconBtn icon={Settings} label="Server settings" onClick={() => A.setPage("settings")} />
+        <IconBtn icon={Settings} label="Settings" onClick={() => A.setPage("settings")} />
       </header>
       <div className="mode-switch">
         {MODES.map((m) => <button key={m} className={m === mode ? "on" : ""} onClick={() => A.selectMode(m)}>{modeLabel(m)}</button>)}

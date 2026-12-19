@@ -39,7 +39,7 @@ export function StoryScreen() {
         <span className="small">Length</span>
         <Chips>{STORY_LENGTHS.map(([id, label]) => <Chip key={id} on={st.storyLength === id} onClick={() => A.updateStory("storyLength", id)}>{label}</Chip>)}</Chips>
         {len && <p className="small muted">About {len[2].toLocaleString()} words. Longer stories take longer: a Long one can take 20–40 minutes on a T4.</p>}
-        {chat && <p className="small muted">Writer: {chat.name}{llmReady(chat) ? " (ready)" : " (starts by itself; change it on the Chat tab)"}. It uses the whole GPU while it writes.</p>}
+        {chat && <p className="small muted">Writer: {chat.name}{llmReady(chat) ? " (ready)" : " (starts by itself; change it in Settings)"}. It uses the whole GPU while it writes: pictures asked meanwhile wait for it.</p>}
         <Btn full icon={Sparkles} disabled={!isReady(st.state) || !filled || !!running || st.actionBusy} onClick={() => A.startStory()}>
           {running ? "A story is being written" : "Create the story"}
         </Btn>

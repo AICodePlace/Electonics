@@ -1184,9 +1184,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val c = character
         if (c == null && !plain) return
         val m = currentChatModel ?: return say("There is no chat model on the server.")
-        if (!m.isReady) return say("Start ${m.name} first.")
-        if (replying) return
-        replying = true; replyText = ""; replyStatus = "writing"
+        if (replying) return  // a model that is off starts by itself on the server (after any pictures being made)
+        replying = true; replyText = ""; replyStatus = if (m.isReady) "writing" else "starting ${m.name}"
         viewModelScope.launch {
             try {
                 // Plain chat: only the conversation goes to the model (no system prompt, names or first message).
@@ -1202,7 +1201,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     delay(1_200)
                     val j = patient({ replyStatus = it }) { it.chatJob(id) }
                     replyText = j.text
-                    replyStatus = "writing"
+                    replyStatus = when {
+                        j.status == "running" && j.text.isNotEmpty() -> "writing"
+                        j.progress.isNotBlank() -> j.progress
+                        j.status == "running" -> "writing"
+                        else -> replyStatus
+                    }
                     if (j.isDone) {
                         if (j.status == "error") say(j.error ?: "The reply failed.")
                         else if (j.text.isNotBlank()) setChat(history + ChatMsg("assistant", j.text.trim()))

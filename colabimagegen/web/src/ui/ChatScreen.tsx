@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, ChevronUp, Cloud, CloudUpload, FileDown, FileUp, FolderOpen, MessageSquarePlus, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
+import { BookOpen, Cloud, CloudUpload, FileDown, FileUp, FolderOpen, MessageSquarePlus, Pencil, Plus, RefreshCw, Send, Settings, Trash2, Undo2 } from "lucide-react";
 import { useApp, A, currentChatModel, currentCharacter } from "../store";
-import { ChatMsg, SavedChatInfo, llmBusy, llmReady } from "../api";
+import { ChatMsg, SavedChatInfo, llmReady } from "../api";
 import { Character, newId } from "../characters";
 import { fmtDay } from "./MultiScreen";
-import { Btn, Dialog, Field, GpuNeeded, IconBtn, LlmModelCard, Picker, Progress, SmallAction, llmStateText } from "./common";
+import { Btn, Dialog, Field, GpuNeeded, IconBtn, Picker, Progress, SmallAction, llmStateText } from "./common";
 
 /** Roleplay chat with a character, run by the big chat model (which has the GPU to itself). */
 export function ChatScreen() {
   const st = useApp();
   const m = currentChatModel(st);
   const c = currentCharacter(st);
-  const [showModel, setShowModel] = useState(!m || !llmReady(m));
   const [editing, setEditing] = useState<Character | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [input, setInput] = useState("");
@@ -30,9 +29,8 @@ export function ChatScreen() {
   shown.push(...st.chatMessages);
   if (st.replying) shown.push({ role: "assistant", content: st.replyText || "…" });
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [shown.length, st.replyText.length]);
-  useEffect(() => { if (m && llmReady(m)) setShowModel(false); }, [m?.name, m?.state]); // eslint-disable-line react-hooks/exhaustive-deps
   const ready = !!m && llmReady(m);
-  const send = () => { if (!ready || st.replying) return; A.sendChat(input); setInput(""); };
+  const send = () => { if (!m || st.replying) return; A.sendChat(input); setInput(""); };
 
   return (
     <div className="chat-page">
@@ -51,15 +49,8 @@ export function ChatScreen() {
         <GpuNeeded what="the chat" />
         <div className="row nowrap">
           <span className={"label grow ellipsis " + (ready ? "ok" : "muted")}>{(m?.name ?? "No chat model") + " · " + (m ? llmStateText(m) : "")}</span>
-          <IconBtn icon={showModel ? ChevronUp : ChevronDown} label="Chat model" onClick={() => setShowModel(!showModel)} />
+          <IconBtn icon={Settings} label="Chat model (Settings)" onClick={() => A.setPage("settings")} />
         </div>
-        {(showModel || (m && llmBusy(m))) && (
-          <div style={{ maxHeight: 320, overflowY: "auto" }}>
-            <LlmModelCard title="Chat model" models={(st.state?.llms ?? []).filter((x) => x.role === "chat")} current={m}
-              note="Uses the whole GPU: images and videos wait until you stop it. The first start in a GPU session downloads it (a few minutes)."
-              onPick={A.selectChatModel} />
-          </div>
-        )}
         {plain ? <p className="tiny muted">Plain chat: only your messages and the replies go to the model, no character, names or instructions.</p> :
         <div className="row nowrap">
           <div className="grow"><Picker label="Character" value={c} options={st.characters} disabled={st.replying} text={(x) => x?.name ?? ""} onPick={(x) => x && A.selectCharacter(x.id)} /></div>
@@ -77,7 +68,7 @@ export function ChatScreen() {
         ))}
       </div>
       {st.replying && <><Progress /><p className="tiny muted" style={{ padding: "0 12px" }}>{`${them} is ${st.replyStatus || "writing"}…`.replace("……", "…")}</p></>}
-      {!ready && <p className="small muted" style={{ padding: "0 12px" }}>Start the chat model (click its name above) to talk.</p>}
+      {!ready && !st.replying && m && <p className="small muted" style={{ padding: "0 12px" }}>{m.name} starts by itself when you send (the first time in a GPU session it downloads: a few minutes). Pictures being made finish first.</p>}
       <div className="row nowrap" style={{ justifyContent: "space-evenly", padding: "0 4px" }}>
         <SmallAction icon={RefreshCw} label="Again" disabled={st.replying || st.chatMessages[st.chatMessages.length - 1]?.role !== "assistant"} onClick={() => A.regenerate()} />
         <SmallAction icon={Undo2} label="Undo" disabled={st.replying || !st.chatMessages.length} onClick={() => A.undoChat()} />
@@ -92,7 +83,7 @@ export function ChatScreen() {
           <textarea rows={2} value={input} placeholder={plain ? "Message. Enter sends, Shift+Enter: new line" : `Message ${c?.name ?? ""} (empty: let them go on). Enter sends, Shift+Enter: new line`}
             onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         </div>
-        <IconBtn icon={Send} label="Send" disabled={!ready || st.replying} onClick={send} />
+        <IconBtn icon={Send} label="Send" disabled={!m || st.replying} onClick={send} />
       </div>
       {editing && <CharacterDialog start={editing} onClose={() => setEditing(null)} />}
       {toStory && (

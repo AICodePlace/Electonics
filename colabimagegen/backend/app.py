@@ -42,6 +42,8 @@ import favs  # noqa: E402
 import jsonstore  # noqa: E402
 import rules  # noqa: E402
 import train  # noqa: E402
+import gpu_turns  # noqa: E402
+import contextlib  # noqa: E402
 from catalog import family_of  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
@@ -317,16 +319,19 @@ class Backend:
             if not video:
                 event("info", "job", f"Generating {n} image{'s' if n != 1 else ''}"
                                      f"{' with ' + params['model'] if params.get('model') else ''}")
-            LINK.wait_ready(job)
-            params["client_id"] = jid  # the VM ignores a resend of the same job
-            r = send_to_vm("POST", "/generate", params, "Sending the job")
-            if "job" not in r:
-                raise RuntimeError(r.get("detail") or "The GPU refused the job.")
-            job["sent"] = True
-            j = LINK.follow(r["job"], "jobs", job, on_update=lambda j, snap: job.update(
-                status="running" if j["status"] == "running" else job["status"],
-                progress=(f"in the GPU queue ({j['position']} to go)" if j["status"] == "queued" else
-                          (snap["status"].get("status") or "working"))))
+            note = lambda t: job.update(progress=t)  # noqa: E731
+            with TURNS.use("pictures", note=note):  # waits for a story or chat on the big chat model
+                _unload_chat_model(note)
+                LINK.wait_ready(job)
+                params["client_id"] = jid  # the VM ignores a resend of the same job
+                r = send_to_vm("POST", "/generate", params, "Sending the job")
+                if "job" not in r:
+                    raise RuntimeError(r.get("detail") or "The GPU refused the job.")
+                job["sent"] = True
+                j = LINK.follow(r["job"], "jobs", job, on_update=lambda j, snap: job.update(
+                    status="running" if j["status"] == "running" else job["status"],
+                    progress=(f"in the GPU queue ({j['position']} to go)" if j["status"] == "queued" else
+                              (snap["status"].get("status") or "working"))))
             if j["status"] != "done":
                 raise RuntimeError(j.get("error") or "The job was lost (did the GPU restart?).")
             job["progress"] = "downloading"
@@ -1014,9 +1019,6 @@ def _story_writer(name):
         name = next((n for n, m in llms.items() if m["state"] == "ready"), None) or next(iter(llms), None)
     if not name:
         raise HTTPException(400, "There is no chat model on the server.")
-    excl = (B.remote.get("llm") or {}).get("exclusive")
-    if excl and excl != name:
-        raise HTTPException(409, f"{excl} is using the whole GPU: pick it, or stop it in the Chat tab first.")
     if any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()):
         raise HTTPException(409, "A story is already being written: wait for it or cancel it.")
     return name
@@ -1140,12 +1142,84 @@ def _llm_state(name):
     return next((m for m in llm_view() if m["name"] == name), {}).get("state", "off")
 
 
+# ---- whose turn on the GPU: a big chat model (stories, roleplay) or pictures + Prompt AI (see gpu_turns.py)
+TURNS = gpu_turns.Turns()
+
+
+def _is_big(name):
+    """An "exclusive" chat model: it needs the whole GPU (no image model, no other chat model beside it)."""
+    return any(m["name"] == name and m["exclusive"] for m in llm_view({}))
+
+
+def _big_loaded():
+    """The big chat model on the GPU (loaded or loading), if any."""
+    excl = (B.remote.get("llm") or {}).get("exclusive")
+    if excl:
+        return excl
+    return next((m["name"] for m in llm_view() if m["exclusive"] and m["state"] not in ("off", "error")), None)
+
+
+def _stop_llm(name, note=None):
+    if note:
+        note(f"unloading {name}")
+    event("info", "chat", f"Unloading {name} to make room on the GPU")
+    send_to_vm("POST", "/llm/stop", {"name": name}, "Stopping the chat model")
+    _llm_mark(name, "off")
+    vm = B.remote.get("llm") or {}
+    if vm.get("exclusive") == name:
+        vm["exclusive"] = None
+
+
+def _unload_chat_model(note=None):
+    """In the pictures' turn: stop a big chat model so images, videos and Prompt AI can use the GPU."""
+    name = _big_loaded()
+    if name:
+        _stop_llm(name, note)
+
+
+def _load_chat_model(name, note=None, cancelled=None):
+    """In the chat turn: make `name` ready. Another big chat model is stopped first; starting a big one frees
+    the GPU of the image model (the VM does that)."""
+    if _llm_state(name) == "ready":
+        return
+    other = _big_loaded()
+    if other and other != name:
+        _stop_llm(other, note)
+    if note:
+        note(f"starting {name}")
+    _llm_mark(name, "starting")
+    event("info", "chat", f"Starting chat model {name}")
+    r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
+    if r.get("detail"):
+        raise RuntimeError(r["detail"])
+    end = time.time() + 30 * 60
+    while time.time() < end:
+        if cancelled and cancelled():
+            return
+        m = next((m for m in llm_view() if m["name"] == name), {})
+        if m.get("state") == "ready":
+            return
+        if m.get("state") == "error":
+            raise RuntimeError(m.get("error") or f"{name} did not start.")
+        if note:
+            note(m.get("progress") or f"starting {name}")
+        B.last_activity = time.time()
+        time.sleep(3)
+    raise RuntimeError(f"{name} did not start in 30 minutes.")
+
+
 def _run_story(sid, more=None):
     """Writes a new story, or with `more` ({words, notes}) continues one from where its text stops."""
     s = STORIES[sid]
+    turn = contextlib.ExitStack()
     try:
         name = s["model"]
+        # The story keeps the GPU's chat turn from its first part to its last: pictures asked meanwhile wait.
+        turn.enter_context(TURNS.use("chat", note=lambda t: s.update(progress=t), cancelled=lambda: s["cancel"]))
         if _llm_state(name) != "ready":
+            other = _big_loaded()
+            if other and other != name:
+                _stop_llm(other, lambda t: s.update(progress=t))
             s.update(status="starting", progress=f"starting {name}")
             _llm_mark(name, "starting")
             r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
@@ -1228,6 +1302,7 @@ def _run_story(sid, more=None):
         s.update(status="error", progress="", error=str(e)[:300])
         event("error", "chat", f"Story failed: {e}")
     finally:
+        turn.close()
         _save_stories()
 
 
@@ -1505,16 +1580,25 @@ def llm_start(body: dict = Body(...)):
     _need_gpu()
     name = body["model"]
     _llm_known(name)
-    excl = (B.remote.get("llm") or {}).get("exclusive")
-    if excl and excl != name:
-        raise HTTPException(409, f"{excl} is using the whole GPU: stop it in the Chat tab first.")
-    _llm_mark(name, "starting")
+    _llm_mark(name, "starting", "waiting for the GPU" if TURNS.busy("pictures" if _is_big(name) else "chat") else "")
     B.last_activity = time.time()
 
     def go():
-        r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
-        if r.get("state") == "error" or r.get("detail"):
-            event("error", "chat", f"{name} did not start: {r.get('error') or r.get('detail')}")
+        # Waits its turn: a big chat model starts once the pictures are done (and frees the GPU of the image
+        # model); Prompt AI starts once a story or chat on a big chat model is done (and that one is stopped).
+        try:
+            big = _is_big(name)
+            with TURNS.use("chat" if big else "pictures"):
+                if big:
+                    _load_chat_model(name)
+                else:
+                    _unload_chat_model()
+                    r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
+                    if r.get("state") == "error" or r.get("detail"):
+                        raise RuntimeError(r.get("error") or r.get("detail"))
+        except Exception as e:
+            _llm_mark(name, "error")
+            event("error", "chat", f"{name} did not start: {e}")
     background(go, f"Starting {name}")
     event("info", "chat", f"Starting chat model {name}")
     return {"models": llm_view()}
@@ -1754,7 +1838,16 @@ LINK = VMLink()
 
 def _run_chat(jid, name, messages, options, fmt, after=None):
     job = CHAT_JOBS[jid]
+    turn = contextlib.ExitStack()
     try:
+        note = lambda t: job.update(progress=t)  # noqa: E731
+        big = _is_big(name)
+        turn.enter_context(TURNS.use("chat" if big else "pictures", note=note))
+        if big:
+            _load_chat_model(name, note)
+        else:
+            _unload_chat_model(note)  # Prompt AI shares the GPU with pictures, not with a big chat model
+        job["progress"] = ""
         LINK.wait_ready(job)
         r = send_to_vm("POST", "/llm/chat", {"name": name, "messages": messages, "options": options,
                                              "format": fmt, "client_id": jid}, "Sending the message")
@@ -1777,6 +1870,8 @@ def _run_chat(jid, name, messages, options, fmt, after=None):
     except Exception as e:
         traceback.print_exc()
         job.update(status="error", error=str(e))
+    finally:
+        turn.close()
 
 
 def _start_chat(name, messages, options=None, fmt=None, after=None):
@@ -2134,7 +2229,7 @@ def start_train(tid: str, request: Request, body: dict = Body(default={})):
         raise HTTPException(409, "The GPU is busy (a picture, video, Multi run or story): wait for it first, "
                                  "or train on a GPU of its own.")
     if gpu == "main" and (B.remote.get("llm") or {}).get("exclusive"):
-        raise HTTPException(409, "A chat model is using the whole GPU: stop it in the Chat tab first.")
+        raise HTTPException(409, "A chat model is using the whole GPU: stop it in Settings → Models first.")
     _train_check(j)
     proto = request.headers.get("x-forwarded-proto") or request.url.scheme
     host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc

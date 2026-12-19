@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,7 +71,6 @@ import com.aicodeplace.imagegen.core.ChatMsg
 fun ChatScreen(vm: AppViewModel) {
     val m = vm.currentChatModel
     val c = vm.character
-    var showModel by remember { mutableStateOf(m?.isReady != true) }
     var editing by remember { mutableStateOf<Character?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
@@ -96,7 +96,6 @@ fun ChatScreen(vm: AppViewModel) {
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) vm.exportChat(context, uri)
     }
-    LaunchedEffect(m?.name, m?.isReady) { if (m?.isReady == true) showModel = false }
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -121,16 +120,7 @@ fun ChatScreen(vm: AppViewModel) {
                     Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 1,
                     color = if (m?.isReady == true) Ready else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                IconButton({ showModel = !showModel }) {
-                    Icon(if (showModel) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, "Chat model")
-                }
-            }
-            if (showModel || m?.isBusy == true) Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-                LlmModelCard(
-                    vm, "Chat model", vm.llmsFor("chat"), m,
-                    "Uses the whole GPU: images and videos wait until you stop it. The first start in a " +
-                        "GPU session downloads it (a few minutes).",
-                ) { vm.selectChatModel(it) }
+                IconButton({ vm.showSettings = true }) { Icon(Icons.Outlined.Settings, "Chat model (Settings)") }
             }
             if (plain) {
                 Text("Plain chat: only your messages and the replies go to the model, no character, names or " +
@@ -164,7 +154,8 @@ fun ChatScreen(vm: AppViewModel) {
                 Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (m?.isReady != true) Text("Start the chat model (tap its name above) to talk.",
+        if (m != null && !m.isReady && !vm.replying) Text("${m.name} starts by itself when you send (the first time in a GPU " +
+            "session it downloads: a few minutes). Pictures being made finish first.",
             Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -185,7 +176,7 @@ fun ChatScreen(vm: AppViewModel) {
                 placeholder = { Text(if (plain) "Message" else "Message ${c?.name ?: ""} (empty: let them go on)") })
             IconButton(
                 { vm.sendChat(input); input = "" },
-                enabled = m?.isReady == true && !vm.replying,
+                enabled = m != null && !vm.replying,
             ) { Icon(Icons.AutoMirrored.Outlined.Send, "Send") }
         }
     }

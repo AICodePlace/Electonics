@@ -1024,9 +1024,8 @@ function reply(history: ChatMsg[]) {
   if (!c && !plain) return;
   const m = currentChatModel();
   if (!m) return say("There is no chat model on the server.");
-  if (!llmReady(m)) return say(`Start ${m.name} first.`);
-  if (get().replying) return;
-  set({ replying: true, replyText: "", replyStatus: "writing" });
+  if (get().replying) return;  // a model that is off starts by itself on the server (after any pictures being made)
+  set({ replying: true, replyText: "", replyStatus: llmReady(m) ? "writing" : `starting ${m.name}` });
   (async () => {
     try {
       // Plain chat: only the conversation goes to the model (no system prompt, names or first message).
@@ -1040,7 +1039,7 @@ function reply(history: ChatMsg[]) {
       for (;;) {
         await sleep(1200);
         const j = await patient((t) => set({ replyStatus: t }), (cl) => cl.chatJob(id));
-        set({ replyText: j.text, replyStatus: "writing" });
+        set({ replyText: j.text, replyStatus: j.status === "running" && j.text ? "writing" : j.progress || (j.status === "running" ? "writing" : get().replyStatus) });
         if (chatDone(j)) {
           if (j.status === "error") say(j.error ?? "The reply failed.");
           else if (j.text.trim()) setChat([...history, { role: "assistant", content: j.text.trim() }]);

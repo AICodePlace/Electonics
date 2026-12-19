@@ -194,7 +194,7 @@ Then the story has exactly those parts (2 to 12), in that order, and each part w
 A short story gets longer if needed, so each part has at least 350 words. Text before "1." is kept as the
 setting.
 
-The story writer uses the chat model picked on the Chat tab:
+The story writer uses the chat model picked in **Settings → AI models**:
 - **Rocinante 12B** fits a T4;
 - **Cydonia 24B** needs an L4 or bigger.
 
@@ -303,9 +303,12 @@ Chat models are listed in `config.json` → `llms`:
 - `ctx` and `size_gb`.
 
 An exclusive model (Cydonia, Forgotten-Safeword, Rocinante) unloads the image model, and images and videos wait until it is
-stopped (Chat tab → **Stop and unload**). Prompt models run next to the image model.
+stopped (Settings → AI models → **Stop and unload**, or by itself when pictures need the GPU). Prompt models run next to the image model.
 
-> Before a Multi run, stop the chat models: Prompt AI can't start while one holds the GPU.
+> Models start and stop by themselves (Settings → AI models shows them, and can still start or stop one). A big chat model
+> needs the whole GPU: pictures, videos and Prompt AI asked while a story or a chat reply is being written wait for it,
+> then it is unloaded; a chat or story asked while pictures are being made waits for them, then the chat model is loaded.
+> Work waits in the order it was asked.
 
 ## 7. Rules & keywords
 
@@ -357,7 +360,7 @@ colab sessions                                        # Colab VMs on the account
 | symptom | cause and fix |
 |---|---|
 | "Colab refused the session … HTTP 503" | Google has no free GPU of that type. Try T4, or try again later. Out of compute units shows a different message (check with `colab usage`). |
-| Story or Multi error: "… is using the whole GPU" | A chat model is loaded. Stop it on the Chat tab. |
+| A picture says "waiting for the chat model to finish" | A story or chat reply is being written on the big chat model; the picture starts by itself when it is done. |
 | Story refused: `remove "…"` | A word matched a content check. Rephrase without it (see [CHECKS.md](CHECKS.md)). |
 | Cydonia very slow or fails on a T4 | It needs about 15 GB plus room for the text. Use Rocinante on a T4, or an L4. |
 | Stuck Colab call | GPU tab → **Cancel stuck call**. The next call usually works. |

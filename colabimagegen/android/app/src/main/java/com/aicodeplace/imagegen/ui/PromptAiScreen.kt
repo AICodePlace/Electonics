@@ -66,11 +66,15 @@ fun PromptAiScreen(vm: AppViewModel) {
             "story" -> StoryPrompt(vm)
             else -> SimplePrompt(vm)
         }
-        LlmModelCard(
-            vm, "Prompt model", vm.llmsFor("prompt"), vm.currentPromptModel,
-            "Small enough to run beside images and videos. It loads by itself the first time you write a prompt " +
-                "(a few minutes); Stop frees its GPU memory. The bigger one writes better prompts.",
-        ) { vm.updateAi(model = it) }
+        vm.currentPromptModel?.let { pm ->  // picked, started and stopped in Settings
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("Prompt model: ${pm.name} · ${llmStateText(pm)}" + if (pm.state == "off") " (loads by itself)" else "",
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.IconButton({ vm.showSettings = true }) {
+                    Icon(Icons.Outlined.Settings, "Prompt model (Settings)")
+                }
+            }
+        }
     }
 }
 

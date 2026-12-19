@@ -104,7 +104,7 @@ fun App(vm: AppViewModel) {
                         } else Icon(Icons.Outlined.Notifications, "Events")
                     }
                     IconButton(onClick = { vm.showSettings = true }) {
-                        Icon(Icons.Outlined.Settings, "Server settings")
+                        Icon(Icons.Outlined.Settings, "Settings")
                     }
                 },
             )
