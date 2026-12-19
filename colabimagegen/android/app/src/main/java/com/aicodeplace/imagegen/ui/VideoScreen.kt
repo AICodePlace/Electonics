@@ -113,7 +113,10 @@ fun VideoScreen(vm: AppViewModel) {
         )
 
         if (videoModels.size > 1) {
-            Picker("Video model", model ?: "", videoModels) { vm.updateVideoDraft(d.copy(model = it)) }
+            Picker("Video model", model ?: "", videoModels) {
+                val fit = s?.lorasFor(it, vm.mode).orEmpty().map { l -> l.name }.toSet()
+                vm.updateVideoDraft(d.copy(model = it, loras = d.loras.filterKeys { n -> n in fit }))
+            }
         }
 
         Text("Shape", style = MaterialTheme.typography.labelLarge)
@@ -134,7 +137,7 @@ fun VideoScreen(vm: AppViewModel) {
 
         val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {
-            SectionCard("Video LoRAs" + if (d.loras.isEmpty()) "" else " · ${d.loras.size} on", icon = Icons.Outlined.Layers) {
+            SectionCard("Video LoRAs" + loras.count { it.name in d.loras }.let { k -> if (k == 0) "" else " · $k on" }, icon = Icons.Outlined.Layers) {
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight

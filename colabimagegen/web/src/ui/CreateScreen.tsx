@@ -19,7 +19,7 @@ export function CreateScreen() {
   const generating = job != null && !jobFinished(job);
   const up = A.updateDraft;
   const loras = s ? lorasFor(s, model, mode) : [];
-  const n = Object.keys(d.loras).length;
+  const n = loras.filter((l) => l.name in d.loras).length;
   const [w, h] = presetSize(d.size, arch);
 
   return (
@@ -30,7 +30,7 @@ export function CreateScreen() {
           onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, size: t.size ?? d.size })} />}>
         <Field label="" rows={4} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })} placeholder="Describe the picture: photo of an old fisherman mending a net, golden hour, 85mm, film grain" />
         {s && models.length > 0 && (
-          <Picker label="Model" value={model ?? ""} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={(m) => up({ ...d, model: m })} />
+          <Picker label="Model" value={model ?? ""} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={(m) => { const fit = new Set(lorasFor(s, m, mode).map((l) => l.name)); up({ ...d, model: m, loras: Object.fromEntries(Object.entries(d.loras).filter(([n]) => fit.has(n))) }); }} />
         )}
         <div className="col"><span className="field-label">Shape</span>
           <Chips>{SIZE_PRESETS.map((p) => { const [pw, ph] = presetSize(p.id, arch); return <Chip key={p.id} on={d.size === p.id} onClick={() => up({ ...d, size: p.id })}>{p.label} <span className="muted">{pw}×{ph}</span></Chip>; })}</Chips></div>

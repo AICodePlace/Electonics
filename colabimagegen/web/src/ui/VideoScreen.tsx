@@ -23,7 +23,7 @@ export function VideoScreen() {
   const up = A.updateVideoDraft;
   const loras = s ? lorasFor(s, model, mode) : [];
   const shape = videoShape(d.shape);
-  const n = Object.keys(d.loras).length;
+  const n = loras.filter((l) => l.name in d.loras).length;
   const p = job ? job.progress || job.status : "";
   const step = /video step (\d+)\/(\d+)/.exec(p);
 
@@ -43,7 +43,7 @@ export function VideoScreen() {
             </div>}
         <Field label="" rows={3} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })}
           placeholder={d.startImage ? "she turns to the camera and smiles, hair moving in the wind" : "Describe the clip: a woman walks along a beach at sunset, waves rolling in"} />
-        {models.length > 1 && <Picker label="Video model" value={model ?? ""} options={models} onPick={(m) => up({ ...d, model: m })} />}
+        {models.length > 1 && <Picker label="Video model" value={model ?? ""} options={models} onPick={(m) => { const fit = new Set(s ? lorasFor(s, m, mode).map((l) => l.name) : []); up({ ...d, model: m, loras: Object.fromEntries(Object.entries(d.loras).filter(([n]) => fit.has(n))) }); }} />}
         <div className="col"><span className="field-label">Shape</span>
           <Chips>{VIDEO_SHAPES.map((v) => <Chip key={v.id} on={d.shape === v.id} onClick={() => up({ ...d, shape: v.id })}>{v.label} <span className="muted">{v.width}×{v.height}</span></Chip>)}</Chips></div>
         <div className="col"><span className="field-label">Length</span>

@@ -84,7 +84,8 @@ fun CreateScreen(vm: AppViewModel) {
 
         if (s != null && imageModels.isNotEmpty()) {
             Picker("Model", model ?: "", imageModels, text = { "$it  (${familyLabel(s.familyOf(it) ?: s.models[it])})" }) {
-                vm.updateDraft(d.copy(model = it))
+                val fit = s.lorasFor(it, vm.mode).map { l -> l.name }.toSet()
+                vm.updateDraft(d.copy(model = it, loras = d.loras.filterKeys { n -> n in fit }))
             }
         }
 
@@ -111,7 +112,7 @@ fun CreateScreen(vm: AppViewModel) {
         val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {
             SectionCard("${modeLabel(vm.mode)} LoRAs for ${familyLabel(s?.familyOf(model) ?: arch)}" +
-                    if (d.loras.isEmpty()) "" else " · ${d.loras.size} on", icon = Icons.Outlined.Layers) {
+                    loras.count { it.name in d.loras }.let { k -> if (k == 0) "" else " · $k on" }, icon = Icons.Outlined.Layers) {
                 loras.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight
