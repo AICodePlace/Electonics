@@ -2684,6 +2684,20 @@ def save_chat(body: dict = Body(...)):
     return chats.summary(CHATS.upsert(rec))
 
 
+@app.post("/api/chats/import", dependencies=[Depends(auth)])
+def import_chat(body: dict = Body(...)):
+    """{text: a chat saved as .txt by ImageGen, title?} -> the summary of a new saved chat. A role play keeps
+    its character's name, scenario and first message (the persona is not in the file: add it in Edit)."""
+    text = str(body.get("text") or "")
+    if len(text) > 3_000_000:
+        raise HTTPException(400, "This file is too big.")
+    try:
+        rec = chats.clean(chats.parse_txt(text, [m["name"] for m in llm_view()], body.get("title")))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return chats.summary(CHATS.upsert(rec))
+
+
 @app.api_route("/api/chats/{cid}", methods=["PATCH", "POST"], dependencies=[Depends(auth)])  # POST: Android
 def rename_chat(cid: str, body: dict = Body(...)):
     """{title} -> the summary."""

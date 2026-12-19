@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, ChevronUp, Cloud, CloudUpload, FileDown, FolderOpen, MessageSquarePlus, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, Cloud, CloudUpload, FileDown, FileUp, FolderOpen, MessageSquarePlus, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
 import { useApp, A, currentChatModel, currentCharacter } from "../store";
 import { ChatMsg, SavedChatInfo, llmBusy, llmReady } from "../api";
 import { Character, newId } from "../characters";
@@ -151,9 +151,17 @@ function SavedChatsDialog({ onClose }: { onClose: () => void }) {
   const [renaming, setRenaming] = useState<SavedChatInfo | null>(null);
   const [title, setTitle] = useState("");
   const [deleting, setDeleting] = useState<SavedChatInfo | null>(null);
+  const file = useRef<HTMLInputElement>(null);
   return (
-    <Dialog title="Saved chats" onClose={onClose} actions={<Btn kind="text" onClick={onClose}>Close</Btn>}>
-      {!list.length && <p className="small muted">No saved chats yet. Tap Save under a conversation to keep it here.</p>}
+    <Dialog title="Saved chats" onClose={onClose} actions={<>
+      <Btn kind="text" icon={FileUp} onClick={() => file.current?.click()}>Import .txt</Btn>
+      <Btn kind="text" onClick={onClose}>Close</Btn>
+    </>}>
+      <input ref={file} type="file" accept=".txt,text/plain" hidden onChange={(e) => {
+        const f = e.target.files?.[0]; e.target.value = "";
+        if (f) { A.importChatFile(f); onClose(); }
+      }} />
+      {!list.length && <p className="small muted">No saved chats yet. Tap Save under a conversation to keep it here, or import a chat you saved as .txt.</p>}
       {list.map((x) => (
         <div key={x.id} className="row nowrap">
           <div className="grow col" style={{ cursor: "pointer", padding: "6px 0" }} onClick={() => { A.openSavedChat(x.id); onClose(); }}>

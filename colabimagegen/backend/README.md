@@ -103,6 +103,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | PATCH / DELETE | `/api/albums/{id}` | rename (`{name}`) / delete an album (its pictures stay) |
 | POST | `/api/albums/{id}/items` | `{add?: [...], remove?: [...]}`; `GET /api/images?album=<id>` lists one album, `album=none` the pictures in none |
 | GET / POST | `/api/chats` | saved Chat-tab conversations, newest first; POST `{id?, title?, mode, character?, model?, messages}` saves one (with its id: updates it) (`chats.json`) |
+| POST | `/api/chats/import` `{text, title?}` | a chat saved as .txt by the app (Save .txt) becomes a saved chat; a role play keeps its character's name, scenario and first message |
 | GET / PATCH / DELETE | `/api/chats/{id}` | the whole saved chat / rename (`{title}`, POST works too) / delete |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |

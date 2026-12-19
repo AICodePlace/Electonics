@@ -1066,7 +1066,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } else sc.character?.let { o ->
                 val ch = Character(o.optString("id"), o.optString("name"), o.optString("persona"), o.optString("scenario"),
                     o.optString("greeting"), o.optString("userName", "You").ifBlank { "You" })
-                val have = characters.firstOrNull { it.id == ch.id } ?: characters.firstOrNull { it.name == ch.name && it.persona == ch.persona }
+                val have = characters.firstOrNull { it.id == ch.id } ?: characters.firstOrNull { it.name == ch.name && (it.persona == ch.persona || ch.persona.isBlank()) }
                 val c = have ?: (if (ch.id.isBlank()) ch.copy(id = java.util.UUID.randomUUID().toString().take(8)) else ch).also {
                     characters = characters + it  // from the other device, or deleted here: add it back
                     prefs.edit().putString("characters", Character.listToJson(characters)).apply()
@@ -1079,6 +1079,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().putString(chatKey, messagesToJson(sc.messages)).apply()
             storeSavedId(sc.id)
             say("Opened \"${sc.title}\"")
+        }
+    }
+    /** A chat saved as .txt (Save .txt, here or on the web) becomes a saved chat, and opens. */
+    fun importChatFile(context: android.content.Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { s ->
+                        val bytes = s.readBytes()
+                        if (bytes.size > 3_000_000) throw IOException("This file is too big.")
+                        bytes.toString(Charsets.UTF_8)
+                    } ?: throw IOException("Can't read that file")
+                }
+                val info = call { it.importChat(text) }
+                putSavedChat(info)
+                say("Imported \"${info.title}\" (${info.count} messages)")
+                openSavedChat(info.id)
+            } catch (e: Exception) { say(errorText(e)) }
         }
     }
     fun renameSavedChat(id: String, title: String) = action {

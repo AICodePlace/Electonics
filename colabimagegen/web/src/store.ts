@@ -525,7 +525,7 @@ export const A = {
       } else if (sc.character) {
         const ch = sc.character;
         const have = get().characters.find((x) => x.id === ch.id) ??
-          get().characters.find((x) => x.name === ch.name && x.persona === ch.persona);
+          get().characters.find((x) => x.name === ch.name && (x.persona === ch.persona || !ch.persona.trim()));
         let charId = have?.id;
         if (!have) {  // a character from the other device, or one deleted here: add it back
           const c: Character = { ...ch, id: ch.id && !get().characters.some((x) => x.id === ch.id) ? ch.id : newId(), userName: ch.userName || "You" };
@@ -540,6 +540,16 @@ export const A = {
       save(get().chatMode === "plain" ? "chat_plain" : "chat_" + get().characterId, sc.messages);
       setChatSavedId(sc.id);
       say(`Opened "${sc.title}"`);
+    });
+  },
+  /** A chat saved as .txt (Save .txt, here or on the phone) becomes a saved chat, and opens. */
+  importChatFile(file: File) {
+    action(async () => {
+      if (file.size > 3_000_000) return say("This file is too big.");
+      const info = await call(async (c) => c.importChat(await file.text()));
+      set({ savedChats: [info, ...get().savedChats.filter((x) => x.id !== info.id)] });
+      say(`Imported "${info.title}" (${info.count} messages)`);
+      setTimeout(() => A.openSavedChat(info.id), 0);
     });
   },
   renameSavedChat(id: string, title: string) {

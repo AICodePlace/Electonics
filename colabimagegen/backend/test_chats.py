@@ -36,6 +36,31 @@ class SavedChats(unittest.TestCase):
         self.assertGreater(r["updated"], 5)
 
 
+class ImportTxt(unittest.TestCase):
+    RP = ("Chat with Mia\n2026-12-19 17:00 · cydonia-24b\n\nScenario: A bar at closing time.\n\nMia:\n*She smiles.* Staying?\n\n"
+          "Tom:\nSure.\n\nTwo lines\n\nMia:\nGood.\n")
+
+    def test_roleplay(self):
+        b = chats.parse_txt(self.RP, ["cydonia-24b"])
+        self.assertEqual(b["mode"], "roleplay")
+        self.assertEqual(b["model"], "cydonia-24b")
+        c = b["character"]
+        self.assertEqual((c["name"], c["scenario"], c["greeting"], c["userName"]), ("Mia", "A bar at closing time.", "*She smiles.* Staying?", "Tom"))
+        self.assertEqual(b["messages"], [{"role": "user", "content": "Sure.\n\nTwo lines"}, {"role": "assistant", "content": "Good."}])
+        self.assertTrue(chats.clean(b)["title"].startswith("Mia: Sure."))
+
+    def test_plain(self):
+        t = "Chat with cydonia-24b\r\n2026-12-19 17:00 · cydonia-24b\r\n\r\nYou:\r\nHi\r\n\r\ncydonia-24b:\r\nHello!\r\n"
+        b = chats.parse_txt(t, ["cydonia-24b"])
+        self.assertEqual(b["mode"], "plain")
+        self.assertEqual([m["role"] for m in b["messages"]], ["user", "assistant"])
+
+    def test_not_a_chat(self):
+        for t in ("hello", "", "Chat with Mia\n2026\n\n"):
+            with self.assertRaises(ValueError):
+                chats.parse_txt(t)
+
+
 class Rating(unittest.TestCase):
     def test_rating(self):
         s = {"status": "done", "text": "a"}

@@ -568,6 +568,7 @@ export class ApiClient {
   };
   saveChat = async (body: { id?: string | null; title?: string; mode: string; character?: object | null; model?: string | null; messages: ChatMsg[] }): Promise<SavedChatInfo> =>
     parseChatInfo(await this.request("POST", "/api/chats", { ...body, id: body.id || undefined }));
+  importChat = async (text: string, title?: string) => parseChatInfo(await this.request("POST", "/api/chats/import", { text, ...(title ? { title } : {}) }));
   renameChat = async (id: string, title: string) => parseChatInfo(await this.request("PATCH", `/api/chats/${enc(id)}`, { title }));
   deleteSavedChat = async (id: string) => { await this.request("DELETE", `/api/chats/${enc(id)}`); };
   albums = async (): Promise<Album[]> => ((await this.request("GET", "/api/albums")).albums ?? []).map(parseAlbum);

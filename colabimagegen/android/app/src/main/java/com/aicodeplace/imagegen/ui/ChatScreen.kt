@@ -242,6 +242,10 @@ fun ChatScreen(vm: AppViewModel) {
 /** Saved chats on the server: open one to go on with it; rename or delete them. */
 @Composable
 private fun SavedChatsDialog(vm: AppViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) { vm.importChatFile(context, uri); onClose() }
+    }
     var renaming by remember { mutableStateOf<com.aicodeplace.imagegen.core.SavedChatInfo?>(null) }
     var title by remember { mutableStateOf("") }
     var deleting by remember { mutableStateOf<com.aicodeplace.imagegen.core.SavedChatInfo?>(null) }
@@ -250,7 +254,8 @@ private fun SavedChatsDialog(vm: AppViewModel, onClose: () -> Unit) {
         title = { Text("Saved chats") },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (vm.savedChats.isEmpty()) Text("No saved chats yet. Tap Save under a conversation to keep it here.",
+                if (vm.savedChats.isEmpty()) Text("No saved chats yet. Tap Save under a conversation to keep it here, " +
+                    "or import a chat you saved as .txt.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 vm.savedChats.forEach { x ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +274,7 @@ private fun SavedChatsDialog(vm: AppViewModel, onClose: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClose) { Text("Close") } },
+        dismissButton = { TextButton({ importer.launch("text/*") }) { Text("Import .txt") } },
     )
     renaming?.let { r -> AlertDialog(
         onDismissRequest = { renaming = null },

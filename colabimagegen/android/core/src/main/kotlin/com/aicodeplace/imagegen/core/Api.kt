@@ -1072,6 +1072,8 @@ class ApiClient(baseUrl: String, private val key: String) {
             model?.let { put("model", it) }
             put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } })
         }))
+    /** A chat saved as .txt by ImageGen -> a new saved chat. */
+    fun importChat(text: String) = SavedChatInfo.parse(request("POST", "/api/chats/import", JSONObject().put("text", text)))
     fun renameChat(id: String, title: String) = SavedChatInfo.parse(request("POST", "/api/chats/${enc(id)}", JSONObject().put("title", title)))
     fun deleteSavedChat(id: String) { request("DELETE", "/api/chats/${enc(id)}") }
     fun albums(): List<Album> = request("GET", "/api/albums").optJSONArray("albums")?.let { a ->
