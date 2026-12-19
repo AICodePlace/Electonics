@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun SectionCard(title: String? = null, modifier: Modifier = Modifier, icon: ImageVector? = null,
-                content: @Composable ColumnScope.() -> Unit) {
+                action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
@@ -61,7 +61,8 @@ fun SectionCard(title: String? = null, modifier: Modifier = Modifier, icon: Imag
                     Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(10.dp))
                 }
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                action?.invoke()
             }
             content()
         }

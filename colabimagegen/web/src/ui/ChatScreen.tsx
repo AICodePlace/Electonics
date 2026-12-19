@@ -28,6 +28,7 @@ export function ChatScreen() {
   if (!plain && c?.greeting.trim()) shown.push({ role: "assistant", content: c.greeting });
   shown.push(...st.chatMessages);
   if (st.replying) shown.push({ role: "assistant", content: st.replyText || "…" });
+  useEffect(() => { A.syncCharacters(); }, []);
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [shown.length, st.replyText.length]);
   const ready = !!m && llmReady(m);
   const send = () => { if (!m || st.replying) return; A.sendChat(input); setInput(""); };

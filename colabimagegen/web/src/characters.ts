@@ -1,4 +1,4 @@
-// Roleplay characters, kept in this browser (like the Android app keeps them on the phone).
+// Roleplay characters: kept on the server (/api/roleplay, shared with the phone), with a copy in this browser.
 
 export interface Character { id: string; name: string; persona: string; scenario: string; greeting: string; userName: string }
 

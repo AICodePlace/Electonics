@@ -193,10 +193,7 @@ fun PresetRow(vm: AppViewModel, value: String, onChange: (String) -> Unit) {
 @Composable
 fun TemplatesButton(vm: AppViewModel, kind: String, current: PromptTemplate? = null, onUse: (String, PromptTemplate) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth()) {
-        Spacer(Modifier.weight(1f))
-        TextButton({ vm.loadExtras(); open = true }) { IconLabel(Icons.Outlined.Description, "Templates") }
-    }
+    TextButton({ vm.loadExtras(); open = true }) { IconLabel(Icons.Outlined.Description, "Templates") }
     if (open) TemplatesDialog(vm, kind, current, { open = false }) { p, t -> open = false; onUse(p, t) }
 }
 

@@ -1059,6 +1059,12 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun presets() = list("presets").map(StoryPreset::parse)
     fun savePreset(name: String, text: String) = StoryPreset.parse(request("POST", "/api/presets", JSONObject().put("name", name).put("text", text)))
     fun deletePreset(id: String) { request("DELETE", "/api/presets/${enc(id)}") }
+    /** Role-play characters for the Chat tab, shared with the web app: {id, name, persona, scenario, greeting, userName}. */
+    fun roleplayList(): List<JSONObject> = request("GET", "/api/roleplay").optJSONArray("roleplay")?.let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+    fun saveRoleplay(o: JSONObject) { request("POST", "/api/roleplay", o) }
+    fun deleteRoleplay(id: String) { request("DELETE", "/api/roleplay/${enc(id)}") }
+
     fun savedChats(): List<SavedChatInfo> = request("GET", "/api/chats").optJSONArray("chats")?.let { a ->
         (0 until a.length()).map { SavedChatInfo.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun savedChat(id: String) = SavedChat.parse(request("GET", "/api/chats/${enc(id)}"))

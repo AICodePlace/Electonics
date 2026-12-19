@@ -64,7 +64,7 @@ God mode lists everything, and adds Multi to Create's switch.
 | **Multi** (God, under Create) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
-| **Chat** | two parts at the top. **Role play**: your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays. **Save** keeps the conversation on the server; from then on it saves itself after every message. **Saved chats** lists them (here and on the phone): open one to go on where you left off, rename or delete it. **New chat** starts afresh; the saved one stays. **Import .txt** (in Saved chats) turns a chat you saved with **Save .txt** into a saved chat and opens it; a role play gets its character back (name, scenario, first message; add the persona with Edit if it is a new character) |
+| **Chat** | two parts at the top. **Role play**: your own characters on a chat model (kept on the server, so the web and the phone share them; the first time, each device uploads the ones it had); save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays. **Save** keeps the conversation on the server; from then on it saves itself after every message. **Saved chats** lists them (here and on the phone): open one to go on where you left off, rename or delete it. **New chat** starts afresh; the saved one stays. **Import .txt** (in Saved chats) turns a chat you saved with **Save .txt** into a saved chat and opens it; a role play gets its character back (name, scenario, first message; add the persona with Edit if it is a new character) |
 | **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
 
 Top bar:
@@ -250,7 +250,7 @@ button and choose an album or type a new name. A picture can be in several album
 takes pictures out of it (they stay in the gallery). The pencil renames the album; deleting an album keeps its pictures.
 
 **Phone.** Work started from the phone (story, Continue, Multi, video, cover) shows a small "Working…"
-notification and then a "done" one (title or count only). **App lock** (Settings, on by default): fingerprint or
+notification and then a "done" one (title or count only). **App lock** (Settings → Privacy, off until you turn it on): fingerprint or
 the phone's PIN on opening and after a minute away; while it is on, recent apps hide the app and screenshots
 are blocked.
 

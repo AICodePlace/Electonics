@@ -1,3 +1,4 @@
+import type { Character } from "./characters";
 // The ImageGen backend's API: the same calls and types as the Android app's core/Api.kt.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -558,6 +559,10 @@ export class ApiClient {
   presets = async (): Promise<Preset[]> => (await this.request("GET", "/api/presets")).presets ?? [];
   savePreset = async (p: Partial<Preset>): Promise<Preset> => this.request("POST", "/api/presets", p);
   deletePreset = async (id: string) => this.request("DELETE", `/api/presets/${enc(id)}`);
+  roleplayList = async (): Promise<Character[]> => ((await this.request("GET", "/api/roleplay")).roleplay ?? []).map((c: Character) =>
+    ({ id: c.id, name: c.name, persona: c.persona ?? "", scenario: c.scenario ?? "", greeting: c.greeting ?? "", userName: c.userName || "You" }));
+  saveRoleplay = async (c: Character): Promise<void> => { await this.request("POST", "/api/roleplay", c); };
+  deleteRoleplay = async (id: string): Promise<void> => { await this.request("DELETE", `/api/roleplay/${enc(id)}`); };
   savedChats = async (): Promise<SavedChatInfo[]> => ((await this.request("GET", "/api/chats")).chats ?? []).map(parseChatInfo);
   savedChat = async (id: string): Promise<SavedChat> => {
     const o = await this.request("GET", `/api/chats/${enc(id)}`);

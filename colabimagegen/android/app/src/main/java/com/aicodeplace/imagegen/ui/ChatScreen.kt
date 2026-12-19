@@ -96,6 +96,7 @@ fun ChatScreen(vm: AppViewModel) {
     }
     // Keep the newest message in view, also when the keyboard opens and the list gets shorter.
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    LaunchedEffect(Unit) { vm.syncCharacters() }
     LaunchedEffect(shown.size, vm.replyText.length, keyboard) { if (shown.isNotEmpty()) list.animateScrollToItem(shown.size - 1) }
     val context = LocalContext.current
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->

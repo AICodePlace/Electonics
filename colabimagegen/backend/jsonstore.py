@@ -27,14 +27,15 @@ class JsonList:
     def get(self, iid):
         return next((dict(i) for i in self.items if i["id"] == iid), None)
 
-    def upsert(self, item):
-        """Adds the record (new id) or replaces the one with the same id; returns it."""
+    def upsert(self, item, keep_id=False):
+        """Adds the record (new id, or its own with keep_id) or replaces the one with the same id; returns it."""
         with self.lock:
             item = dict(item)
             if item.get("id") and any(i["id"] == item["id"] for i in self.items):
                 self.items = [item if i["id"] == item["id"] else i for i in self.items]
             else:
-                item["id"] = uuid.uuid4().hex[:10]
+                if not (keep_id and item.get("id")):
+                    item["id"] = uuid.uuid4().hex[:10]
                 self.items.append(item)
             self._save()
             return dict(item)

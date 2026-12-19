@@ -19,7 +19,7 @@ class AppLock(private val activity: FragmentActivity) {
     private var leftAt = 0L
     private var prompting = false
 
-    var enabled by mutableStateOf(prefs.getBoolean("lock_on", true))
+    var enabled by mutableStateOf(prefs.getBoolean("lock_on", false))
         private set
     var locked by mutableStateOf(false)
         private set

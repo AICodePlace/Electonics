@@ -1070,6 +1070,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val c = have ?: (if (ch.id.isBlank()) ch.copy(id = java.util.UUID.randomUUID().toString().take(8)) else ch).also {
                     characters = characters + it  // from the other device, or deleted here: add it back
                     prefs.edit().putString("characters", Character.listToJson(characters)).apply()
+                    pushCharacter(it)
                 }
                 chatPlain = false; characterId = c.id
                 prefs.edit().putBoolean("chat_plain_mode", false).putString("character", c.id).apply()
@@ -1140,16 +1141,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Role-play characters live on the server (shared with the web app); the phone keeps a copy for offline use.
+     *  The first time, the characters made on this phone before are uploaded. */
+    fun syncCharacters() = viewModelScope.launch {
+        if (client == null) return@launch
+        runCatching {
+            var server = call { it.roleplayList() }.map(Character::fromServer)
+            if (!prefs.getBoolean("rp_synced", false)) {
+                val missing = characters.filter { c -> server.none { it.id == c.id } }
+                missing.forEach { c -> call { it.saveRoleplay(c.toServer()) } }
+                prefs.edit().putBoolean("rp_synced", true).apply()
+                if (missing.isNotEmpty()) server = call { it.roleplayList() }.map(Character::fromServer)
+            }
+            if (server.isEmpty()) { call { it.saveRoleplay(Character.starter.toServer()) }; server = listOf(Character.starter) }
+            characters = server
+            prefs.edit().putString("characters", Character.listToJson(server)).apply()
+            if (server.none { it.id == characterId } && !chatPlain && !replying) selectCharacter(server.first().id)
+        }
+    }
+
+    private fun pushCharacter(c: Character) = viewModelScope.launch {
+        runCatching { call { it.saveRoleplay(c.toServer()) } }.onFailure { say("The character is saved on this phone, not on the server: ${errorText(it as Exception)}") }
+    }
+
     fun saveCharacter(c: Character) {
         characters = if (characters.any { it.id == c.id }) characters.map { if (it.id == c.id) c else it } else characters + c
         prefs.edit().putString("characters", Character.listToJson(characters)).apply()
         selectCharacter(c.id)
+        pushCharacter(c)
     }
 
     fun deleteCharacter(id: String) {
         characters = characters.filter { it.id != id }.ifEmpty { listOf(Character.starter) }
         prefs.edit().putString("characters", Character.listToJson(characters)).remove("chat_$id").apply()
         selectCharacter(characters.first().id)
+        viewModelScope.launch { runCatching { call { it.deleteRoleplay(id) } } }
+        if (characters.first() === Character.starter) pushCharacter(Character.starter)
     }
 
     /** Start over / New chat: a saved copy stays in Saved chats. */

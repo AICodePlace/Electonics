@@ -2879,6 +2879,46 @@ def _crud(path, store, clean, what):
 
 
 _crud("characters", CAST, _clean_character, "character")
+
+# Role-play characters for the Chat tab (persona, scenario, greeting), shared by the web app and the phone.
+# Ids come from the apps (a saved chat names its character by id), so a new id is kept as given.
+ROLEPLAY = jsonstore.JsonList(DATA / "roleplay.json")
+_RP_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def _clean_roleplay(c):
+    def txt(k, n):
+        return str(c.get(k) or "").strip()[:n]
+    out = {"id": str(c.get("id") or ""), "name": " ".join(txt("name", 60).split()), "persona": txt("persona", 8000),
+           "scenario": txt("scenario", 4000), "greeting": txt("greeting", 4000),
+           "userName": " ".join(txt("userName", 40).split()) or "You", "updated": time.time()}
+    if not _RP_ID.match(out["id"]):
+        out["id"] = uuid.uuid4().hex[:10]
+    if not out["name"]:
+        raise HTTPException(400, "The character needs a name.")
+    try:
+        promptai.refuse_minors(out["name"], out["persona"], out["scenario"], out["greeting"])
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    return out
+
+
+@app.get("/api/roleplay", dependencies=[Depends(auth)])
+def roleplay_list():
+    return {"roleplay": ROLEPLAY.list()}
+
+
+@app.post("/api/roleplay", dependencies=[Depends(auth)])
+def roleplay_save(body: dict = Body(...)):
+    """Adds or replaces a role-play character; its id stays as the app made it."""
+    return ROLEPLAY.upsert(_clean_roleplay(body), keep_id=True)
+
+
+@app.delete("/api/roleplay/{iid}", dependencies=[Depends(auth)])
+def roleplay_delete(iid: str):
+    if not ROLEPLAY.delete(iid):
+        raise HTTPException(404, "Unknown character.")
+    return {"ok": True}
 _crud("templates", TEMPLATES, _clean_template, "template")
 _crud("presets", PRESETS, _clean_preset, "preset")
 

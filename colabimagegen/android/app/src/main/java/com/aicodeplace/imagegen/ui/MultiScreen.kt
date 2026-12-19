@@ -62,7 +62,11 @@ fun MultiScreen(vm: AppViewModel) {
     ) {
         MediaSwitch(vm, com.aicodeplace.imagegen.Tab.MULTI)
         GpuNeeded(vm, "the multi generator")
-        SectionCard("Ideas", icon = Icons.Outlined.DynamicFeed) {
+        SectionCard("Ideas", icon = Icons.Outlined.DynamicFeed, action = {
+            key(video) {
+                TemplatesButton(vm, if (video) "video" else "image") { p, _ -> vm.updateMultiText((if (vm.multiText.isBlank()) "" else vm.multiText.trim() + "\n\n") + p) }
+            }
+        }) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(!video, { vm.updateMultiVideo(false) }, label = { IconLabel(Icons.Outlined.Image, "Photos") })
                 FilterChip(video, { vm.updateMultiVideo(true) }, label = { IconLabel(Icons.Outlined.Movie, "Videos") })
@@ -70,11 +74,7 @@ fun MultiScreen(vm: AppViewModel) {
             val what = if (video) "video clip" else "picture"
             Text("One idea per paragraph. Prompt AI writes each prompt, then it runs on the server; the ${what}s land in the Gallery.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            key(video) {
-                TemplatesButton(vm, if (video) "video" else "image") { p, _ -> vm.updateMultiText((if (vm.multiText.isBlank()) "" else vm.multiText.trim() + "\n\n") + p) }
-            }
             OutlinedTextField(vm.multiText, vm::updateMultiText, Modifier.fillMaxWidth(), minLines = 8, maxLines = 20,
-                label = { Text("Ideas") },
                 placeholder = { Text(if (video) "a woman of 30 dances slowly in a neon-lit room, camera circles her\n\nwaves crash on black rocks at sunset, slow motion\n\n…"
                     else "a redhead in red latex on a leather sofa\n\na zombie bride in a foggy graveyard\n\n…") })
             Text("${ideas.size} idea${if (ideas.size == 1) "" else "s"} · up to 150", style = MaterialTheme.typography.bodyMedium)

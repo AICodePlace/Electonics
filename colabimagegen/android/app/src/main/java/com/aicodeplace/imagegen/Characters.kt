@@ -28,7 +28,14 @@ data class Character(
     fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("persona", persona)
         .put("scenario", scenario).put("greeting", greeting).put("user", userName)
 
+    /** As the server keeps it (shared with the web app). */
+    fun toServer(): JSONObject = JSONObject().put("id", id).put("name", name).put("persona", persona)
+        .put("scenario", scenario).put("greeting", greeting).put("userName", userName)
+
     companion object {
+        fun fromServer(o: JSONObject) = Character(o.optString("id"), o.optString("name"), o.optString("persona"),
+            o.optString("scenario"), o.optString("greeting"), o.optString("userName", "You").ifBlank { "You" })
+
         fun parse(o: JSONObject) = Character(o.optString("id"), o.optString("name"), o.optString("persona"),
             o.optString("scenario"), o.optString("greeting"), o.optString("user", "You"))
 

@@ -102,6 +102,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET / POST | `/api/albums` | gallery albums `[{id, name, count, cover}]`; POST `{name, items?}` makes one (`albums.json`) |
 | PATCH / DELETE | `/api/albums/{id}` | rename (`{name}`) / delete an album (its pictures stay) |
 | POST | `/api/albums/{id}/items` | `{add?: [...], remove?: [...]}`; `GET /api/images?album=<id>` lists one album, `album=none` the pictures in none |
+| GET / POST / DELETE | `/api/roleplay`, `/api/roleplay/{id}` | the Chat tab's role-play characters `{id, name, persona, scenario, greeting, userName}`, shared by the web app and the phone; POST adds or replaces one and keeps the app's id (`roleplay.json`) |
 | GET / POST | `/api/chats` | saved Chat-tab conversations, newest first; POST `{id?, title?, mode, character?, model?, messages}` saves one (with its id: updates it) (`chats.json`) |
 | POST | `/api/chats/import` `{text, title?}` | a chat saved as .txt by the app (Save .txt) becomes a saved chat; a role play keeps its character's name, scenario and first message |
 | GET / PATCH / DELETE | `/api/chats/{id}` | the whole saved chat / rename (`{title}`, POST works too) / delete |

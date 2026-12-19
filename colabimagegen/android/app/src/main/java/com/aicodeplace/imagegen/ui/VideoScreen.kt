@@ -82,7 +82,10 @@ fun VideoScreen(vm: AppViewModel) {
             SectionCard { Text("There is no video model on the server yet.") }
         }
 
-        SectionCard("Start image", icon = Icons.Outlined.Image) {
+        SectionCard(if (d.startImage != null) "Motion" else "Prompt", action = {
+            TemplatesButton(vm, "video", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "video", vm.mode, d.prompt,
+                negative = d.negative, model = d.model, loras = d.loras, shape = d.shape.name)) { p, t -> vm.useTemplateForVideo(p, t) }
+        }) {
             val start = d.startImage
             if (start == null) {
                 OutlinedButton({ vm.tab = Tab.GALLERY }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.PhotoLibrary, "Animate a picture from the Gallery") }
@@ -94,23 +97,18 @@ fun VideoScreen(vm: AppViewModel) {
                         modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp)),
                     )
                     Spacer(Modifier.width(12.dp))
-                    Text("This image starts the video. Describe how it should move.", Modifier.weight(1f),
+                    Text("Starts from this picture. Describe how it moves.", Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium)
                     IconButton({ vm.updateVideoDraft(d.copy(startImage = null)) }) {
                         Icon(Icons.Outlined.Close, "Remove start image")
                     }
                 }
             }
-        }
-
-        TemplatesButton(vm, "video", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "video", vm.mode, d.prompt,
-            negative = d.negative, model = d.model, loras = d.loras, shape = d.shape.name)) { p, t -> vm.useTemplateForVideo(p, t) }
         OutlinedTextField(
-            d.prompt, { vm.updateVideoDraft(d.copy(prompt = it)) }, Modifier.fillMaxWidth(),
-            label = { Text(if (d.startImage != null) "Motion" else "Prompt") }, minLines = 3,
+            d.prompt, { vm.updateVideoDraft(d.copy(prompt = it)) }, Modifier.fillMaxWidth(), minLines = 3,
             placeholder = {
                 Text(if (d.startImage != null) "she turns to the camera and smiles, hair moving in the wind"
-                else "a woman walks along a beach at sunset, waves rolling in, realistic")
+                else "Describe the clip: a woman walks along a beach at sunset, waves rolling in")
             },
         )
 
@@ -132,8 +130,7 @@ fun VideoScreen(vm: AppViewModel) {
                     label = { Text("${sec.toInt()} s") })
             }
         }
-        Text("Longer and HD videos take much longer to make.", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         val loras = s?.lorasFor(model, vm.mode).orEmpty()
         if (loras.isNotEmpty()) {

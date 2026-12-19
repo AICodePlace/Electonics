@@ -53,16 +53,26 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
             if (vm.client != null) {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall)
                 Text("AI models", style = MaterialTheme.typography.titleMedium)
-                Text("Models start and stop by themselves. A big chat model needs the whole GPU, so pictures and videos " +
-                    "wait until a story or chat reply is finished, and a chat or story waits until the pictures being made " +
-                    "are done; then the right model is loaded and the other one unloaded. The first start in a GPU " +
-                    "session also downloads the model (a few minutes).",
+                Text("They start and stop by themselves: pictures wait for a story or chat reply to finish, and the " +
+                    "other way round.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 LlmModelCard(vm, "Chat and story model", vm.llmsFor("chat"), vm.currentChatModel,
                     "Writes the chat replies and the stories. Uses the whole GPU while it is loaded.") { vm.selectChatModel(it) }
                 LlmModelCard(vm, "Prompt AI model", vm.llmsFor("prompt"), vm.currentPromptModel,
                     "Writes the prompts (Prompt AI, Multi, Illustrate, Cover). Small enough to run beside images and " +
                         "videos; the bigger one writes better prompts.") { vm.updateAi(model = it) }
+                if (vm.appLock != null) Text("Privacy", style = MaterialTheme.typography.titleMedium)
+                vm.appLock?.let { lock ->
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("App lock", style = MaterialTheme.typography.bodyLarge)
+                            Text(if (lock.available) "Fingerprint or PIN to open the app. Also hides it in recent apps and blocks screenshots."
+                                else "Set up a fingerprint or a screen lock on the phone to use it.",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(lock.enabled, { lock.setOn(it) }, enabled = lock.available)
+                    }
+                }
                 Text("Connection", style = MaterialTheme.typography.titleMedium)
             } else Text("ImageGen", style = MaterialTheme.typography.headlineSmall)
             Text(
@@ -96,18 +106,6 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
             }
             if (vm.client != null) {
                 TextButton(onClick = { vm.showSettings = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
-            }
-            vm.appLock?.let { lock ->
-                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("App lock", style = MaterialTheme.typography.titleSmall)
-                        Text(if (lock.available) "Fingerprint or your phone's PIN when the app opens and after a minute away. " +
-                            "While it is on, the app is hidden in recent apps and screenshots are blocked."
-                            else "Set up a fingerprint or a screen lock on the phone to use it.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    androidx.compose.material3.Switch(lock.enabled, { lock.setOn(it) }, enabled = lock.available)
-                }
             }
         }
         SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))

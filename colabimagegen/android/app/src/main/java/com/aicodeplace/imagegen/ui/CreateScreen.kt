@@ -73,12 +73,13 @@ fun CreateScreen(vm: AppViewModel) {
         MediaSwitch(vm, com.aicodeplace.imagegen.Tab.CREATE)
         GpuNeeded(vm, "this")
 
-        TemplatesButton(vm, "image", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "image", vm.mode, d.prompt,
-            negative = d.negative, model = d.model, loras = d.loras, size = d.size.name)) { p, t -> vm.useTemplateForImage(p, t) }
+        SectionCard("Prompt", action = {
+            TemplatesButton(vm, "image", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "image", vm.mode, d.prompt,
+                negative = d.negative, model = d.model, loras = d.loras, size = d.size.name)) { p, t -> vm.useTemplateForImage(p, t) }
+        }) {
         OutlinedTextField(
-            d.prompt, { vm.updateDraft(d.copy(prompt = it)) }, Modifier.fillMaxWidth(),
-            label = { Text("Prompt") }, minLines = 4,
-            placeholder = { Text("photo of an old fisherman mending a net, golden hour, 85mm, film grain") },
+            d.prompt, { vm.updateDraft(d.copy(prompt = it)) }, Modifier.fillMaxWidth(), minLines = 4,
+            placeholder = { Text("Describe the picture: an old fisherman mending a net, golden hour, film grain") },
         )
 
         if (s != null && imageModels.isNotEmpty()) {
@@ -104,6 +105,7 @@ fun CreateScreen(vm: AppViewModel) {
                 SegmentedButton(d.count == n, { vm.updateDraft(d.copy(count = n)) },
                     SegmentedButtonDefaults.itemShape(n - 1, 4)) { Text("$n") }
             }
+        }
         }
 
         val loras = s?.lorasFor(model, vm.mode).orEmpty()

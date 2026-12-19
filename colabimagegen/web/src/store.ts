@@ -491,14 +491,33 @@ export const A = {
     save("character", id);
     set(get().chatMode === "plain" ? { characterId: id } : { characterId: id, chatMessages: load<ChatMsg[]>("chat_" + id, []), chatSavedId: load<string | null>("chat_sid_" + id, null) });
   },
+  /** Role-play characters live on the server (shared with the phone); this browser keeps a copy for offline use.
+   *  The first time, the characters made here before are uploaded. */
+  async syncCharacters() {
+    if (!get().client) return;
+    try {
+      let server = await call((c) => c.roleplayList());
+      if (!load<boolean>("rp_synced", false)) {
+        const missing = get().characters.filter((c) => !server.some((x) => x.id === c.id));
+        for (const c of missing) await call((x) => x.saveRoleplay(c));
+        save("rp_synced", true);
+        if (missing.length) server = await call((c) => c.roleplayList());
+      }
+      if (!server.length) { await call((x) => x.saveRoleplay(STARTER)); server = [STARTER]; }
+      set({ characters: server }); save("characters", server);
+      if (!server.some((c) => c.id === get().characterId) && get().chatMode === "roleplay" && !get().replying) A.selectCharacter(server[0].id);
+    } catch { /* offline: keep the copy */ }
+  },
   saveCharacter(c: Character) {
     const list = get().characters.some((x) => x.id === c.id) ? get().characters.map((x) => (x.id === c.id ? c : x)) : [...get().characters, c];
     set({ characters: list }); save("characters", list); A.selectCharacter(c.id);
+    action(async () => { await call((x) => x.saveRoleplay(c)); });
   },
   deleteCharacter(id: string) {
     let list = get().characters.filter((x) => x.id !== id);
     if (!list.length) list = [STARTER];
     set({ characters: list }); save("characters", list); localStorage.removeItem(P + "chat_" + id); A.selectCharacter(list[0].id);
+    action(async () => { await call((x) => x.deleteRoleplay(id)).catch(() => undefined); if (list[0] === STARTER) await call((x) => x.saveRoleplay(STARTER)); });
   },
   /** Start over: the conversation is cleared here; a saved copy stays in Saved chats. */
   clearChat() { if (!get().replying) { setChatSavedId(null); setChat([]); } },
@@ -531,6 +550,7 @@ export const A = {
           const c: Character = { ...ch, id: ch.id && !get().characters.some((x) => x.id === ch.id) ? ch.id : newId(), userName: ch.userName || "You" };
           const list = [...get().characters, c];
           set({ characters: list }); save("characters", list); charId = c.id;
+          await call((x) => x.saveRoleplay(c));
         }
         save("chat_mode", "roleplay"); save("character", charId);
         set({ chatMode: "roleplay", characterId: charId! });
