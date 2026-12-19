@@ -77,18 +77,7 @@ fun VideoScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         MediaSwitch(vm, com.aicodeplace.imagegen.Tab.VIDEO)
-        if (s?.isReady != true) {
-            SectionCard {
-                Text(
-                    if (s?.state == "starting") "The GPU is still starting. You can write your prompt meanwhile."
-                    else "The GPU is not running.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (s?.state != "starting") {
-                    OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Bolt, "Go to GPU and start it") }
-                }
-            }
-        }
+        GpuNeeded(vm, "this")
         if (s != null && videoModels.isEmpty()) {
             SectionCard { Text("There is no video model on the server yet.") }
         }

@@ -71,18 +71,7 @@ fun CreateScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         MediaSwitch(vm, com.aicodeplace.imagegen.Tab.CREATE)
-        if (s?.isReady != true) {
-            SectionCard {
-                Text(
-                    if (s?.state == "starting") "The GPU is still starting. You can write your prompt meanwhile."
-                    else "The GPU is not running.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                if (s?.state != "starting") {
-                    OutlinedButton({ vm.tab = Tab.SESSION }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Bolt, "Go to GPU and start it") }
-                }
-            }
-        }
+        GpuNeeded(vm, "this")
 
         TemplatesButton(vm, "image", com.aicodeplace.imagegen.core.PromptTemplate(null, "", "image", vm.mode, d.prompt,
             negative = d.negative, model = d.model, loras = d.loras, size = d.size.name)) { p, t -> vm.useTemplateForImage(p, t) }

@@ -62,7 +62,7 @@ fun MultiScreen(vm: AppViewModel) {
     ) {
         MediaSwitch(vm, com.aicodeplace.imagegen.Tab.MULTI)
         GpuNeeded(vm, "the multi generator")
-        SectionCard("Multi generator", icon = Icons.Outlined.DynamicFeed) {
+        SectionCard("Ideas", icon = Icons.Outlined.DynamicFeed) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(!video, { vm.updateMultiVideo(false) }, label = { IconLabel(Icons.Outlined.Image, "Photos") })
                 FilterChip(video, { vm.updateMultiVideo(true) }, label = { IconLabel(Icons.Outlined.Movie, "Videos") })
