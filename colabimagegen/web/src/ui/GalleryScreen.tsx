@@ -37,7 +37,7 @@ export function GalleryScreen() {
       <div className="row nowrap">
         <Chips>{([["all", "All"], ["image", "Photos"], ["video", "Videos"], ["fav", "♥"]] as const).map(([k, l]) =>
           <Chip key={k} on={kind === k} onClick={() => { setSelecting(false); setPicked(new Set()); A.setGalleryKind(k); }}>{l}</Chip>)}</Chips>
-        {selecting ? <span className="grow" /> : <span className="label muted grow">{!items.length && !loading && album && !query.trim() ? (album === "none" ? "Everything is in an album." : "This album is empty: tap Select, pick pictures, then Album.") : items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : kind === "fav" ? "favourites" : "photos and videos"}` : loading ? "" : query.trim() ? "Nothing matches." : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : kind === "fav" ? "No favourites yet: tap ♥ on a picture." : "No images yet."}</span>}
+        <span className="grow" />
         {selecting ? <>
           <span className="label">{picked.size} selected</span>
           <Btn kind="text" icon={FolderPlus} disabled={!picked.size || busy} onClick={() => { setAlbumName(""); setAlbumDlg("add"); }}>Album</Btn>
@@ -50,6 +50,7 @@ export function GalleryScreen() {
           {loading ? <Spinner /> : <IconBtn icon={RefreshCw} label="Refresh" onClick={() => A.refreshGallery()} />}
         </>}
       </div>
+      {!selecting && <p className="small muted gallery-status">{!items.length && !loading && album && !query.trim() ? (album === "none" ? "Everything is in an album." : "This album is empty: tap Select, pick pictures, then Album.") : items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : kind === "fav" ? "favourites" : "photos and videos"}` : loading ? "" : query.trim() ? "Nothing matches." : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : kind === "fav" ? "No favourites yet: tap ♥ on a picture." : "No images yet."}</p>}
       <div className="row nowrap">
         <label className="field grow" style={{ margin: 0 }}>
           <select value={album} onChange={(e) => { stopSelecting(); A.setGalleryAlbum(e.target.value); }} aria-label="Album">

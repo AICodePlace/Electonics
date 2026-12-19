@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { Bell, BookOpen, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bell, BookOpen, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel } from "../api";
 import { IconBtn } from "./common";
@@ -56,9 +56,10 @@ export function App() {
   /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */
   const createTab = (): Tab => { const k = useApp.getState().createKind; return k === "VIDEO" || (k === "MULTI" && mode === "god") ? k : "CREATE"; };
   return (
-    <div className="app">
+    <div className="app shell">
       <header className="topbar">
         <h1>ImageGen</h1>
+        <ModePicker />
         <StatusPill s={state} offline={connError != null} />
         <span className="grow" />
         <IconBtn icon={Search} label="Find models & LoRAs" onClick={() => A.setPage("search")} />
@@ -68,9 +69,6 @@ export function App() {
         </span>
         <IconBtn icon={Settings} label="Settings" onClick={() => A.setPage("settings")} />
       </header>
-      <div className="mode-switch">
-        {MODES.map((m) => <button key={m} className={m === mode ? "on" : ""} onClick={() => A.selectMode(m)}>{modeLabel(m)}</button>)}
-      </div>
       <main className="content">
         {tab === "SESSION" && <SessionScreen />}
         {tab === "CREATE" && <CreateScreen />}
@@ -110,5 +108,36 @@ function StatusPill({ s, offline }: { s: ServerState | null; offline: boolean })
       <span className="dot" style={{ background: color, width: 8, height: 8 }} />
       {offline ? "No server" : stuck ? "Stuck" : stateLabel(s) + (s?.gpu && s.state !== "off" ? ` · ${s.gpu}` : "")}
     </span>
+  );
+}
+
+const MODE_HINT: Record<string, string> = { sex: "Adult content", bdsm: "Kink and bondage", horror: "Horror (no stories)", god: "Everything, plus Multi" };
+
+/** The content mode, as a small menu in the header (it tints the app and picks the LoRAs and checks). */
+function ModePicker() {
+  const mode = useApp((s) => s.mode);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [open]);
+  return (
+    <div className="mode-pick" onClick={(e) => e.stopPropagation()}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="swatch" />{modeLabel(mode)}<ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          {MODES.map((m) => (
+            <button key={m} role="menuitemradio" aria-checked={m === mode} className={m === mode ? "on" : ""} onClick={() => { A.selectMode(m); setOpen(false); }}>
+              <span className="grow"><span className="block">{modeLabel(m)}</span><span className="hint">{MODE_HINT[m] ?? ""}</span></span>
+              {m === mode && <Check size={16} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

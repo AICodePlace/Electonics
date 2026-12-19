@@ -25,18 +25,16 @@ export function MultiScreen() {
     <div className="page">
       <MediaSwitch kind="MULTI" />
       <GpuNeeded what="the multi generator" />
-      <Card title="Multi generator" icon={Layers}>
+      <Card title="Ideas" icon={Layers} action={<TemplatesButton key={video ? "v" : "i"} kind={video ? "video" : "image"} onUse={(p) => A.updateMultiText((st.multiText.trim() ? st.multiText.trim() + "\n\n" : "") + p)} />}>
         <Chips>
           <Chip on={!video} onClick={() => A.updateMultiVideo(false)}><ImageIcon size={16} /> Photos</Chip>
           <Chip on={video} onClick={() => A.updateMultiVideo(true)}><Film size={16} /> Videos</Chip>
         </Chips>
-        <p className="small muted">Write one idea per paragraph, with a blank line between ideas. Each idea goes to Prompt AI, which writes the prompt and picks the model and LoRAs, then the {video ? "video clip" : "picture"} is made. It all runs on your server: close the page and come back later, the {video ? "videos" : "pictures"} are in the gallery.</p>
-        <div className="row nowrap field-tools"><span className="grow" />
-          <TemplatesButton key={video ? "v" : "i"} kind={video ? "video" : "image"} onUse={(p) => A.updateMultiText((st.multiText.trim() ? st.multiText.trim() + "\n\n" : "") + p)} /></div>
-        <Field label="Ideas" rows={12} value={st.multiText} onChange={A.updateMultiText}
+        <p className="small muted">One idea per paragraph. Prompt AI writes each prompt, then it runs on the server; results land in the Gallery.</p>
+        <Field label="" rows={12} value={st.multiText} onChange={A.updateMultiText}
           placeholder={video ? "a woman of 30 dances slowly in a neon-lit room, camera circles her\n\nwaves crash on black rocks at sunset, slow motion\n\n…"
             : "a redhead in red latex on a leather sofa\n\na zombie bride in a foggy graveyard\n\n…"} />
-        <p className="body">{ideas.length} idea{ideas.length === 1 ? "" : "s"} · up to 150</p>
+        <p className="small muted">{ideas.length} idea{ideas.length === 1 ? "" : "s"} · up to 150</p>
         {video ? <>
           <span className="small">Length of each clip</span>
           <Chips>{[0, 2, 3, 4, 5].map((n) => <Chip key={n} on={st.multiSeconds === n} onClick={() => A.updateMultiSeconds(n)}>{n ? `${n} s` : "Auto"}</Chip>)}</Chips>

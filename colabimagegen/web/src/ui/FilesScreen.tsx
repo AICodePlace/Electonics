@@ -13,7 +13,7 @@ export function FilesScreen() {
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {!(view === "LIBRARY" && reading) && (
-        <div className="mode-switch files-switch">
+        <div className="segmented files-switch">
           <button className={view === "GALLERY" ? "on" : ""} onClick={() => A.setTab("GALLERY")}>Gallery</button>
           {stories && <button className={view === "LIBRARY" ? "on" : ""} onClick={() => A.setTab("LIBRARY")}>Stories</button>}
           <button className={view === "CAST" ? "on" : ""} onClick={() => A.setTab("CAST")}>Cast</button>

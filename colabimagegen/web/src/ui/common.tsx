@@ -4,10 +4,10 @@ import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star } f
 import { useApp, A } from "../store";
 import { LlmModel, isReady, llmBusy, llmReady } from "../api";
 
-export function Card({ title, icon: Icon, children, className }: { title?: ReactNode; icon?: LucideIcon; children: ReactNode; className?: string }) {
+export function Card({ title, icon: Icon, children, className, action }: { title?: ReactNode; icon?: LucideIcon; children: ReactNode; className?: string; action?: ReactNode }) {
   return (
     <section className={"card " + (className ?? "")}>
-      {title != null && <h3 className="card-title">{Icon && <Icon size={22} className="accent" />}<span>{title}</span></h3>}
+      {title != null && <h3 className="card-title">{Icon && <Icon size={18} className="accent" />}<span className="grow">{title}</span>{action}</h3>}
       {children}
     </section>
   );
@@ -138,11 +138,13 @@ export function minutesText(m: number) {
 export function GpuNeeded({ what }: { what: string }) {
   const s = useApp((x) => x.state);
   if (isReady(s)) return null;
+  const starting = s?.state === "starting";
   return (
-    <Card>
-      <p className="body">{s?.state === "starting" ? "The GPU is still starting." : `The GPU is not running: ${what} needs it.`}</p>
-      {s?.state !== "starting" && <Btn kind="outlined" icon={Zap} full onClick={() => A.setTab("SESSION")}>Go to GPU and start it</Btn>}
-    </Card>
+    <div className="notice" role="status" title={`${what[0].toUpperCase() + what.slice(1)} needs the GPU`}>
+      <span className="dot" style={{ background: starting ? "var(--busy)" : "var(--off)" }} />
+      <span className="grow">{starting ? "The GPU is starting…" : "The GPU is off"}</span>
+      {!starting && <Btn kind="outlined" icon={Zap} onClick={() => A.setTab("SESSION")}>Start GPU</Btn>}
+    </div>
   );
 }
 

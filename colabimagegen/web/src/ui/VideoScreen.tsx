@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Dices, Film, Image as ImageIcon, Images, Layers, Maximize2, X, Zap } from "lucide-react";
+import { ChevronDown, ChevronUp, Dices, Film, Images, Layers, Maximize2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, videoModelsIn, videoShape } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
+import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
 import { cap } from "./CreateScreen";
 
 const LENGTHS = [2, 3, 4, 5];
@@ -30,36 +30,25 @@ export function VideoScreen() {
   return (
     <div className="page">
       <MediaSwitch kind="VIDEO" />
-      {!isReady(s) && (
-        <Card>
-          <p className="body">{s?.state === "starting" ? "The GPU is still starting. You can write your prompt meanwhile." : "The GPU is not running."}</p>
-          {s?.state !== "starting" && <Btn kind="outlined" icon={Zap} full onClick={() => A.setTab("SESSION")}>Go to GPU and start it</Btn>}
-        </Card>
-      )}
+      <GpuNeeded what="this" />
       {s && !models.length && <Card><p className="body">There is no video model on the server yet.</p></Card>}
-      <Card title="Start image" icon={ImageIcon}>
-        {d.startImage == null ? <>
-          <p className="body muted">None: the video is made from the prompt alone. To animate a picture, open it in the Gallery and click Animate.</p>
-          <Btn kind="outlined" icon={Images} full onClick={() => A.setTab("GALLERY")}>Pick from the Gallery</Btn>
-        </> : (
-          <div className="row nowrap">
-            <div className="thumb-96"><Thumb name={d.startImage} /></div>
-            <p className="body grow">This image starts the video. Describe how it should move.</p>
-            <IconBtn icon={X} label="Remove start image" onClick={() => up({ ...d, startImage: null })} />
-          </div>
-        )}
+      <Card title={d.startImage ? "Motion" : "Prompt"} action={<TemplatesButton kind="video" current={{ prompt: d.prompt, negative: d.negative ?? undefined, model: d.model ?? undefined, loras: d.loras, shape: d.shape }}
+          onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, shape: t.shape ?? d.shape })} />}>
+        {d.startImage == null
+          ? <Btn kind="outlined" icon={Images} full onClick={() => A.setTab("GALLERY")}>Animate a picture from the Gallery</Btn>
+          : <div className="row nowrap">
+              <div className="thumb-96"><Thumb name={d.startImage} /></div>
+              <p className="body grow">Starts from this picture. Describe how it moves.</p>
+              <IconBtn icon={X} label="Remove start image" onClick={() => up({ ...d, startImage: null })} />
+            </div>}
+        <Field label="" rows={3} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })}
+          placeholder={d.startImage ? "she turns to the camera and smiles, hair moving in the wind" : "Describe the clip: a woman walks along a beach at sunset, waves rolling in"} />
+        {models.length > 1 && <Picker label="Video model" value={model ?? ""} options={models} onPick={(m) => up({ ...d, model: m })} />}
+        <div className="col"><span className="field-label">Shape</span>
+          <Chips>{VIDEO_SHAPES.map((v) => <Chip key={v.id} on={d.shape === v.id} onClick={() => up({ ...d, shape: v.id })}>{v.label} <span className="muted">{v.width}×{v.height}</span></Chip>)}</Chips></div>
+        <div className="col"><span className="field-label">Length</span>
+          <div className="segmented">{LENGTHS.map((sec) => <button key={sec} className={d.seconds === sec ? "on" : ""} onClick={() => up({ ...d, seconds: sec })}>{sec} s</button>)}</div></div>
       </Card>
-      <div className="row nowrap field-tools"><span className="grow" />
-        <TemplatesButton kind="video" current={{ prompt: d.prompt, negative: d.negative ?? undefined, model: d.model ?? undefined, loras: d.loras, shape: d.shape }}
-          onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, shape: t.shape ?? d.shape })} /></div>
-      <Field label={d.startImage ? "Motion" : "Prompt"} rows={3} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })}
-        placeholder={d.startImage ? "she turns to the camera and smiles, hair moving in the wind" : "a woman walks along a beach at sunset, waves rolling in, realistic"} />
-      {models.length > 1 && <Picker label="Video model" value={model ?? ""} options={models} onPick={(m) => up({ ...d, model: m })} />}
-      <span className="label">Shape</span>
-      <Chips>{VIDEO_SHAPES.map((v) => <Chip key={v.id} on={d.shape === v.id} onClick={() => up({ ...d, shape: v.id })}>{v.label} {v.width}×{v.height}</Chip>)}</Chips>
-      <span className="label">Length</span>
-      <Chips>{LENGTHS.map((sec) => <Chip key={sec} on={d.seconds === sec} onClick={() => up({ ...d, seconds: sec })}>{sec} s</Chip>)}</Chips>
-      <p className="small muted">Longer and HD videos take much longer to make.</p>
 
       {loras.length > 0 && (
         <Card title={"Video LoRAs" + (n ? ` · ${n} on` : "")} icon={Layers}>

@@ -41,17 +41,17 @@ export function ChatScreen() {
               disabled={st.replying} onClick={() => A.setChatMode(id)}>{l}</button>
           ))}
         </div>
-        <div className="row nowrap">
-          <span className="small grow ellipsis muted">{st.chatSavedId ? <><Cloud size={14} style={{ verticalAlign: "-2px" }} /> {savedTitle ?? "Saved chat"} · saves itself</> : "Not saved"}</span>
-          <SmallAction icon={FolderOpen} label="Saved chats" disabled={st.replying} onClick={() => { A.refreshSavedChats(); setSessions(true); }} />
-          <SmallAction icon={MessageSquarePlus} label="New chat" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
-        </div>
-        <GpuNeeded what="the chat" />
-        <div className="row nowrap">
-          <span className={"label grow ellipsis " + (ready ? "ok" : "muted")}>{(m?.name ?? "No chat model") + " · " + (m ? llmStateText(m) : "")}</span>
+        <div className="row nowrap chat-status">
+          <span className="small grow ellipsis muted">
+            <span className={"dot " + (ready ? "ok" : "")} />{(m?.name ?? "No chat model") + (m && !ready ? " · " + llmStateText(m) : "")}
+            {" · "}{st.chatSavedId ? <><Cloud size={13} style={{ verticalAlign: "-2px" }} /> {savedTitle ?? "Saved chat"}</> : "not saved"}
+          </span>
+          <IconBtn icon={FolderOpen} label="Saved chats" disabled={st.replying} onClick={() => { A.refreshSavedChats(); setSessions(true); }} />
+          <IconBtn icon={MessageSquarePlus} label="New chat" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
           <IconBtn icon={Settings} label="Chat model (Settings)" onClick={() => A.setPage("settings")} />
         </div>
-        {plain ? <p className="tiny muted">Plain chat: only your messages and the replies go to the model, no character, names or instructions.</p> :
+        <GpuNeeded what="the chat" />
+        {plain ? null :
         <div className="row nowrap">
           <div className="grow"><Picker label="Character" value={c} options={st.characters} disabled={st.replying} text={(x) => x?.name ?? ""} onPick={(x) => x && A.selectCharacter(x.id)} /></div>
           <SmallAction icon={Pencil} label="Edit" disabled={!c || st.replying} onClick={() => setEditing(c)} />
@@ -68,7 +68,7 @@ export function ChatScreen() {
         ))}
       </div>
       {st.replying && <><Progress /><p className="tiny muted" style={{ padding: "0 12px" }}>{`${them} is ${st.replyStatus || "writing"}…`.replace("……", "…")}</p></>}
-      {!ready && !st.replying && m && <p className="small muted" style={{ padding: "0 12px" }}>{m.name} starts by itself when you send (the first time in a GPU session it downloads: a few minutes). Pictures being made finish first.</p>}
+      {!ready && !st.replying && m && <p className="tiny muted" style={{ padding: "0 14px" }}>The model starts by itself when you send.</p>}
       <div className="row nowrap" style={{ justifyContent: "space-evenly", padding: "0 4px" }}>
         <SmallAction icon={RefreshCw} label="Again" disabled={st.replying || st.chatMessages[st.chatMessages.length - 1]?.role !== "assistant"} onClick={() => A.regenerate()} />
         <SmallAction icon={Undo2} label="Undo" disabled={st.replying || !st.chatMessages.length} onClick={() => A.undoChat()} />

@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp, Dices, Layers, Sparkles, Zap } from "lucide-react";
+import { ChevronDown, ChevronUp, Dices, Layers, Sparkles } from "lucide-react";
 import { useApp, A, createModel } from "../store";
 import { SIZE_PRESETS, archOf, familyLabel, familyOf, imageModelsIn, isReady, jobFinished, lorasFor, modeLabel, presetSize } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
+import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
 
 export function CreateScreen() {
   const s = useApp((x) => x.state);
@@ -25,27 +25,21 @@ export function CreateScreen() {
   return (
     <div className="page">
       <MediaSwitch kind="CREATE" />
-      {!isReady(s) && (
-        <Card>
-          <p className="body">{s?.state === "starting" ? "The GPU is still starting. You can write your prompt meanwhile." : "The GPU is not running."}</p>
-          {s?.state !== "starting" && <Btn kind="outlined" icon={Zap} full onClick={() => A.setTab("SESSION")}>Go to GPU and start it</Btn>}
-        </Card>
-      )}
-      <div className="row nowrap field-tools"><span className="grow" />
-        <TemplatesButton kind="image" current={{ prompt: d.prompt, negative: d.negative ?? undefined, model: d.model ?? undefined, loras: d.loras, size: d.size }}
-          onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, size: t.size ?? d.size })} /></div>
-      <Field label="Prompt" rows={4} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })} placeholder="photo of an old fisherman mending a net, golden hour, 85mm, film grain" />
-      {s && models.length > 0 && (
-        <Picker label="Model" value={model ?? ""} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={(m) => up({ ...d, model: m })} />
-      )}
-      <span className="label">Shape</span>
-      <Chips>{SIZE_PRESETS.map((p) => { const [pw, ph] = presetSize(p.id, arch); return <Chip key={p.id} on={d.size === p.id} onClick={() => up({ ...d, size: p.id })}>{p.label} {pw}×{ph}</Chip>; })}</Chips>
-      <span className="label">Images</span>
-      <div className="segmented">{[1, 2, 3, 4].map((k) => <button key={k} className={d.count === k ? "on" : ""} onClick={() => up({ ...d, count: k })}>{k}</button>)}</div>
+      <GpuNeeded what="this" />
+      <Card title="Prompt" action={<TemplatesButton kind="image" current={{ prompt: d.prompt, negative: d.negative ?? undefined, model: d.model ?? undefined, loras: d.loras, size: d.size }}
+          onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, size: t.size ?? d.size })} />}>
+        <Field label="" rows={4} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })} placeholder="Describe the picture: photo of an old fisherman mending a net, golden hour, 85mm, film grain" />
+        {s && models.length > 0 && (
+          <Picker label="Model" value={model ?? ""} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={(m) => up({ ...d, model: m })} />
+        )}
+        <div className="col"><span className="field-label">Shape</span>
+          <Chips>{SIZE_PRESETS.map((p) => { const [pw, ph] = presetSize(p.id, arch); return <Chip key={p.id} on={d.size === p.id} onClick={() => up({ ...d, size: p.id })}>{p.label} <span className="muted">{pw}×{ph}</span></Chip>; })}</Chips></div>
+        <div className="col"><span className="field-label">Images</span>
+          <div className="segmented">{[1, 2, 3, 4].map((k) => <button key={k} className={d.count === k ? "on" : ""} onClick={() => up({ ...d, count: k })}>{k}</button>)}</div></div>
+      </Card>
 
       {loras.length > 0 && s && (
         <Card title={`${modeLabel(mode)} LoRAs for ${familyLabel(familyOf(s, model) ?? arch)}${n ? ` · ${n} on` : ""}`} icon={Layers}>
-          <p className="small muted">Tick a LoRA to use it; its keywords then show, click one to add it to the prompt.</p>
           {loras.map((l) => {
             const on = l.name in d.loras;
             const wt = d.loras[l.name] ?? l.defaultWeight;
