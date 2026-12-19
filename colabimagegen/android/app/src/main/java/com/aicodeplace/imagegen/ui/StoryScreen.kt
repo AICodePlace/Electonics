@@ -141,6 +141,7 @@ private fun StoryRow(vm: AppViewModel, st: Story, onDelete: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(st.title.ifBlank { "Story" }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
             overflow = TextOverflow.Ellipsis)
+        Stars(st.rating, 14.dp)
         Text("$time · ${statusText(st)}", style = MaterialTheme.typography.bodySmall, color = when (st.status) {
             "done" -> Ready
             "error" -> MaterialTheme.colorScheme.error
@@ -190,6 +191,11 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
                     Text("Writing: you can close the app.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                     TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (st.rating != null) "Your rating" else "Rate it, so you know which stories are good", Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Stars(st.rating, 22.dp) { vm.rateStory(st.id, it) }
             }
             ContinueRow(vm, st)
             if (!st.isRunning && st.text.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {

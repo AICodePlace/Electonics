@@ -214,9 +214,20 @@ def _clamp_bookmark(s, value):
 
 
 def patch(s, body):
-    """Applies {title?, text?, kept?, bookmark?} to a story record; ValueError while it is being written.
-    A text edit keeps the previous text in prev_text."""
+    """Applies {title?, text?, kept?, bookmark?, rating?} to a story record; ValueError while it is being
+    written (a rating alone is fine then). A text edit keeps the previous text in prev_text."""
     import time
+    if "rating" in body:
+        r = body["rating"]
+        try:
+            r = int(r or 0)
+        except (TypeError, ValueError):
+            raise ValueError("The rating is 1 to 5 stars.")
+        if not 0 <= r <= 5:
+            raise ValueError("The rating is 1 to 5 stars.")
+        s["rating"] = r or None
+        if set(body) == {"rating"}:
+            return s
     if s.get("status") in RUNNING:
         raise ValueError("This story is still being written: wait for it or stop it first.")
     if "title" in body:

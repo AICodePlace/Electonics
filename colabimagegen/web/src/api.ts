@@ -224,6 +224,8 @@ export interface Story {
   series: string | null; partNo: number | null;
   /** Pictures between the paragraphs: [{p, image}]; "choosing the scenes" / "making the pictures" / "failed: …". */
   illustrations: { p: number; image: string }[]; illusStatus: string | null;
+  /** Your 1-5 star rating (null: not rated). */
+  rating: number | null;
 }
 /** A Cast character (21 or older). */
 export interface CastMember { id: string; name: string; gender: "woman" | "man"; age: number; looks: string; personality: string; style: string }
@@ -245,7 +247,15 @@ export function fillTemplate(prompt: string, values: Record<string, string>) {
   t = t.replace(/\s*,(\s*,)+/g, ",").replace(/\s+(in|at|with|on|wearing)\s*(,|$)/g, "$2").replace(/\s+,/g, ",");
   return t.replace(/^\s*,\s*|\s*,\s*$/g, "").replace(/\s{2,}/g, " ").trim();
 }
-export interface StoryPatch { title?: string; text?: string; kept?: boolean; bookmark?: number | null; restore?: boolean }
+export interface StoryPatch { title?: string; text?: string; kept?: boolean; bookmark?: number | null; restore?: boolean; rating?: number }
+
+/** A Chat-tab conversation saved on the server, to reopen and continue later (from the web or the phone). */
+export interface SavedChatInfo { id: string; title: string; mode: "roleplay" | "plain"; character: string | null; model: string | null; count: number; created: number; updated: number }
+export interface SavedChat extends Omit<SavedChatInfo, "character" | "count"> {
+  character: { id: string; name: string; persona: string; scenario: string; greeting: string; userName: string } | null; messages: ChatMsg[];
+}
+const parseChatInfo = (o: any): SavedChatInfo => ({ id: o.id ?? "", title: o.title ?? "Chat", mode: o.mode === "plain" ? "plain" : "roleplay",
+  character: str(o, "character"), model: str(o, "model"), count: num(o.count, 0), created: num(o.created, 0), updated: num(o.updated, 0) });
 /** The story's paragraphs, as the server counts them for bookmarks (split on blank lines). */
 export const storyParagraphs = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p);
 export const storyRunning = (s: Story) => ["waiting", "starting", "writing"].includes(s.status);
@@ -259,7 +269,7 @@ const parseStory = (o: any): Story => ({ id: o.id ?? "", created: num(o.created,
   cover: str(o, "cover"), coverStatus: str(o, "cover_status"), hasPrevious: !!o.prev_text,
   series: str(o, "series"), partNo: typeof o.part_no === "number" ? o.part_no : null,
   illustrations: Array.isArray(o.illustrations) ? o.illustrations.filter((i: any) => i && typeof i.p === "number" && i.image) : [],
-  illusStatus: str(o, "illus_status") });
+  illusStatus: str(o, "illus_status"), rating: typeof o.rating === "number" && o.rating > 0 ? o.rating : null });
 export function storyAsText(s: Story) {
   let t = s.title + "\n\n";
   if (s.women.trim()) t += "Woman / women: " + s.women.trim() + "\n";
@@ -548,6 +558,18 @@ export class ApiClient {
   presets = async (): Promise<Preset[]> => (await this.request("GET", "/api/presets")).presets ?? [];
   savePreset = async (p: Partial<Preset>): Promise<Preset> => this.request("POST", "/api/presets", p);
   deletePreset = async (id: string) => this.request("DELETE", `/api/presets/${enc(id)}`);
+  savedChats = async (): Promise<SavedChatInfo[]> => ((await this.request("GET", "/api/chats")).chats ?? []).map(parseChatInfo);
+  savedChat = async (id: string): Promise<SavedChat> => {
+    const o = await this.request("GET", `/api/chats/${enc(id)}`);
+    const c = o.character && typeof o.character === "object" ? o.character : null;
+    return { id: o.id, title: o.title ?? "Chat", mode: o.mode === "plain" ? "plain" : "roleplay", model: str(o, "model"),
+      created: num(o.created, 0), updated: num(o.updated, 0), messages: (o.messages ?? []).map((m: any) => ({ role: String(m.role), content: String(m.content ?? "") })),
+      character: c && { id: String(c.id || ""), name: String(c.name ?? ""), persona: String(c.persona ?? ""), scenario: String(c.scenario ?? ""), greeting: String(c.greeting ?? ""), userName: String(c.userName ?? "You") } };
+  };
+  saveChat = async (body: { id?: string | null; title?: string; mode: string; character?: object | null; model?: string | null; messages: ChatMsg[] }): Promise<SavedChatInfo> =>
+    parseChatInfo(await this.request("POST", "/api/chats", { ...body, id: body.id || undefined }));
+  renameChat = async (id: string, title: string) => parseChatInfo(await this.request("PATCH", `/api/chats/${enc(id)}`, { title }));
+  deleteSavedChat = async (id: string) => { await this.request("DELETE", `/api/chats/${enc(id)}`); };
   albums = async (): Promise<Album[]> => ((await this.request("GET", "/api/albums")).albums ?? []).map(parseAlbum);
   createAlbum = async (name: string, items: string[] = []) => parseAlbum(await this.request("POST", "/api/albums", { name, items }));
   renameAlbum = async (id: string, name: string) => parseAlbum(await this.request("PATCH", `/api/albums/${enc(id)}`, { name }));

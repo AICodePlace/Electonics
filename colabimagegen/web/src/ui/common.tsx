@@ -1,6 +1,6 @@
 // Shared UI pieces: the web versions of the Android app's Common.kt helpers.
 import { ReactNode, useEffect, useState } from "react";
-import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers } from "lucide-react";
+import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star } from "lucide-react";
 import { useApp, A } from "../store";
 import { LlmModel, isReady, llmBusy, llmReady } from "../api";
 
@@ -31,6 +31,19 @@ export function IconBtn({ icon: Icon, label, onClick, disabled, className }: { i
 /** A small button: an icon with its name under it, for rows of actions. */
 export function SmallAction({ icon: Icon, label, onClick, disabled }: { icon: LucideIcon; label: string; onClick?: () => void; disabled?: boolean }) {
   return <button type="button" className="small-action" onClick={onClick} disabled={disabled}><Icon size={22} /><span>{label}</span></button>;
+}
+
+/** 1-5 stars. With onRate: tap a star to rate, tap the same star again to clear. */
+export function Stars({ value, onRate, size = 18 }: { value: number | null; onRate?: (r: number) => void; size?: number }) {
+  if (!onRate && !value) return null;
+  return (
+    <span className="stars" role={onRate ? "radiogroup" : undefined} aria-label={value ? `${value} of 5 stars` : "Not rated"} onClick={(e) => onRate && e.stopPropagation()}>
+      {[1, 2, 3, 4, 5].map((n) => onRate
+        ? <button key={n} type="button" className={"star" + (n <= (value ?? 0) ? " on" : "")} aria-label={`${n} star${n > 1 ? "s" : ""}`}
+            onClick={() => onRate(n === value ? 0 : n)}><Star size={size} fill={n <= (value ?? 0) ? "currentColor" : "none"} /></button>
+        : <Star key={n} size={size} className={"star" + (n <= (value ?? 0) ? " on" : "")} fill={n <= (value ?? 0) ? "currentColor" : "none"} />)}
+    </span>
+  );
 }
 
 export function Chip({ on, onClick, children, disabled }: { on: boolean; onClick?: () => void; children: ReactNode; disabled?: boolean }) {

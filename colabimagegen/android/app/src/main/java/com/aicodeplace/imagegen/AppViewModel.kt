@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
 import com.aicodeplace.imagegen.core.Album
+import com.aicodeplace.imagegen.core.SavedChatInfo
 import com.aicodeplace.imagegen.core.ApiClient
 import com.aicodeplace.imagegen.core.MODES
 import com.aicodeplace.imagegen.core.SearchItem
@@ -684,6 +685,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             done?.let { say(it) }
         }
 
+    /** Files → Stories: best rated first instead of newest first. */
+    var libraryBest: Boolean
+        get() = prefs.getBoolean("library_best", false)
+        set(v) { prefs.edit().putBoolean("library_best", v).apply() }
+
+    /** 1-5 stars (0 clears): which stories are good. Fine while a story is still being written. */
+    fun rateStory(id: String, rating: Int) = viewModelScope.launch {
+        try { putStory(call { it.patchStory(id, rating = rating) }, open = false) } catch (e: Exception) { say(errorText(e)) }
+    }
+
     /** A cover from the story's characters and plot (needs the GPU; Multi's rules apply). */
     fun makeCover(id: String) = action {
         if (state?.isReady != true) return@action say("Start the GPU session first.")
@@ -1022,6 +1033,63 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         chatPlain = on
         prefs.edit().putBoolean("chat_plain_mode", on).apply()
         chatMessages = messagesFromJson(prefs.getString(chatKey, null))
+        chatSavedId = prefs.getString("sid_$chatKey", null)
+    }
+
+    // ---- saved chats: kept on the server, to reopen and go on later (here or on the web)
+    var savedChats by mutableStateOf<List<SavedChatInfo>>(emptyList())
+        private set
+    /** The saved chat the open conversation belongs to: it saves itself after every change. */
+    var chatSavedId by mutableStateOf(prefs.getString("sid_$chatKey", null))
+        private set
+    private fun storeSavedId(id: String?) { chatSavedId = id; prefs.edit().putString("sid_$chatKey", id).apply() }
+    private fun characterJson(c: Character) = org.json.JSONObject().put("id", c.id).put("name", c.name).put("persona", c.persona)
+        .put("scenario", c.scenario).put("greeting", c.greeting).put("userName", c.userName)
+    private suspend fun saveChatNow(title: String?) = call {
+        it.saveChat(chatSavedId, title, chatPlain, if (chatPlain) null else character?.let(::characterJson),
+            currentChatModel?.name, chatMessages)
+    }
+    private fun putSavedChat(info: SavedChatInfo) { savedChats = listOf(info) + savedChats.filter { it.id != info.id } }
+
+    fun refreshSavedChats() = action { savedChats = call { it.savedChats() } }
+    fun saveChatSession(title: String?) = action {
+        val info = saveChatNow(title)
+        storeSavedId(info.id); putSavedChat(info)
+        say("Saved as \"${info.title}\": it keeps saving itself as you chat.")
+    }
+    fun openSavedChat(id: String) {
+        if (replying) return
+        action {
+            val sc = call { it.savedChat(id) }
+            if (sc.plain) {
+                chatPlain = true; prefs.edit().putBoolean("chat_plain_mode", true).apply()
+            } else sc.character?.let { o ->
+                val ch = Character(o.optString("id"), o.optString("name"), o.optString("persona"), o.optString("scenario"),
+                    o.optString("greeting"), o.optString("userName", "You").ifBlank { "You" })
+                val have = characters.firstOrNull { it.id == ch.id } ?: characters.firstOrNull { it.name == ch.name && it.persona == ch.persona }
+                val c = have ?: (if (ch.id.isBlank()) ch.copy(id = java.util.UUID.randomUUID().toString().take(8)) else ch).also {
+                    characters = characters + it  // from the other device, or deleted here: add it back
+                    prefs.edit().putString("characters", Character.listToJson(characters)).apply()
+                }
+                chatPlain = false; characterId = c.id
+                prefs.edit().putBoolean("chat_plain_mode", false).putString("character", c.id).apply()
+            }
+            sc.model?.takeIf { m -> llmsFor("chat").any { it.name == m } }?.let { selectChatModel(it) }
+            chatMessages = sc.messages
+            prefs.edit().putString(chatKey, messagesToJson(sc.messages)).apply()
+            storeSavedId(sc.id)
+            say("Opened \"${sc.title}\"")
+        }
+    }
+    fun renameSavedChat(id: String, title: String) = action {
+        val info = call { it.renameChat(id, title) }
+        savedChats = savedChats.map { if (it.id == id) info else it }
+    }
+    fun deleteSavedChat(id: String) = action {
+        call { it.deleteSavedChat(id) }
+        if (chatSavedId == id) storeSavedId(null)
+        savedChats = savedChats.filter { it.id != id }
+        say("Saved chat deleted")
     }
     var chatModel by mutableStateOf(prefs.getString("chat_model", null))
         private set
@@ -1039,13 +1107,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun setChat(list: List<ChatMsg>) {
         chatMessages = list
         prefs.edit().putString(chatKey, messagesToJson(list)).apply()
+        if (chatSavedId != null && list.isNotEmpty()) viewModelScope.launch {  // a saved chat saves itself, quietly
+            runCatching { saveChatNow(null) }.onSuccess { putSavedChat(it) }
+        }
     }
 
     fun selectCharacter(id: String) {
         if (replying) return
         characterId = id
         prefs.edit().putString("character", id).apply()
-        if (!chatPlain) chatMessages = messagesFromJson(prefs.getString("chat_$id", null))
+        if (!chatPlain) {
+            chatMessages = messagesFromJson(prefs.getString("chat_$id", null))
+            chatSavedId = prefs.getString("sid_chat_$id", null)
+        }
     }
 
     fun saveCharacter(c: Character) {
@@ -1060,7 +1134,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         selectCharacter(characters.first().id)
     }
 
-    fun clearChat() { if (!replying) setChat(emptyList()) }
+    /** Start over / New chat: a saved copy stays in Saved chats. */
+    fun clearChat() { if (!replying) { storeSavedId(null); setChat(emptyList()) } }
 
     /** Send a message (blank: let the character go on) and get the character's reply. */
     fun sendChat(text: String) {

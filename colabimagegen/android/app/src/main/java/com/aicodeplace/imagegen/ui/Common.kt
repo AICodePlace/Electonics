@@ -2,6 +2,8 @@ package com.aicodeplace.imagegen.ui
 
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -165,5 +167,22 @@ fun MediaSwitch(vm: com.aicodeplace.imagegen.AppViewModel, kind: com.aicodeplace
         if (god) SegmentedButton(kind == com.aicodeplace.imagegen.Tab.MULTI, { vm.tab = com.aicodeplace.imagegen.Tab.MULTI },
             SegmentedButtonDefaults.itemShape(2, n),
             icon = { Icon(androidx.compose.material.icons.Icons.Outlined.DynamicFeed, null) }) { Text("Multi") }
+    }
+}
+
+/** 1-5 stars. With onRate: tap a star to rate, tap the same star again to clear. */
+@Composable
+fun Stars(value: Int?, size: androidx.compose.ui.unit.Dp = 18.dp, onRate: ((Int) -> Unit)? = null) {
+    if (onRate == null && value == null) return
+    val gold = androidx.compose.ui.graphics.Color(0xFFF5B301)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        (1..5).forEach { n ->
+            val on = n <= (value ?: 0)
+            val icon = if (on) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Outlined.StarOutline
+            val tint = if (on) gold else MaterialTheme.colorScheme.onSurfaceVariant
+            if (onRate != null) IconButton({ onRate(if (n == value) 0 else n) }, Modifier.size(size + 14.dp)) {
+                Icon(icon, "$n star" + if (n > 1) "s" else "", Modifier.size(size), tint = tint)
+            } else Icon(icon, null, Modifier.size(size), tint = tint)
+        }
     }
 }

@@ -35,6 +35,7 @@ import civitai  # noqa: E402
 from catalog import Catalog, Secrets  # noqa: E402
 import promptai  # noqa: E402
 import search  # noqa: E402
+import chats  # noqa: E402
 import story  # noqa: E402
 import albums  # noqa: E402
 import favs  # noqa: E402
@@ -1075,12 +1076,13 @@ def cancel_story(sid: str):
 
 @app.api_route("/api/story/{sid}", methods=["PATCH", "POST"], dependencies=[Depends(auth)])  # POST: Android
 def patch_story(sid: str, body: dict = Body(...)):
-    """{title?, text?, kept?: in the Library, bookmark?: paragraph index or null} -> the story. A text edit
+    """{title?, text?, kept?: in the Library, bookmark?: paragraph index or null, rating?: 1-5 stars (0 or
+    null: none)} -> the story. A text edit
     keeps the previous text (prev_text). Not while the story is being written."""
     s = STORIES.get(sid)
     if not s:
         raise HTTPException(404, "Unknown story.")
-    if s["status"] in story.RUNNING:
+    if s["status"] in story.RUNNING and set(body) != {"rating"}:
         raise HTTPException(409, "This story is still being written: wait for it or stop it first.")
     try:
         story.patch(s, body)
@@ -2649,6 +2651,57 @@ PRESET_SEED = [
 CAST = jsonstore.JsonList(DATA / "characters.json")
 TEMPLATES = jsonstore.JsonList(DATA / "templates.json", seed=TEMPLATE_SEED)
 PRESETS = jsonstore.JsonList(DATA / "presets.json", seed=PRESET_SEED)
+CHATS = jsonstore.JsonList(DATA / "chats.json")
+
+
+@app.get("/api/chats", dependencies=[Depends(auth)])
+def list_chats():
+    """Saved chats, newest first: [{id, title, mode, character (its name), model, count, created, updated}]."""
+    return {"chats": sorted((chats.summary(c) for c in CHATS.list()), key=lambda c: -(c["updated"] or 0))}
+
+
+@app.get("/api/chats/{cid}", dependencies=[Depends(auth)])
+def get_chat(cid: str):
+    """The whole saved chat: {id, title, mode, character, model, messages, created, updated}."""
+    c = CHATS.get(cid)
+    if not c:
+        raise HTTPException(404, "Unknown saved chat.")
+    return c
+
+
+@app.post("/api/chats", dependencies=[Depends(auth)])
+def save_chat(body: dict = Body(...)):
+    """{id?, title?, mode: roleplay|plain, character?: {name, persona, scenario, greeting, userName}, model?,
+    messages: [{role: user|assistant, content}]} -> the summary. With the id of a saved chat it is updated
+    (an unknown id saves a new one). Needs no GPU."""
+    old = CHATS.get(str(body.get("id") or "")) if body.get("id") else None
+    try:
+        rec = chats.clean(body, old)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if old and "title" not in body:
+        rec["title"] = old["title"]
+    return chats.summary(CHATS.upsert(rec))
+
+
+@app.api_route("/api/chats/{cid}", methods=["PATCH", "POST"], dependencies=[Depends(auth)])  # POST: Android
+def rename_chat(cid: str, body: dict = Body(...)):
+    """{title} -> the summary."""
+    c = CHATS.get(cid)
+    if not c:
+        raise HTTPException(404, "Unknown saved chat.")
+    t = " ".join(str(body.get("title") or "").split())[:80]
+    if not t:
+        raise HTTPException(400, "Write a title.")
+    c["title"] = t
+    return chats.summary(CHATS.upsert(c))
+
+
+@app.delete("/api/chats/{cid}", dependencies=[Depends(auth)])
+def delete_chat(cid: str):
+    if not CHATS.delete(cid):
+        raise HTTPException(404, "Unknown saved chat.")
+    return {"ok": True}
 
 
 def _clean_template(t):

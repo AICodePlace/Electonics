@@ -2,12 +2,12 @@
 import { create } from "zustand";
 import {
   ApiClient, ApiError, AppEvent, Batch, Catalog, CatalogEntry, ChatMsg, ColabSessions, ImageInfo, Job, LlmModel, MODES,
-  PromptResult, Rules, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
+  PromptResult, Rules, SavedChatInfo, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
   framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
   splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
   CastMember, Template, Preset, Album, Plan, PlanItem, planRunning, StoryPlan, parseStoryPlan,
 } from "./api";
-import { Character, STARTER, systemPrompt } from "./characters";
+import { Character, STARTER, newId, systemPrompt } from "./characters";
 
 export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
 export type Page = null | "settings" | "search" | "rules" | "catalog";
@@ -64,6 +64,8 @@ interface S {
   characters: Character[]; characterId: string; chatMessages: ChatMsg[]; chatModel: string | null; replying: boolean; replyText: string; replyStatus: string;
   /** Chat tab: "roleplay" (a character, with its persona, scenario, names and first message) or "plain" (only the messages). */
   chatMode: ChatMode;
+  /** Saved chats on the server (newest first), and the saved chat the open conversation belongs to (it saves itself). */
+  savedChats: SavedChatInfo[]; chatSavedId: string | null;
   aiIdea: string; aiTarget: string; aiModel: string | null; aiAutoSend: boolean; aiBusy: boolean; aiStatus: string; aiResult: PromptResult | null;
   stText: string; stParts: number; stBusy: boolean; stStatus: string; stPlan: StoryPlan | null; createKind: string;
   aiTab: string; cxIdea: string; cxMulti: boolean; cxCount: number; cxPer: number; plan: Plan | null; planItems: PlanItem[]; planBatch: string | null;
@@ -97,6 +99,7 @@ export const useApp = create<S>(() => ({
   searchError: null, addedFromSearch: new Set(),
   characters: chars, characterId: charId0, chatMessages: load<ChatMsg[]>(chatMode0 === "plain" ? "chat_plain" : "chat_" + charId0, []), chatModel: load("chat_model", null),
   chatMode: chatMode0,
+  savedChats: [], chatSavedId: load<string | null>("chat_sid_" + (chatMode0 === "plain" ? "plain" : charId0), null),
   replying: false, replyText: "", replyStatus: "",
   aiIdea: load("ai_idea", ""), aiTarget: load("ai_target", "image"), aiModel: load("ai_model", null), aiAutoSend: load("ai_auto", true),
   aiBusy: false, aiStatus: "", aiResult: null,
@@ -480,12 +483,13 @@ export const A = {
   setChatMode(mode: ChatMode) {
     if (get().replying || get().chatMode === mode) return;
     save("chat_mode", mode);
-    set({ chatMode: mode, chatMessages: load<ChatMsg[]>(mode === "plain" ? "chat_plain" : "chat_" + get().characterId, []) });
+    const slot = mode === "plain" ? "plain" : get().characterId;
+    set({ chatMode: mode, chatMessages: load<ChatMsg[]>(mode === "plain" ? "chat_plain" : "chat_" + get().characterId, []), chatSavedId: load<string | null>("chat_sid_" + slot, null) });
   },
   selectCharacter(id: string) {
     if (get().replying) return;
     save("character", id);
-    set(get().chatMode === "plain" ? { characterId: id } : { characterId: id, chatMessages: load<ChatMsg[]>("chat_" + id, []) });
+    set(get().chatMode === "plain" ? { characterId: id } : { characterId: id, chatMessages: load<ChatMsg[]>("chat_" + id, []), chatSavedId: load<string | null>("chat_sid_" + id, null) });
   },
   saveCharacter(c: Character) {
     const list = get().characters.some((x) => x.id === c.id) ? get().characters.map((x) => (x.id === c.id ? c : x)) : [...get().characters, c];
@@ -496,7 +500,62 @@ export const A = {
     if (!list.length) list = [STARTER];
     set({ characters: list }); save("characters", list); localStorage.removeItem(P + "chat_" + id); A.selectCharacter(list[0].id);
   },
-  clearChat() { if (!get().replying) setChat([]); },
+  /** Start over: the conversation is cleared here; a saved copy stays in Saved chats. */
+  clearChat() { if (!get().replying) { setChatSavedId(null); setChat([]); } },
+
+  // -- saved chats (on the server, like sessions)
+  refreshSavedChats() {
+    action(async () => { set({ savedChats: await call((c) => c.savedChats()) }); });
+  },
+  /** Saves the open conversation (a new saved chat, or its own saved chat again); from then on it saves itself. */
+  saveChatSession(title?: string) {
+    action(async () => {
+      const info = await call((c) => c.saveChat(chatBody(title)));
+      setChatSavedId(info.id);
+      set({ savedChats: [info, ...get().savedChats.filter((x) => x.id !== info.id)] });
+      say(`Saved as "${info.title}": it keeps saving itself as you chat.`);
+    });
+  },
+  openSavedChat(id: string) {
+    if (get().replying) return;
+    action(async () => {
+      const sc = await call((c) => c.savedChat(id));
+      if (sc.mode === "plain") {
+        save("chat_mode", "plain"); set({ chatMode: "plain" });
+      } else if (sc.character) {
+        const ch = sc.character;
+        const have = get().characters.find((x) => x.id === ch.id) ??
+          get().characters.find((x) => x.name === ch.name && x.persona === ch.persona);
+        let charId = have?.id;
+        if (!have) {  // a character from the other device, or one deleted here: add it back
+          const c: Character = { ...ch, id: ch.id && !get().characters.some((x) => x.id === ch.id) ? ch.id : newId(), userName: ch.userName || "You" };
+          const list = [...get().characters, c];
+          set({ characters: list }); save("characters", list); charId = c.id;
+        }
+        save("chat_mode", "roleplay"); save("character", charId);
+        set({ chatMode: "roleplay", characterId: charId! });
+      }
+      if (sc.model && (get().state?.llms ?? []).some((m) => m.name === sc.model)) A.selectChatModel(sc.model);
+      set({ chatMessages: sc.messages });
+      save(get().chatMode === "plain" ? "chat_plain" : "chat_" + get().characterId, sc.messages);
+      setChatSavedId(sc.id);
+      say(`Opened "${sc.title}"`);
+    });
+  },
+  renameSavedChat(id: string, title: string) {
+    action(async () => {
+      const info = await call((c) => c.renameChat(id, title));
+      set({ savedChats: get().savedChats.map((x) => (x.id === id ? info : x)) });
+    });
+  },
+  deleteSavedChat(id: string) {
+    action(async () => {
+      await call((c) => c.deleteSavedChat(id));
+      if (get().chatSavedId === id) setChatSavedId(null);
+      set({ savedChats: get().savedChats.filter((x) => x.id !== id) });
+      say("Saved chat deleted");
+    });
+  },
   sendChat(text: string) {
     const s = get();
     if (s.chatMode === "plain" && !text.trim()) return;
@@ -931,6 +990,22 @@ function loadGallery(reset: boolean) {
 function setChat(list: ChatMsg[]) {
   set({ chatMessages: list });
   save(get().chatMode === "plain" ? "chat_plain" : "chat_" + get().characterId, list);
+  const sid = get().chatSavedId;
+  if (sid && list.length) {  // a saved chat keeps saving itself (quietly; Save shows any problem)
+    const ac = get().client;
+    ac?.saveChat(chatBody()).then((info) => set({ savedChats: [info, ...get().savedChats.filter((x) => x.id !== info.id)] })).catch(() => {});
+  }
+}
+
+function setChatSavedId(id: string | null) {
+  const slot = get().chatMode === "plain" ? "plain" : get().characterId;
+  save("chat_sid_" + slot, id); set({ chatSavedId: id });
+}
+
+/** The open conversation as the server saves it. */
+function chatBody(title?: string) {
+  const s = get(), plain = s.chatMode === "plain", c = plain ? null : currentCharacter();
+  return { id: s.chatSavedId, ...(title?.trim() ? { title: title.trim() } : {}), mode: s.chatMode, character: c, model: currentChatModel()?.name ?? null, messages: s.chatMessages };
 }
 
 function reply(history: ChatMsg[]) {

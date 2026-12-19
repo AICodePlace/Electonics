@@ -109,7 +109,9 @@ data class Story(val id: String, val created: Double, val status: String, val ti
                  /** Next chapters share a series (the first part's id); part 1, 2, … */
                  val series: String? = null, val partNo: Int? = null,
                  /** Pictures between the paragraphs; "choosing the scenes" / "making the pictures" / "failed: …". */
-                 val illustrations: List<Illustration> = emptyList(), val illusStatus: String? = null) {
+                 val illustrations: List<Illustration> = emptyList(), val illusStatus: String? = null,
+                 /** Your 1-5 star rating (null: not rated). */
+                 val rating: Int? = null) {
     val illustrating get() = illusStatus?.let { it.startsWith("choosing") || it.startsWith("making") } == true
     val isRunning get() = status in setOf("waiting", "starting", "writing")
     /** The paragraphs, as the server counts them for bookmarks (split on blank lines). */
@@ -154,6 +156,7 @@ data class Story(val id: String, val created: Double, val status: String, val ti
                 }
             } ?: emptyList(),
             illusStatus = o.str("illus_status"),
+            rating = if (o.has("rating") && !o.isNull("rating")) o.optInt("rating").takeIf { it in 1..5 } else null,
         )
     }
 }
@@ -805,6 +808,25 @@ data class TrainFields(
 
 data class ImagePage(val total: Int, val images: List<ImageInfo>)
 
+/** A Chat-tab conversation saved on the server (list view), to reopen and continue later. */
+data class SavedChatInfo(val id: String, val title: String, val plain: Boolean, val character: String?, val model: String?,
+                         val count: Int, val created: Double, val updated: Double) {
+    companion object {
+        fun parse(o: JSONObject) = SavedChatInfo(o.optString("id"), o.optString("title", "Chat"), o.optString("mode") == "plain",
+            o.str("character"), o.str("model"), o.optInt("count"), o.optDouble("created", 0.0), o.optDouble("updated", 0.0))
+    }
+}
+
+/** A whole saved chat. character: its fields (id, name, persona, scenario, greeting, userName) for a role play. */
+data class SavedChat(val id: String, val title: String, val plain: Boolean, val character: JSONObject?, val model: String?,
+                     val messages: List<ChatMsg>) {
+    companion object {
+        fun parse(o: JSONObject) = SavedChat(o.optString("id"), o.optString("title", "Chat"), o.optString("mode") == "plain",
+            o.optJSONObject("character"), o.str("model"),
+            o.optJSONArray("messages")?.let { a -> (0 until a.length()).map { ChatMsg.parse(a.getJSONObject(it)) } } ?: emptyList())
+    }
+}
+
 /** A gallery album: a named group of pictures and videos (an item can be in several). */
 data class Album(val id: String, val name: String, val count: Int, val cover: String?) {
     companion object {
@@ -942,12 +964,13 @@ class ApiClient(baseUrl: String, private val key: String) {
             .apply { if (model != null) put("model", model) }))
     /** Rename, edit, keep in the Library or bookmark. Pass only what changes; bookmark = JSONObject.NULL clears it. */
     fun patchStory(id: String, title: String? = null, text: String? = null, kept: Boolean? = null,
-                   bookmark: Any? = null, restore: Boolean = false) = Story.parse(request("POST", "/api/story/${enc(id)}", JSONObject().apply {  // PATCH: HttpURLConnection cannot
+                   bookmark: Any? = null, restore: Boolean = false, rating: Int? = null) = Story.parse(request("POST", "/api/story/${enc(id)}", JSONObject().apply {  // PATCH: HttpURLConnection cannot
         title?.let { put("title", it) }
         text?.let { put("text", it) }
         kept?.let { put("kept", it) }
         bookmark?.let { put("bookmark", it) }
         if (restore) put("restore", true)
+        rating?.let { put("rating", it) }
     }))
     fun cancelStory(id: String) { request("POST", "/api/story/${enc(id)}/cancel", JSONObject()) }
     fun deleteStory(id: String) { request("DELETE", "/api/story/${enc(id)}") }
@@ -1036,6 +1059,21 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun presets() = list("presets").map(StoryPreset::parse)
     fun savePreset(name: String, text: String) = StoryPreset.parse(request("POST", "/api/presets", JSONObject().put("name", name).put("text", text)))
     fun deletePreset(id: String) { request("DELETE", "/api/presets/${enc(id)}") }
+    fun savedChats(): List<SavedChatInfo> = request("GET", "/api/chats").optJSONArray("chats")?.let { a ->
+        (0 until a.length()).map { SavedChatInfo.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun savedChat(id: String) = SavedChat.parse(request("GET", "/api/chats/${enc(id)}"))
+    /** Saves a chat (id: update that saved chat). character: null for a plain chat. */
+    fun saveChat(id: String?, title: String?, plain: Boolean, character: JSONObject?, model: String?, messages: List<ChatMsg>) =
+        SavedChatInfo.parse(request("POST", "/api/chats", JSONObject().apply {
+            id?.let { put("id", it) }
+            title?.takeIf { it.isNotBlank() }?.let { put("title", it) }
+            put("mode", if (plain) "plain" else "roleplay")
+            character?.let { put("character", it) }
+            model?.let { put("model", it) }
+            put("messages", JSONArray().apply { messages.forEach { put(it.toJson()) } })
+        }))
+    fun renameChat(id: String, title: String) = SavedChatInfo.parse(request("POST", "/api/chats/${enc(id)}", JSONObject().put("title", title)))
+    fun deleteSavedChat(id: String) { request("DELETE", "/api/chats/${enc(id)}") }
     fun albums(): List<Album> = request("GET", "/api/albums").optJSONArray("albums")?.let { a ->
         (0 until a.length()).map { Album.parse(a.getJSONObject(it)) } } ?: emptyList()
     fun createAlbum(name: String, items: List<String> = emptyList()) =

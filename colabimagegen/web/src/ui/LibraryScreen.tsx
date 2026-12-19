@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, Images, LibraryBig, ListPlus, RefreshCw, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { STORY_LENGTHS, Story, isReady, storyParagraphs, storyRunning } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Thumb } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Stars, Thumb } from "./common";
 import { ContinueRow, progressOf, statusText } from "./StoryScreen";
 import { fmtDay } from "./MultiScreen";
 
@@ -12,6 +12,7 @@ const wordsIn = (t: string) => t.split(/\s+/).filter((w) => w).length;
 export function LibraryScreen() {
   const st = useApp();
   const [query, setQuery] = useState("");
+  const [best, setBest] = useState(() => localStorage.getItem("imggen_lib_best") === "1");
   useEffect(() => {
     A.refreshStories();
     const t = setInterval(() => A.refreshStories(), 6000);
@@ -20,10 +21,15 @@ export function LibraryScreen() {
   if (st.libraryStory) return <LibraryReader key={st.libraryStory.id} s={st.libraryStory} />;
   const q = query.trim().toLowerCase();
   const kept = st.stories.filter((s) => s.kept && (!q || s.title.toLowerCase().includes(q)));
+  if (best) kept.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || b.created - a.created);
   const any = st.stories.some((s) => s.kept);
   return (
     <div className="page">
       <Card title="Your kept stories" icon={LibraryBig}>
+        {any && <Chips>
+          <Chip on={!best} onClick={() => { setBest(false); localStorage.setItem("imggen_lib_best", "0"); }}>Newest first</Chip>
+          <Chip on={best} onClick={() => { setBest(true); localStorage.setItem("imggen_lib_best", "1"); }}>Best rated first</Chip>
+        </Chips>}
         {any ? <Field label="Find by title" value={query} onChange={setQuery} placeholder="Title…" />
           : <p className="small muted">No stories here yet. Open a story on the Story tab and tap Keep: kept stories stay on the server for good, and you can read, edit and bookmark them here.</p>}
         {kept.map((s) => (
@@ -31,6 +37,7 @@ export function LibraryScreen() {
             {s.cover ? <Thumb name={s.cover} className="story-cover" /> : <span className="story-cover empty"><LibraryBig size={20} /></span>}
             <div className="grow col">
               <span className="title-s ellipsis">{s.title || "Story"}</span>
+              <Stars value={s.rating} size={14} />
               <span className="small muted">{fmtDay(s.created)} · {storyRunning(s) ? statusText(s) : s.model}{s.edited ? " · edited" : ""}</span>
             </div>
             {s.bookmark != null && <Bookmark size={18} aria-label="Bookmarked" />}
@@ -153,6 +160,8 @@ function LibraryReader({ s }: { s: Story }) {
             <div className="row nowrap"><span className="small grow">Writing: you can close the page.</span>
               <Btn kind="text" icon={Square} disabled={busy} onClick={() => A.cancelStory(s.id)}>Stop</Btn></div>
           </>}
+          <div className="row nowrap"><span className="small grow muted">{s.rating ? "Your rating" : "Rate this story"}</span>
+            <Stars value={s.rating} onRate={(r) => A.patchStory(s.id, { rating: r })} size={22} /></div>
           {opts && <>
           <ContinueRow s={s} />
           {!running && s.hasPrevious && (

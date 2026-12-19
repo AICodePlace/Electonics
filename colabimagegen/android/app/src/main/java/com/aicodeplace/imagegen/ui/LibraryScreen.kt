@@ -96,7 +96,10 @@ fun LibraryScreen(vm: AppViewModel) {
     var query by remember { mutableStateOf("") }
     val all = vm.stories.filter { it.kept }
     val q = query.trim().lowercase()
-    val shown = all.filter { q.isEmpty() || it.title.lowercase().contains(q) }
+    var best by remember { mutableStateOf(vm.libraryBest) }
+    val shown = all.filter { q.isEmpty() || it.title.lowercase().contains(q) }.let { l ->
+        if (best) l.sortedWith(compareByDescending<Story> { it.rating ?: 0 }.thenByDescending { it.created }) else l
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -107,6 +110,10 @@ fun LibraryScreen(vm: AppViewModel) {
                     "server for good, and you can read, edit and bookmark them here.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!best, { best = false; vm.libraryBest = false }, { Text("Newest first") })
+                    FilterChip(best, { best = true; vm.libraryBest = true }, { Text("Best rated first") })
+                }
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Find by title") }, leadingIcon = { Icon(Icons.Outlined.Search, null) })
             }
@@ -118,6 +125,7 @@ fun LibraryScreen(vm: AppViewModel) {
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(st.title.ifBlank { "Story" }, style = MaterialTheme.typography.titleSmall, maxLines = 1,
                             overflow = TextOverflow.Ellipsis)
+                        Stars(st.rating, 14.dp)
                         Text("$time · " + (if (st.isRunning) statusText(st) else st.model) + (if (st.edited != null) " · edited" else ""),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -256,6 +264,10 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                     Text("Writing: you can close the app.", Modifier.weight(1f), style = small)
                     TextButton({ vm.cancelStory(st.id) }, enabled = !vm.actionBusy) { IconLabel(Icons.Outlined.Stop, "Stop") }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (st.rating != null) "Your rating" else "Rate this story", Modifier.weight(1f), style = small, color = muted)
+                Stars(st.rating, 22.dp) { vm.rateStory(st.id, it) }
             }
             if (vm.readOptions) {
             ContinueRow(vm, st)

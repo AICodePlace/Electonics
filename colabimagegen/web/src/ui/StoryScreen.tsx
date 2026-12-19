@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, BookmarkCheck, FileDown, Library, LibraryBig, NotebookPen, PenLine, Sparkles, Square, Trash2 } from "lucide-react";
 import { useApp, A, currentChatModel } from "../store";
 import { STORY_LENGTHS, STORY_MORE, Story, isReady, llmReady, storyRunning } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction, Stars } from "./common";
 import { fmtDay } from "./MultiScreen";
 import { CastPicker, PresetRow } from "./Extras";
 
@@ -52,6 +52,7 @@ export function StoryScreen() {
             <div key={s.id} className="row nowrap">
               <div className="grow col" style={{ cursor: "pointer", padding: "6px 0" }} onClick={() => A.showStory(s.id)}>
                 <span className="title-s ellipsis">{s.title || "Story"}</span>
+                <Stars value={s.rating} size={14} />
                 <span className={"small " + (s.status === "done" ? "ok" : s.status === "error" ? "err" : "muted")}>{fmtDay(s.created)} · {statusText(s)}</span>
                 {storyRunning(s) && <Progress value={progressOf(s)} />}
               </div>
@@ -102,6 +103,8 @@ function StoryReader({ s }: { s: Story }) {
           <div className="row nowrap"><span className="small grow">Writing: you can close the page.</span>
             <Btn kind="text" icon={Square} disabled={busy} onClick={() => A.cancelStory(s.id)}>Stop</Btn></div>
         </>}
+        <div className="row nowrap"><span className="small grow muted">{s.rating ? "Your rating" : "Rate it, so you know which stories are good"}</span>
+          <Stars value={s.rating} onRate={(r) => A.patchStory(s.id, { rating: r })} size={22} /></div>
         <ContinueRow s={s} />
         {!storyRunning(s) && !!s.text.trim() && (
           <div className="row nowrap"><span className="small grow muted">{s.kept ? "Saved in Files → Stories: read, edit and bookmark it there." : "Keep it in Files → Stories to edit, bookmark and keep it for good."}</span>

@@ -30,6 +30,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -73,6 +77,10 @@ fun ChatScreen(vm: AppViewModel) {
     var toStory by remember { mutableStateOf(false) }
     var storyTitle by remember { mutableStateOf("") }
     var storyNotes by remember { mutableStateOf("") }
+    var sessions by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveTitle by remember { mutableStateOf("") }
+    val savedTitle = vm.savedChats.firstOrNull { it.id == vm.chatSavedId }?.title
     val list = rememberLazyListState()
     val plain = vm.chatPlain
     val them = if (plain) m?.name ?: "Model" else c?.name ?: ""
@@ -97,6 +105,13 @@ fun ChatScreen(vm: AppViewModel) {
                     SegmentedButton(plain == p, { vm.updateChatPlain(p) }, SegmentedButtonDefaults.itemShape(i, 2),
                         enabled = !vm.replying) { Text(label) }
                 }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (vm.chatSavedId != null) "☁ ${savedTitle ?: "Saved chat"} · saves itself" else "Not saved",
+                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SmallAction(Icons.Outlined.FolderOpen, "Saved chats", !vm.replying) { vm.refreshSavedChats(); sessions = true }
+                SmallAction(Icons.Outlined.AddComment, "New chat", !vm.replying && vm.chatMessages.isNotEmpty()) { confirmClear = true }
             }
             GpuNeeded(vm, "the chat")
             // Model: a one-line summary, unfolds to pick, start and stop.
@@ -157,6 +172,8 @@ fun ChatScreen(vm: AppViewModel) {
                 !vm.replying && vm.chatMessages.lastOrNull()?.role == "assistant") { vm.regenerate() }
             SmallAction(Icons.Outlined.Undo, "Undo", !vm.replying && vm.chatMessages.isNotEmpty()) { vm.undoChat() }
             SmallAction(Icons.Outlined.Delete, "Start over", !vm.replying && vm.chatMessages.isNotEmpty()) { confirmClear = true }
+            if (vm.chatSavedId == null) SmallAction(Icons.Outlined.CloudUpload, "Save",
+                vm.chatMessages.isNotEmpty() && !vm.actionBusy) { saveTitle = ""; saving = true }
             SmallAction(Icons.Outlined.FileDownload, "Save .txt", vm.chatMessages.isNotEmpty()) {
                 exporter.launch(vm.chatFileName())
             }
@@ -192,13 +209,81 @@ fun ChatScreen(vm: AppViewModel) {
         confirmButton = { Button({ toStory = false; vm.chatToStory(storyTitle, storyNotes) }, enabled = storyTitle.isNotBlank()) { Text("Write it") } },
         dismissButton = { TextButton({ toStory = false }) { Text("Cancel") } },
     )
+    val saved = vm.chatSavedId != null
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },
-        title = { Text("Start over?") },
-        text = { Text(if (plain) "This deletes the conversation." else "This deletes the conversation with ${c?.name}. The character stays.") },
-        confirmButton = { Button({ vm.clearChat(); confirmClear = false }) { Text("Start over") } },
+        title = { Text(if (saved) "Start a new chat?" else "Start over?") },
+        text = { Text(when {
+            saved -> "\"${savedTitle ?: "This chat"}\" stays in Saved chats: open it there to go on with it."
+            plain -> "This deletes the conversation. Tap Save first to keep it."
+            else -> "This deletes the conversation with ${c?.name} (tap Save first to keep it). The character stays."
+        }) },
+        confirmButton = { Button({ vm.clearChat(); confirmClear = false }) { Text(if (saved) "New chat" else "Start over") } },
         dismissButton = { TextButton({ confirmClear = false }) { Text("Cancel") } },
     )
+    if (saving) AlertDialog(
+        onDismissRequest = { saving = false },
+        title = { Text("Save this chat") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("It is kept on the server: open it later from Saved chats, here or on the web, and go on where you " +
+                    "left off. Once saved, it saves itself after every message.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(saveTitle, { saveTitle = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Title (optional)") })
+            }
+        },
+        confirmButton = { Button({ saving = false; vm.saveChatSession(saveTitle) }) { Text("Save") } },
+        dismissButton = { TextButton({ saving = false }) { Text("Cancel") } },
+    )
+    if (sessions) SavedChatsDialog(vm) { sessions = false }
+}
+
+/** Saved chats on the server: open one to go on with it; rename or delete them. */
+@Composable
+private fun SavedChatsDialog(vm: AppViewModel, onClose: () -> Unit) {
+    var renaming by remember { mutableStateOf<com.aicodeplace.imagegen.core.SavedChatInfo?>(null) }
+    var title by remember { mutableStateOf("") }
+    var deleting by remember { mutableStateOf<com.aicodeplace.imagegen.core.SavedChatInfo?>(null) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Saved chats") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (vm.savedChats.isEmpty()) Text("No saved chats yet. Tap Save under a conversation to keep it here.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                vm.savedChats.forEach { x ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).clickable { vm.openSavedChat(x.id); onClose() }.padding(vertical = 6.dp)) {
+                            Text(x.title, style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                                color = if (x.id == vm.chatSavedId) Ready else MaterialTheme.colorScheme.onSurface)
+                            Text("${if (x.plain) "Chat" else x.character ?: "Role play"} · ${x.count} messages · " +
+                                java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                                    .format(java.util.Date((x.updated * 1000).toLong())),
+                                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton({ title = x.title; renaming = x }) { Icon(Icons.Outlined.Edit, "Rename") }
+                        IconButton({ deleting = x }) { Icon(Icons.Outlined.Delete, "Delete") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Close") } },
+    )
+    renaming?.let { r -> AlertDialog(
+        onDismissRequest = { renaming = null },
+        title = { Text("Rename") },
+        text = { OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Title") }) },
+        confirmButton = { Button({ vm.renameSavedChat(r.id, title); renaming = null }, enabled = title.isNotBlank()) { Text("Rename") } },
+        dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } },
+    ) }
+    deleting?.let { d -> AlertDialog(
+        onDismissRequest = { deleting = null },
+        title = { Text("Delete this saved chat?") },
+        text = { Text("\"${d.title}\" is removed from the server.") },
+        confirmButton = { TextButton({ vm.deleteSavedChat(d.id); deleting = null }) { Text("Delete") } },
+        dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
+    ) }
 }
 
 @Composable

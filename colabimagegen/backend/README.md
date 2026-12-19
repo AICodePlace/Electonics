@@ -102,6 +102,8 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | GET / POST | `/api/albums` | gallery albums `[{id, name, count, cover}]`; POST `{name, items?}` makes one (`albums.json`) |
 | PATCH / DELETE | `/api/albums/{id}` | rename (`{name}`) / delete an album (its pictures stay) |
 | POST | `/api/albums/{id}/items` | `{add?: [...], remove?: [...]}`; `GET /api/images?album=<id>` lists one album, `album=none` the pictures in none |
+| GET / POST | `/api/chats` | saved Chat-tab conversations, newest first; POST `{id?, title?, mode, character?, model?, messages}` saves one (with its id: updates it) (`chats.json`) |
+| GET / PATCH / DELETE | `/api/chats/{id}` | the whole saved chat / rename (`{title}`, POST works too) / delete |
 | POST | `/api/load` `{model}` | switch the loaded model (GPU must be ready) |
 | POST | `/api/downloads` `{items: [{kind: models\|loras, name}]}` | put models and LoRAs on the GPU VM's disk now, without loading them; follow `downloads`, `on_disk` and `disk` in `/api/state` |
 | POST | `/api/batch` `{ideas: [..] (up to 150), mode?, model?, count?, label?, target?: image\|video, seconds?: 2-5}` | multi generator (`label`: print the model and LoRAs under each picture): each idea goes to Prompt AI, then its image is made, one after another on the server (the app can be closed); `target: video` makes one clip per idea, `seconds` fixes its length (else Prompt AI picks it) |
@@ -134,6 +136,7 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | POST | `/api/story/from-chat` `{title, character: {name, persona, scenario?}, user_name?, messages: [{role, content}], notes?, model?}` | the app's roleplay chat (kept on the device) turned into a story in prose, part by part; every story check applies; up to 20000 words of chat |
 | POST | `/api/story/{id}/rewrite` `{notes?, model?}` | a better version as a new story titled "1 <title>" (next number for a rewrite of a rewrite), written section by section; the original is not changed |
 | POST · DELETE | `/api/story/{id}/cancel` · `/api/story/{id}` | stop a story / delete it |
+| PATCH | `/api/story/{id}` `{title?, text?, kept?, bookmark?, restore?, rating?}` | rename, edit, keep, bookmark; `rating` 1-5 stars (0 clears; allowed while it is being written) |
 | GET · POST | `/api/train` `{name, trigger, caption?, model, strength?: quick\|normal\|strong, rank?: 8\|16\|32, resolution?: 768\|1024, category?}` | LoRA trainings (newest first) / a new draft. The caption and name go through the content checks; the model must be SDXL, Pony or Illustrious |
 | PATCH · DELETE | `/api/train/{id}` `{… , captions?: {file: text}}` | change a draft (also per-picture captions) / delete it and its pictures (a trained LoRA stays in the catalog) |
 | POST | `/api/train/{id}/images` (the picture's bytes as the body) · `/api/train/{id}/gallery` `{names}` | add a picture (≤ 30 MB, ≥ 256 px; 150 at most) / pictures from the gallery |

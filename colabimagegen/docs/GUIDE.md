@@ -64,7 +64,7 @@ God mode lists everything, and adds Multi to Create's switch.
 | **Multi** (God, under Create) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
 | **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
-| **Chat** | two parts at the top. **Role play**: your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays |
+| **Chat** | two parts at the top. **Role play**: your own characters on a chat model; save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays. **Save** keeps the conversation on the server; from then on it saves itself after every message. **Saved chats** lists them (here and on the phone): open one to go on where you left off, rename or delete it. **New chat** starts afresh; the saved one stays |
 | **Gallery** | every image and video, kept on your server; save, share, reuse settings, animate, delete |
 
 Top bar:
@@ -206,6 +206,8 @@ How a story is made:
 
 Lengths are Short (~1,000 words), Medium (~2,500) and Long (~5,000). On a T4 a Long story takes 20–40 minutes.
 Stories are kept on the server (last 30), can be read while being written, saved as .txt and deleted.
+
+**Ratings.** Give a story 1 to 5 stars in its reader (tap the same star again to clear it); the stars show in the lists, and Files → Stories can sort **Best rated first**.
 
 **Files → Stories.** In a story's reader tap **Keep**: the story is saved in **Files → Stories** and is never removed
 by the server (only stories not kept count toward the last 30). There you can rename it and edit its

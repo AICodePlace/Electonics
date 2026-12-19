@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, ChevronUp, FileDown, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronUp, Cloud, CloudUpload, FileDown, FolderOpen, MessageSquarePlus, Pencil, Plus, RefreshCw, Send, Trash2, Undo2 } from "lucide-react";
 import { useApp, A, currentChatModel, currentCharacter } from "../store";
-import { ChatMsg, llmBusy, llmReady } from "../api";
+import { ChatMsg, SavedChatInfo, llmBusy, llmReady } from "../api";
 import { Character, newId } from "../characters";
+import { fmtDay } from "./MultiScreen";
 import { Btn, Dialog, Field, GpuNeeded, IconBtn, LlmModelCard, Picker, Progress, SmallAction, llmStateText } from "./common";
 
 /** Roleplay chat with a character, run by the big chat model (which has the GPU to itself). */
@@ -17,6 +18,10 @@ export function ChatScreen() {
   const [toStory, setToStory] = useState(false);
   const [storyTitle, setStoryTitle] = useState("");
   const [storyNotes, setStoryNotes] = useState("");
+  const [sessions, setSessions] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveTitle, setSaveTitle] = useState("");
+  const savedTitle = st.savedChats.find((x) => x.id === st.chatSavedId)?.title;
   const list = useRef<HTMLDivElement>(null);
   const plain = st.chatMode === "plain";
   const them = plain ? m?.name ?? "Model" : c?.name ?? "";
@@ -37,6 +42,11 @@ export function ChatScreen() {
             <button key={id} role="tab" aria-selected={st.chatMode === id} className={st.chatMode === id ? "on" : ""}
               disabled={st.replying} onClick={() => A.setChatMode(id)}>{l}</button>
           ))}
+        </div>
+        <div className="row nowrap">
+          <span className="small grow ellipsis muted">{st.chatSavedId ? <><Cloud size={14} style={{ verticalAlign: "-2px" }} /> {savedTitle ?? "Saved chat"} · saves itself</> : "Not saved"}</span>
+          <SmallAction icon={FolderOpen} label="Saved chats" disabled={st.replying} onClick={() => { A.refreshSavedChats(); setSessions(true); }} />
+          <SmallAction icon={MessageSquarePlus} label="New chat" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
         </div>
         <GpuNeeded what="the chat" />
         <div className="row nowrap">
@@ -72,6 +82,7 @@ export function ChatScreen() {
         <SmallAction icon={RefreshCw} label="Again" disabled={st.replying || st.chatMessages[st.chatMessages.length - 1]?.role !== "assistant"} onClick={() => A.regenerate()} />
         <SmallAction icon={Undo2} label="Undo" disabled={st.replying || !st.chatMessages.length} onClick={() => A.undoChat()} />
         <SmallAction icon={Trash2} label="Start over" disabled={st.replying || !st.chatMessages.length} onClick={() => setConfirmClear(true)} />
+        {!st.chatSavedId && <SmallAction icon={CloudUpload} label="Save" disabled={!st.chatMessages.length || st.actionBusy} onClick={() => { setSaveTitle(""); setSaving(true); }} />}
         <SmallAction icon={FileDown} label="Save .txt" disabled={!st.chatMessages.length} onClick={() => A.exportChat()} />
         {!plain && <SmallAction icon={BookOpen} label="Make story" disabled={st.replying || st.actionBusy || !st.chatMessages.length}
           onClick={() => { setStoryTitle(""); setToStory(true); }} />}
@@ -95,11 +106,22 @@ export function ChatScreen() {
         </Dialog>
       )}
       {confirmClear && (
-        <Dialog title="Start over?" onClose={() => setConfirmClear(false)} actions={<>
+        <Dialog title={st.chatSavedId ? "Start a new chat?" : "Start over?"} onClose={() => setConfirmClear(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirmClear(false)}>Cancel</Btn>
-          <Btn onClick={() => { A.clearChat(); setConfirmClear(false); }}>Start over</Btn>
-        </>}><p className="body">{plain ? "This deletes the conversation." : `This deletes the conversation with ${c?.name}. The character stays.`}</p></Dialog>
+          <Btn onClick={() => { A.clearChat(); setConfirmClear(false); }}>{st.chatSavedId ? "New chat" : "Start over"}</Btn>
+        </>}><p className="body">{st.chatSavedId ? `"${savedTitle ?? "This chat"}" stays in Saved chats: open it there to go on with it.`
+          : plain ? "This deletes the conversation. Tap Save first to keep it." : `This deletes the conversation with ${c?.name} (tap Save first to keep it). The character stays.`}</p></Dialog>
       )}
+      {saving && (
+        <Dialog title="Save this chat" onClose={() => setSaving(false)} actions={<>
+          <Btn kind="text" onClick={() => setSaving(false)}>Cancel</Btn>
+          <Btn icon={CloudUpload} onClick={() => { setSaving(false); A.saveChatSession(saveTitle); }}>Save</Btn>
+        </>}>
+          <p className="small muted">It is kept on the server: open it later from Saved chats, here or on the phone, and go on where you left off. Once saved, it saves itself after every message.</p>
+          <Field label="Title (optional)" value={saveTitle} onChange={setSaveTitle} placeholder={plain ? "Taken from your first message" : `${c?.name ?? ""}: …`} />
+        </Dialog>
+      )}
+      {sessions && <SavedChatsDialog onClose={() => setSessions(false)} />}
     </div>
   );
 }
@@ -118,6 +140,42 @@ function CharacterDialog({ start, onClose }: { start: Character; onClose: () => 
       <Field label="First message (optional)" rows={2} value={c.greeting} onChange={(v) => setC({ ...c, greeting: v })} />
       <Field label="Your name in the story" value={c.userName} onChange={(v) => setC({ ...c, userName: v })} />
       {!isNew && <div><Btn kind="danger-outlined" onClick={() => { A.deleteCharacter(start.id); onClose(); }}>Delete this character</Btn></div>}
+    </Dialog>
+  );
+}
+
+/** Saved chats on the server: open one to go on with it; rename or delete them. */
+function SavedChatsDialog({ onClose }: { onClose: () => void }) {
+  const list = useApp((x) => x.savedChats);
+  const current = useApp((x) => x.chatSavedId);
+  const [renaming, setRenaming] = useState<SavedChatInfo | null>(null);
+  const [title, setTitle] = useState("");
+  const [deleting, setDeleting] = useState<SavedChatInfo | null>(null);
+  return (
+    <Dialog title="Saved chats" onClose={onClose} actions={<Btn kind="text" onClick={onClose}>Close</Btn>}>
+      {!list.length && <p className="small muted">No saved chats yet. Tap Save under a conversation to keep it here.</p>}
+      {list.map((x) => (
+        <div key={x.id} className="row nowrap">
+          <div className="grow col" style={{ cursor: "pointer", padding: "6px 0" }} onClick={() => { A.openSavedChat(x.id); onClose(); }}>
+            <span className={"title-s ellipsis" + (x.id === current ? " ok" : "")}>{x.title}</span>
+            <span className="small muted">{x.mode === "plain" ? "Chat" : x.character ?? "Role play"} · {x.count} messages · {fmtDay(x.updated)}{x.id === current ? " · open" : ""}</span>
+          </div>
+          <IconBtn icon={Pencil} label="Rename" onClick={() => { setTitle(x.title); setRenaming(x); }} />
+          <IconBtn icon={Trash2} label="Delete" onClick={() => setDeleting(x)} />
+        </div>
+      ))}
+      {renaming && (
+        <Dialog title="Rename" onClose={() => setRenaming(null)} actions={<>
+          <Btn kind="text" onClick={() => setRenaming(null)}>Cancel</Btn>
+          <Btn disabled={!title.trim()} onClick={() => { A.renameSavedChat(renaming.id, title); setRenaming(null); }}>Rename</Btn>
+        </>}><Field label="Title" value={title} onChange={setTitle} /></Dialog>
+      )}
+      {deleting && (
+        <Dialog title="Delete this saved chat?" onClose={() => setDeleting(null)} actions={<>
+          <Btn kind="text" onClick={() => setDeleting(null)}>Cancel</Btn>
+          <Btn kind="text" onClick={() => { A.deleteSavedChat(deleting.id); setDeleting(null); }}>Delete</Btn>
+        </>}><p className="body">"{deleting.title}" is removed from the server.</p></Dialog>
+      )}
     </Dialog>
   );
 }
