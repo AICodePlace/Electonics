@@ -103,6 +103,8 @@ Every call except `/api/health` needs the header `Authorization: Bearer <key>`.
 | PATCH / DELETE | `/api/albums/{id}` | rename (`{name}`) / delete an album (its pictures stay) |
 | POST | `/api/albums/{id}/items` | `{add?: [...], remove?: [...]}`; `GET /api/images?album=<id>` lists one album, `album=none` the pictures in none |
 | GET / POST / DELETE | `/api/roleplay`, `/api/roleplay/{id}` | the Chat tab's role-play characters `{id, name, persona, scenario, greeting, userName}`, shared by the web app and the phone; POST adds or replaces one and keeps the app's id (`roleplay.json`) |
+| GET / PUT | `/api/workflow/draft` | the Workflow tab's lists `{stories, images, stories_on, images_on, auto_gpu}`, shared by the apps (Android POSTs) |
+| POST / GET | `/api/workflow`, `/api/workflow/{id}/cancel` | runs `{stories: [idea], images: [{album, model, loras: [{name, weight}], count 1-50, shape, prompt}], auto_gpu, mode, length, story_model, prompt_model}`: each story idea is planned by Prompt AI and written, then each picture set becomes a Multi run with that model and those LoRAs, its pictures added to the album (made if new); `auto_gpu` starts the GPU if it is off and stops it at the end. GET lists the last 10 runs with each step's status |
 | GET / POST | `/api/chats` | saved Chat-tab conversations, newest first; POST `{id?, title?, mode, character?, model?, messages}` saves one (with its id: updates it) (`chats.json`) |
 | POST | `/api/chats/import` `{text, title?}` | a chat saved as .txt by the app (Save .txt) becomes a saved chat; a role play keeps its character's name, scenario and first message |
 | GET / PATCH / DELETE | `/api/chats/{id}` | the whole saved chat / rename (`{title}`, POST works too) / delete |

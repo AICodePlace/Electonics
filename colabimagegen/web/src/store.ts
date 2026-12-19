@@ -9,7 +9,7 @@ import {
 } from "./api";
 import { Character, STARTER, newId, systemPrompt } from "./characters";
 
-export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
 export type Page = null | "settings" | "search" | "rules" | "catalog";
 
 export interface Draft {
@@ -121,7 +121,7 @@ export function say(text: string) {
   setTimeout(() => set((s) => ({ messages: s.messages.filter((m) => m.id !== id) })), 4500);
 }
 
-async function call<T>(f: (c: ApiClient) => Promise<T>): Promise<T> {
+export async function call<T>(f: (c: ApiClient) => Promise<T>): Promise<T> {
   const c = get().client;
   if (!c) throw new Error("Not connected");
   return f(c);

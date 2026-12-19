@@ -628,7 +628,7 @@ def video_frames(seconds, fps=24):
 
 
 def _batch_view(b):
-    return {k: v for k, v in b.items() if k != "cancel"}
+    return {k: v for k, v in b.items() if k not in ("cancel", "force")}
 
 
 @app.post("/api/batch", dependencies=[Depends(auth)])
@@ -670,7 +670,22 @@ def start_batch(body: dict = Body(...)):
     return _batch_view(b)
 
 
-def _new_batch(ideas, mode, count, label, model, target="image", seconds=None, plans=None):
+def _forced(res, force):
+    """Prompt AI's result with the reader's model and LoRAs; LoRA trigger words it left out go on the prompt."""
+    res = dict(res, model=force["model"], loras=[{"name": l["name"], "weight": l["weight"]} for l in force["loras"]])
+    if force.get("shape"):
+        res["shape"] = force["shape"]
+    words = {l["name"]: l.get("trigger_words") or [] for l in CATALOG.listing()["loras"]}
+    prompt = res["prompt"]
+    for l in force["loras"]:
+        for w in words.get(l["name"], [])[:1]:
+            if w and w.lower() not in prompt.lower():
+                prompt = f"{w}, {prompt}"
+    res["prompt"] = prompt
+    return res
+
+
+def _new_batch(ideas, mode, count, label, model, target="image", seconds=None, plans=None, force=None):
     """Starts a multi generation (Prompt AI writes each prompt, then the image or video is made) and returns it."""
     llms = {m["name"]: m for m in llm_view()}
     name = model if model in llms else \
@@ -685,6 +700,7 @@ def _new_batch(ideas, mode, count, label, model, target="image", seconds=None, p
         "seconds": seconds,  # videos: a fixed length, or None for Prompt AI's choice
         "count": 1 if target == "video" else max(1, min(4, int(count or 1))), "prompt_model": name, "cancel": False,
         "label": label and target == "image",  # on unless the app turns it off; videos get no band
+        "force": force,
         "items": [{"idea": i, "status": "waiting", "prompt": None, "model": None, "loras": [], "notes": None,
                    "images": [], "error": None} for i in ideas],
     }
@@ -747,6 +763,8 @@ def _run_batch(bid):
                 if j["status"] == "error":
                     raise RuntimeError(j.get("error") or "Prompt AI failed")
                 res = j["result"]
+            if b.get("force"):  # a Workflow picture set: the model and LoRAs (and weights) the reader picked
+                res = _forced(res, b["force"])
             it.update(prompt=res["prompt"], model=res["model"], loras=res["loras"], notes=res.get("notes"))
             if b["cancel"]:
                 it["status"] = "cancelled"
@@ -2053,6 +2071,261 @@ def prompt_story(body: dict = Body(...)):
     messages, schema = promptai.story_messages(text[:6000], parts)
     return _start_chat(name, messages, {"temperature": 0.8, "num_predict": 1800}, schema,
                        after=lambda t: promptai.check_story(t, story.check))
+
+
+# ------------------------------------------------------------ workflow
+# A list of stories and picture sets that runs on the server one after the other: first each story idea
+# (Prompt AI plans it, the chat model writes it), then each picture set (Prompt AI writes that many different
+# prompts with the model and LoRAs the reader picked, the pictures go into the set's album). It can start the
+# GPU first and stop it at the end. The draft (the lists being written) is shared by the web app and the phone.
+WORKFLOWS = {}
+WORKFLOW_DRAFT = DATA / "workflow_draft.json"
+WF_SHAPES = ("portrait", "landscape", "square")
+
+
+def _wf_clean(body):
+    """{stories: [text], images: [{album, model, loras: [{name, weight}], count, shape?, prompt}], ...} checked."""
+    stories = [str(t).strip()[:6000] for t in (body.get("stories") or []) if str(t).strip()][:30]
+    listing = CATALOG.listing()
+    models = {m["name"] for m in listing["models"] if not CATALOG.is_video_model(m["name"])}
+    lmap = {l["name"]: l for l in listing["loras"]}
+    images = []
+    for n, x in enumerate((body.get("images") or [])[:50], 1):
+        x = x or {}
+        album = " ".join(str(x.get("album") or "").split())[:80]
+        prompt = str(x.get("prompt") or "").strip()[:2000]
+        model = str(x.get("model") or "")
+        if not album or not prompt:
+            raise HTTPException(400, f"Picture set {n}: give it an album and a description.")
+        if model not in models:
+            raise HTTPException(400, f"Picture set {n}: pick an image model.")
+        loras = []
+        for l in (x.get("loras") or [])[:4]:
+            name = str((l or {}).get("name") or "")
+            if name not in lmap:
+                raise HTTPException(400, f"Picture set {n}: unknown LoRA {name}.")
+            try:
+                w = round(max(0.2, min(1.2, float(l.get("weight", lmap[name].get("default_weight", 0.8))))), 2)
+            except (TypeError, ValueError):
+                w = 0.8
+            loras.append({"name": name, "weight": w})
+        try:
+            count = max(1, min(50, int(x.get("count") or 1)))
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"Picture set {n}: the number of pictures must be 1 to 50.")
+        shape = x.get("shape") if x.get("shape") in WF_SHAPES else "portrait"
+        images.append({"album": album, "model": model, "loras": loras, "count": count, "shape": shape,
+                       "prompt": prompt})
+    return stories, images
+
+
+def _wf_ideas(it):
+    """The picture set as Multi ideas: naming the model and LoRAs makes Prompt AI use them."""
+    names = " and ".join([it["model"]] + [l["name"] for l in it["loras"]])
+    n = it["count"]
+    return [f"With {names}: {it['prompt']}" + (f" (picture {k} of {n}: a different pose, angle and moment "
+                                                f"from the others)" if n > 1 else "") for k in range(1, n + 1)]
+
+
+@app.get("/api/workflow/draft", dependencies=[Depends(auth)])
+def workflow_draft():
+    try:
+        return json.loads(WORKFLOW_DRAFT.read_text())
+    except Exception:
+        return {"stories": "", "images": [], "stories_on": True, "images_on": True, "auto_gpu": True}
+
+
+@app.put("/api/workflow/draft", dependencies=[Depends(auth)])
+@app.post("/api/workflow/draft", dependencies=[Depends(auth)])  # Android
+def save_workflow_draft(body: dict = Body(...)):
+    """The Workflow tab's lists as they are being written, so the web app and the phone show the same."""
+    d = {"stories": str(body.get("stories") or "")[:200000], "images": list(body.get("images") or [])[:50],
+         "stories_on": bool(body.get("stories_on", True)), "images_on": bool(body.get("images_on", True)),
+         "auto_gpu": bool(body.get("auto_gpu", True)), "updated": time.time()}
+    WORKFLOW_DRAFT.parent.mkdir(parents=True, exist_ok=True)
+    tmp = WORKFLOW_DRAFT.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d))
+    tmp.replace(WORKFLOW_DRAFT)
+    return d
+
+
+def _wf_view(w):
+    return {k: v for k, v in w.items() if k != "cancel"}
+
+
+@app.post("/api/workflow", dependencies=[Depends(auth)])
+def start_workflow(body: dict = Body(...)):
+    """{stories: [idea, ...], images: [picture sets], auto_gpu?: start the GPU if it is off and stop it at the end,
+    gpu?: T4|L4|..., mode?, length?: short|medium|long, story_model?, prompt_model?} -> the workflow.
+    Follow it with GET /api/workflow; POST /api/workflow/{id}/cancel stops it after the step it is on."""
+    stories, images = _wf_clean(body)
+    if not stories and not images:
+        raise HTTPException(400, "Add a story idea or a picture set first.")
+    mode = str(body.get("mode") or "god")
+    try:
+        for t in stories:
+            story.check("", "", t)
+        for it in images:
+            promptai.candidates(_wf_ideas(it)[0], "image", CATALOG.listing(), mode)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    auto = bool(body.get("auto_gpu", True))
+    if not auto:
+        _need_gpu()
+    if any(w["status"] == "running" for w in WORKFLOWS.values()):
+        raise HTTPException(409, "A workflow is already running: wait for it or cancel it.")
+    gpu = str(body.get("gpu") or B.gpu or "L4").upper()
+    wid = uuid.uuid4().hex[:10]
+    w = WORKFLOWS[wid] = {
+        "id": wid, "created": time.time(), "status": "running", "step": "", "error": None, "cancel": False,
+        "auto_gpu": auto, "gpu": gpu if gpu in GPUS else "L4", "mode": mode,
+        "length": body.get("length") if body.get("length") in story.LENGTHS else "medium",
+        "story_model": body.get("story_model"), "prompt_model": body.get("prompt_model"), "started_gpu": False,
+        "stories": [{"text": t, "status": "waiting", "story_id": None, "title": None, "error": None} for t in stories],
+        "images": [dict(it, status="waiting", done=0, batch_id=None, album_id=None, error=None) for it in images],
+    }
+    for old in sorted(WORKFLOWS, key=lambda k: WORKFLOWS[k]["created"])[:-10]:
+        WORKFLOWS.pop(old, None)
+    threading.Thread(target=_run_workflow, args=(wid,), daemon=True).start()
+    event("info", "job", f"Workflow started: {len(stories)} stories, {len(images)} picture sets")
+    return _wf_view(w)
+
+
+@app.get("/api/workflow", dependencies=[Depends(auth)])
+def list_workflows():
+    return {"workflows": [_wf_view(w) for w in sorted(WORKFLOWS.values(), key=lambda w: -w["created"])]}
+
+
+@app.post("/api/workflow/{wid}/cancel", dependencies=[Depends(auth)])
+def cancel_workflow(wid: str):
+    w = WORKFLOWS.get(wid)
+    if not w:
+        raise HTTPException(404, "Unknown workflow.")
+    w["cancel"] = True
+    for s in STORIES.values():  # the story or picture set it is on stops too
+        if s["id"] in {x["story_id"] for x in w["stories"]} and s["status"] in ("waiting", "starting", "writing"):
+            s["cancel"] = True
+    for x in w["images"]:
+        if x["batch_id"] in BATCHES:
+            BATCHES[x["batch_id"]]["cancel"] = True
+    return _wf_view(w)
+
+
+def _wf_gpu(w):
+    """Waits for a ready GPU, starting one if the workflow may."""
+    if B.state == "ready":
+        return
+    if B.state == "off":
+        if not w["auto_gpu"]:
+            raise RuntimeError("The GPU is off.")
+        w["step"] = f"starting a {w['gpu']} GPU"
+        B.start(w["gpu"])
+        w["started_gpu"] = True
+    end = time.time() + 40 * 60
+    while time.time() < end and not w["cancel"]:
+        if B.state == "ready":
+            return
+        if B.state in ("off", "error"):
+            raise RuntimeError(f"The GPU did not start: {B.message}")
+        w["step"] = B.message or "waiting for the GPU"
+        time.sleep(5)
+    raise RuntimeError("The GPU did not start in time.")
+
+
+def _wf_story(w, x):
+    llms = {m["name"]: m for m in llm_view()}
+    pm = w["prompt_model"] if w["prompt_model"] in llms else next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    if not pm:
+        raise RuntimeError("There is no prompt model on the server.")
+    x["status"] = "planning"
+    messages, schema = promptai.story_messages(x["text"], 0)
+    cj = _start_chat(pm, messages, {"temperature": 0.8, "num_predict": 1800}, schema,
+                     after=lambda t: promptai.check_story(t, story.check))["job"]
+    j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 30 * 60)
+    if j["status"] == "error":
+        raise RuntimeError(j.get("error") or "Prompt AI could not plan the story.")
+    r = j["result"]
+    while any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) and not w["cancel"]:
+        x["status"] = "waiting for another story"
+        time.sleep(10)
+    if w["cancel"]:
+        raise RuntimeError("cancelled")
+    s = _create_story(r.get("women", ""), r.get("men", ""), r.get("plot", ""), r.get("notes", ""),
+                      {"title": r.get("title"), "length": r.get("length") or w["length"], "model": w["story_model"]})
+    x.update(status="writing", story_id=s["id"], title=s["title"])
+    while s["status"] in ("waiting", "starting", "writing"):
+        time.sleep(5)
+    if s["status"] != "done":
+        raise RuntimeError(s.get("error") or s["status"])
+
+
+def _wf_images(w, x):
+    while any(b["status"] == "running" for b in BATCHES.values()) and not w["cancel"]:
+        x["status"] = "waiting for another Multi run"
+        time.sleep(10)
+    if w["cancel"]:
+        raise RuntimeError("cancelled")
+    b = _new_batch(_wf_ideas(x), w["mode"], 1, False, w["prompt_model"],
+                   force={"model": x["model"], "loras": x["loras"], "shape": x["shape"]})
+    x.update(status="making", batch_id=b["id"])
+    have = set()
+    al = next((a for a in ALBUMS.listing() if a["name"].lower() == x["album"].lower()), None) or ALBUMS.create(x["album"])
+    x["album_id"] = al["id"]
+    while True:
+        new = [n for i in b["items"] for n in i.get("images") or [] if n not in have]
+        if new:  # the album fills as the pictures come
+            ALBUMS.change(al["id"], add=new)
+            have.update(new)
+        x["done"] = sum(i["status"] == "done" for i in b["items"])
+        if b["status"] != "running":
+            break
+        time.sleep(5)
+    errors = [i["error"] for i in b["items"] if i["status"] == "error"]
+    if not have:
+        raise RuntimeError(errors[0] if errors else "no pictures were made")
+    if errors:
+        x["error"] = f"{len(errors)} failed: {errors[0]}"
+
+
+def _run_workflow(wid):
+    w = WORKFLOWS[wid]
+    try:
+        for kind, run in (("stories", _wf_story), ("images", _wf_images)):
+            for n, x in enumerate(w[kind], 1):
+                if w["cancel"]:
+                    x["status"] = "cancelled"
+                    continue
+                w["step"] = f"{'story' if kind == 'stories' else 'picture set'} {n} of {len(w[kind])}"
+                try:
+                    _wf_gpu(w)
+                    run(w, x)
+                    if x["status"] not in ("error", "cancelled"):
+                        x["status"] = "done"
+                except HTTPException as e:
+                    x.update(status="error", error=str(e.detail))
+                except Exception as e:
+                    x.update(status="cancelled" if w["cancel"] else "error",
+                             error=None if w["cancel"] else str(e)[:300])
+                B.last_activity = time.time()
+        w["status"] = "cancelled" if w["cancel"] else "done"
+    except Exception as e:
+        traceback.print_exc()
+        w.update(status="error", error=str(e)[:300])
+    finally:
+        if w["auto_gpu"] and B.state in ("ready", "starting") and not _wf_others_busy(wid):
+            w["step"] = "stopping the GPU"
+            B.stop("The workflow is finished.")
+        w["step"] = ""
+        made = sum(x["done"] for x in w["images"])
+        event("info", "job", f"Workflow {w['status']}: {sum(x['status'] == 'done' for x in w['stories'])} stories, "
+                             f"{made} pictures")
+
+
+def _wf_others_busy(wid):
+    """Anything else still using the GPU: then it is left on."""
+    return (any(b["status"] == "running" for b in BATCHES.values())
+            or any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values())
+            or any(j["status"] in ("queued", "running") for j in B.jobs.values()))
 
 
 # ------------------------------------------------------------ LoRA training

@@ -1059,6 +1059,13 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun presets() = list("presets").map(StoryPreset::parse)
     fun savePreset(name: String, text: String) = StoryPreset.parse(request("POST", "/api/presets", JSONObject().put("name", name).put("text", text)))
     fun deletePreset(id: String) { request("DELETE", "/api/presets/${enc(id)}") }
+    fun workflowDraft(): WfDraft = WfDraft.parse(request("GET", "/api/workflow/draft"))
+    fun saveWorkflowDraft(d: WfDraft) { request("POST", "/api/workflow/draft", d.toJson()) }
+    fun startWorkflow(body: JSONObject): WfRun = WfRun.parse(request("POST", "/api/workflow", body))
+    fun workflows(): List<WfRun> = request("GET", "/api/workflow").optJSONArray("workflows")?.let { a ->
+        (0 until a.length()).map { WfRun.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun cancelWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/cancel") }
+
     /** Role-play characters for the Chat tab, shared with the web app: {id, name, persona, scenario, greeting, userName}. */
     fun roleplayList(): List<JSONObject> = request("GET", "/api/roleplay").optJSONArray("roleplay")?.let { a ->
         (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
@@ -1213,3 +1220,47 @@ enum class VideoShape(val label: String, val width: Int, val height: Int) {
 
 /** Frames for a clip of [seconds] at [fps]: Wan wants 4k+1 frames. */
 fun framesFor(seconds: Double, fps: Int = 24): Int = ((seconds * fps).toInt() / 4) * 4 + 1
+
+
+/** Workflow: a picture set makes [count] pictures with this model and these LoRAs and puts them in [album]. */
+data class WfLora(val name: String, val weight: Double)
+data class WfImage(val album: String = "", val model: String = "", val loras: List<WfLora> = emptyList(), val count: Int = 10,
+                   val shape: String = "portrait", val prompt: String = "") {
+    fun toJson(): JSONObject = JSONObject().put("album", album).put("model", model).put("count", count).put("shape", shape)
+        .put("prompt", prompt).put("loras", JSONArray().apply { loras.forEach { put(JSONObject().put("name", it.name).put("weight", it.weight)) } })
+
+    companion object {
+        fun parse(o: JSONObject) = WfImage(o.optString("album"), o.optString("model"),
+            o.optJSONArray("loras")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .map { WfLora(it.optString("name"), it.optDouble("weight", 0.8)) }.filter { it.name.isNotBlank() } } ?: emptyList(),
+            o.optInt("count", 1).coerceIn(1, 50), o.optString("shape", "portrait").takeIf { it in listOf("portrait", "landscape", "square") } ?: "portrait",
+            o.optString("prompt"))
+    }
+}
+
+/** The Workflow tab's lists, kept on the server so the web app shows the same. */
+data class WfDraft(val stories: String = "", val images: List<WfImage> = emptyList(), val storiesOn: Boolean = true,
+                   val imagesOn: Boolean = true, val autoGpu: Boolean = true) {
+    fun toJson(): JSONObject = JSONObject().put("stories", stories).put("stories_on", storiesOn).put("images_on", imagesOn)
+        .put("auto_gpu", autoGpu).put("images", JSONArray().apply { images.forEach { put(it.toJson()) } })
+
+    companion object {
+        fun parse(o: JSONObject) = WfDraft(o.optString("stories"),
+            o.optJSONArray("images")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map(WfImage::parse) } ?: emptyList(),
+            o.optBoolean("stories_on", true), o.optBoolean("images_on", true), o.optBoolean("auto_gpu", true))
+    }
+}
+
+data class WfStep(val label: String, val status: String, val error: String?, val done: Int = 0, val count: Int = 0)
+data class WfRun(val id: String, val status: String, val step: String, val error: String?, val stories: List<WfStep>, val images: List<WfStep>) {
+    val running get() = status == "running"
+
+    companion object {
+        private fun JSONObject.err() = optString("error").takeIf { it.isNotBlank() && it != "null" }
+        fun parse(o: JSONObject) = WfRun(o.optString("id"), o.optString("status"), o.optString("step"), o.err(),
+            o.optJSONArray("stories")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map {
+                WfStep(it.optString("title").takeIf { t -> t.isNotBlank() && t != "null" } ?: it.optString("text"), it.optString("status"), it.err()) } } ?: emptyList(),
+            o.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map {
+                WfStep(it.optString("album"), it.optString("status"), it.err(), it.optInt("done"), it.optInt("count")) } } ?: emptyList())
+    }
+}

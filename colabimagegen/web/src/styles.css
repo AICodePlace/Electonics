@@ -322,3 +322,15 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .chat-status .dot { display: inline-block; width: 7px; height: 7px; margin-right: 7px; vertical-align: 1px; background: var(--outline); }
 .chat-status .dot.ok { background: #4ade80; }
 .chat-status .icon-btn { width: 34px; height: 34px; }
+/* Workflow */
+.wf-item { display: flex; align-items: center; gap: 4px; padding: 10px 4px 10px 12px; border: 1px solid var(--outline-variant); border-radius: 12px; background: var(--container-high); }
+.wf-step { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--outline-variant); }
+.wf-step:first-of-type { border-top: 0; }
+.wf-step .error-text { flex-basis: 100%; }
+.wf-step .dot { width: 8px; height: 8px; background: var(--off); }
+.wf-step .dot.done { background: var(--ready); }
+.wf-step .dot.error { background: var(--error); }
+.wf-step .dot.planning, .wf-step .dot.writing, .wf-step .dot.making { background: var(--busy); }
+.wf-loras { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; padding-right: 4px; }
+.error-text { color: var(--error); }
+@media (max-width: 480px) { .bottom-nav button .pill { padding: 4px 12px; } }

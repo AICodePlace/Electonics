@@ -559,6 +559,11 @@ export class ApiClient {
   presets = async (): Promise<Preset[]> => (await this.request("GET", "/api/presets")).presets ?? [];
   savePreset = async (p: Partial<Preset>): Promise<Preset> => this.request("POST", "/api/presets", p);
   deletePreset = async (id: string) => this.request("DELETE", `/api/presets/${enc(id)}`);
+  workflowDraft = async (): Promise<WfDraft> => parseDraft(await this.request("GET", "/api/workflow/draft"));
+  saveWorkflowDraft = async (d: WfDraft): Promise<void> => { await this.request("PUT", "/api/workflow/draft", d); };
+  startWorkflow = async (body: unknown): Promise<WfRun> => this.request("POST", "/api/workflow", body);
+  workflows = async (): Promise<WfRun[]> => (await this.request("GET", "/api/workflow")).workflows ?? [];
+  cancelWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/cancel`);
   roleplayList = async (): Promise<Character[]> => ((await this.request("GET", "/api/roleplay")).roleplay ?? []).map((c: Character) =>
     ({ id: c.id, name: c.name, persona: c.persona ?? "", scenario: c.scenario ?? "", greeting: c.greeting ?? "", userName: c.userName || "You" }));
   saveRoleplay = async (c: Character): Promise<void> => { await this.request("POST", "/api/roleplay", c); };
@@ -589,3 +594,22 @@ export class ApiClient {
   /** The image or video (or its thumbnail) as a Blob: <img> can't send the key, so pictures are fetched. */
   imageBlob = async (name: string, thumb: boolean) => (await this.open("GET", `/api/images/${enc(name)}${thumb ? "/thumb" : ""}`, undefined, { timeoutMs: 180_000 })).blob();
 }
+
+/** Workflow: story ideas, then picture sets (album, model, LoRAs, how many, shape, what they show). */
+export interface WfImage { album: string; model: string; loras: { name: string; weight: number }[]; count: number; shape: string; prompt: string }
+export interface WfDraft { stories: string; images: WfImage[]; stories_on: boolean; images_on: boolean; auto_gpu: boolean }
+export interface WfStep { status: string; error: string | null }
+export interface WfRun {
+  id: string; created: number; status: string; step: string; error: string | null; auto_gpu: boolean;
+  stories: (WfStep & { text: string; title: string | null; story_id: string | null })[];
+  images: (WfStep & WfImage & { done: number; album_id: string | null })[];
+}
+const parseDraft = (o: any): WfDraft => ({
+  stories: typeof o?.stories === "string" ? o.stories : "", stories_on: o?.stories_on !== false, images_on: o?.images_on !== false,
+  auto_gpu: o?.auto_gpu !== false,
+  images: (Array.isArray(o?.images) ? o.images : []).filter((x: any) => x && typeof x === "object").map((x: any): WfImage => ({
+    album: String(x.album ?? ""), model: String(x.model ?? ""), count: Math.max(1, Math.min(50, +x.count || 1)),
+    shape: ["portrait", "landscape", "square"].includes(x.shape) ? x.shape : "portrait", prompt: String(x.prompt ?? ""),
+    loras: (Array.isArray(x.loras) ? x.loras : []).map((l: any) => ({ name: String(l?.name ?? ""), weight: +l?.weight || 0.8 })).filter((l: any) => l.name),
+  })),
+});

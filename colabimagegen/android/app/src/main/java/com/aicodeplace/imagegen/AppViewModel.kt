@@ -54,7 +54,7 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, GALLERY, LIBRARY, CAST, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, GALLERY, LIBRARY, CAST, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -1672,6 +1672,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshGallery() { loadGallery(reset = true); loadAlbums() }
 
     // -- albums
+    // ------------------------------------------------------------ workflow
+    var wfDraft by mutableStateOf<com.aicodeplace.imagegen.core.WfDraft?>(null)
+        private set
+    var wfRuns by mutableStateOf(listOf<com.aicodeplace.imagegen.core.WfRun>())
+        private set
+    private var wfSave: kotlinx.coroutines.Job? = null
+
+    fun loadWorkflow() = viewModelScope.launch {
+        wfDraft = try { call { it.workflowDraft() } } catch (e: Exception) { say(errorText(e)); com.aicodeplace.imagegen.core.WfDraft() }
+        refreshWorkflows(); loadAlbums()
+    }
+
+    fun refreshWorkflows() = viewModelScope.launch { runCatching { wfRuns = call { it.workflows() } } }
+
+    /** The lists are saved on the server a moment after each change (the web app shows the same). */
+    fun updateWorkflow(d: com.aicodeplace.imagegen.core.WfDraft) {
+        wfDraft = d
+        wfSave?.cancel()
+        wfSave = viewModelScope.launch { kotlinx.coroutines.delay(600); runCatching { call { it.saveWorkflowDraft(d) } } }
+    }
+
+    fun runWorkflow(stories: List<String>, images: List<com.aicodeplace.imagegen.core.WfImage>, autoGpu: Boolean) = action {
+        val body = org.json.JSONObject().put("stories", org.json.JSONArray(stories))
+            .put("images", org.json.JSONArray().apply { images.forEach { put(it.toJson()) } })
+            .put("auto_gpu", autoGpu).put("mode", mode).put("length", storyLength)
+            .put("story_model", currentChatModel?.name).put("prompt_model", currentPromptModel?.name)
+        val r = call { it.startWorkflow(body) }
+        wfRuns = listOf(r) + wfRuns
+        say("The workflow is running on the server: you can close the app.")
+    }
+
+    fun cancelWorkflow(id: String) = viewModelScope.launch {
+        try { call { it.cancelWorkflow(id) } } catch (e: Exception) { say(errorText(e)) }
+        refreshWorkflows()
+    }
+
     var albums by mutableStateOf(listOf<Album>())
         private set
     /** "" = everything, "none" = not in any album, else an album's id. */
