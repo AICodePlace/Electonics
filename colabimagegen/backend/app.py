@@ -2441,7 +2441,9 @@ def _run_workflow(wid):
         traceback.print_exc()
         w.update(status="error", error=str(e)[:300])
     finally:
-        if w["auto_gpu"] and B.state in ("ready", "starting") and not _wf_others_busy(wid):
+        # The agent's workflows stop only a GPU they started themselves (the owner may have started it for more).
+        mine = w.get("source") != "agent" or w.get("started_gpu")
+        if w["auto_gpu"] and mine and B.state in ("ready", "starting") and not _wf_others_busy(wid):
             w["step"] = "stopping the GPU"
             B.stop("The workflow is finished.")
         w["step"] = ""
@@ -2469,7 +2471,8 @@ def _wf_others_busy(wid):
     """Anything else still using the GPU: then it is left on."""
     return (any(b["status"] == "running" for b in BATCHES.values())
             or any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values())
-            or any(j["status"] in ("queued", "running") for j in B.jobs.values()))
+            or any(j["status"] in ("queued", "running") for j in B.jobs.values())
+            or bool(AGENT_RUN))  # an agent turn thinks on the GPU
 
 
 # ------------------------------------------------------------ agent
