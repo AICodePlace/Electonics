@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -30,6 +31,9 @@ import androidx.compose.material.icons.outlined.MapsUgc
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,12 +52,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.AgentMsg
 import com.aicodeplace.imagegen.core.AgentStep
+import com.aicodeplace.imagegen.core.familyLabel
 import kotlinx.coroutines.delay
 
 private val EXAMPLES = listOf(
@@ -76,7 +83,9 @@ fun AgentScreen(vm: AppViewModel) {
     val chat = vm.agentChat
     val thinking = chat?.thinking == true
     LaunchedEffect(chat?.id, thinking) { while (thinking) { delay(1500); vm.refreshAgent() } }
-    var input by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val input = field.text
+    var picking by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }
     val list = rememberLazyListState()
     val msgs = chat?.messages.orEmpty()
@@ -110,7 +119,7 @@ fun AgentScreen(vm: AppViewModel) {
                     Text("Tell the agent what to do: it picks models and LoRAs, makes pictures and clips into albums, writes " +
                         "stories, runs or schedules workflows, and searches, rates and files your gallery. It keeps the agent rules.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    EXAMPLES.forEach { t -> AssistChip({ input = t }, label = { Text(t, modifier = Modifier.padding(vertical = 6.dp)) }) }
+                    EXAMPLES.forEach { t -> AssistChip({ field = TextFieldValue(t, TextRange(t.length)) }, label = { Text(t, modifier = Modifier.padding(vertical = 6.dp)) }) }
                 }
             }
             itemsIndexed(msgs) { i, m -> AgentBubble(m, last = i == msgs.size - 1, thinking = thinking) }
@@ -125,12 +134,23 @@ fun AgentScreen(vm: AppViewModel) {
                 TextButton({ vm.agentCancel() }) { IconLabel(Icons.Outlined.Stop, "Stop") }
             }
         }
-        Row(Modifier.padding(start = 12.dp, end = 4.dp, bottom = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(input, { input = it }, Modifier.weight(1f), maxLines = 5, placeholder = { Text("Tell the agent what to do") })
-            IconButton({ vm.agentSay(input) { input = "" } }, enabled = input.isNotBlank() && !thinking && !vm.agentSending && brain != null) {
+        Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton({ picking = true }) { Icon(Icons.Outlined.Add, "Add model and LoRAs to the message") }
+            OutlinedTextField(field, { field = it }, Modifier.weight(1f), maxLines = 5, placeholder = { Text("Tell the agent what to do") })
+            IconButton({ vm.agentSay(input) { field = TextFieldValue("") } }, enabled = input.isNotBlank() && !thinking && !vm.agentSending && brain != null) {
                 Icon(Icons.AutoMirrored.Outlined.Send, "Send")
             }
         }
+    }
+
+    if (picking) PickDialog(vm, { picking = false }) { text ->
+        val sel = field.selection
+        val before = field.text.substring(0, sel.min)
+        val after = field.text.substring(sel.max)
+        val piece = (if (before.isNotEmpty() && !before.last().isWhitespace()) " " else "") + text +
+            (if (after.isEmpty() || !after.first().isWhitespace()) " " else "")
+        field = TextFieldValue(before + piece + after, TextRange(before.length + piece.length))
+        picking = false
     }
 
     if (open) AlertDialog(
@@ -192,4 +212,62 @@ private fun StepLine(s: AgentStep) {
         if (open && s.result.isNotBlank()) Text(s.result, Modifier.padding(start = 20.dp, top = 2.dp),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+/** The + picker: a model and up to 4 LoRAs (only the selected model's), put into the message with their exact names. */
+@Composable
+private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String) -> Unit) {
+    val s = vm.state
+    fun modelsFor(video: Boolean) = (if (video) s?.videoModelsIn(vm.mode) else s?.imageModelsIn(vm.mode)).orEmpty()
+    var video by remember { mutableStateOf(false) }
+    var model by remember { mutableStateOf(modelsFor(false).firstOrNull() ?: "") }
+    var picked by remember { mutableStateOf(listOf<Pair<String, Double>>()) }
+    val models = modelsFor(video)
+    val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, vm.mode) else emptyList()
+    fun text() = "(" + (if (video) "video model" else "model") + ": " + model +
+        (if (picked.isEmpty()) "" else "; LoRAs: " + picked.joinToString(", ") { (n, w) -> "$n ${"%.2f".format(java.util.Locale.US, w).trimEnd('0').trimEnd('.')}" }) + ")"
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Add model and LoRAs") },
+        confirmButton = { Button({ onInsert(text()) }, enabled = model.isNotBlank()) { Text("Insert") } },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(false to "Pictures", true to "Video clips").forEach { (v, l) ->
+                        FilterChip(video == v, {
+                            if (video != v) { video = v; model = modelsFor(v).firstOrNull() ?: ""; picked = emptyList() }
+                        }, label = { Text(l) })
+                    }
+                }
+                if (s == null) Text("Not connected to the server.", style = MaterialTheme.typography.bodySmall)
+                else if (models.isEmpty()) Text("No ${if (video) "video" else "picture"} models on the server for this mode.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else Picker("Model", model, models, text = { "$it  (${familyLabel(s.familyOf(it) ?: s.models[it])})" }) { m ->
+                    model = m
+                    picked = picked.filter { (n, _) -> s.lorasFor(m, vm.mode).any { it.name == n } }
+                }
+                if (model.isNotBlank() && loras.isEmpty()) Text("No LoRAs on the server for this model.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (loras.isNotEmpty()) {
+                    Text("LoRAs" + (if (picked.isEmpty()) "" else " · ${picked.size} on") + " (up to 4)", style = MaterialTheme.typography.labelLarge)
+                    loras.forEach { l ->
+                        val on = picked.firstOrNull { it.first == l.name }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(on != null, { checked ->
+                                picked = if (checked) picked + (l.name to l.defaultWeight) else picked.filter { it.first != l.name }
+                            }, enabled = on != null || picked.size < 4)
+                            Text(l.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (on != null) Text("%.2f".format(on.second), style = MaterialTheme.typography.labelMedium)
+                        }
+                        if (on != null) Slider(on.second.toFloat(), { v ->
+                            picked = picked.map { if (it.first == l.name) it.first to Math.round(v * 20) / 20.0 else it }
+                        }, valueRange = 0.2f..1.2f, modifier = Modifier.padding(start = 12.dp))
+                    }
+                }
+                if (model.isNotBlank()) Text("Goes into your message: " + text(), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+    )
 }

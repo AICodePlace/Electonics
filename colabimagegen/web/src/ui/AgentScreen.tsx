@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, FolderOpen, MessageSquarePlus, Send, Square, Trash2, Wrench, X } from "lucide-react";
-import { AgentChat } from "../api";
+import { Check, FolderOpen, MessageSquarePlus, Plus, Send, Square, Trash2, Wrench, X } from "lucide-react";
+import { AgentChat, familyLabel, familyOf, imageModelsIn, lorasFor, videoModelsIn } from "../api";
 import { call, errorText, say, useApp } from "../store";
-import { Btn, Dialog, IconBtn, Picker, Progress } from "./common";
+import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, Picker, Progress, Slider } from "./common";
 
 const CHAT_KEY = "imagegen.agent_chat";
 const GPU_KEY = "imagegen.agent_gpu";
 const MODEL_KEY = "imagegen.agent_model";
+const PICK_KEY = "imagegen.agent_pick";
 const EXAMPLES = [
   "Make 10 pictures with juggernaut-xl of a woman in a red summer dress in Paris, into a new album Paris",
   "How is my workflow going?",
@@ -33,6 +34,8 @@ export function AgentScreen() {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const list = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [picking, setPicking] = useState(false);
   const thinking = chat?.status === "thinking";
   const names = llms.map((m) => m.name);
   const brain = names.includes(model) ? model : (llms.find((m) => m.role === "prompt")?.name ?? names[0] ?? "");
@@ -54,6 +57,18 @@ export function AgentScreen() {
       const c = await call((x) => x.agentSay({ id: chat?.id, message: text.trim(), model: brain || null, mode, auto_gpu: autoGpu, length: useApp.getState().storyLength }));
       setChat(c); setInput(""); localStorage.setItem(CHAT_KEY, c.id);
     } catch (e) { say(errorText(e)); } finally { setBusy(false); }
+  };
+  /** Puts the picked model and LoRAs into the message where the cursor is, then lets the owner keep typing. */
+  const insert = (text: string) => {
+    const el = box.current;
+    const at = el ? el.selectionStart ?? input.length : input.length;
+    const end = el ? el.selectionEnd ?? at : at;
+    const before = input.slice(0, at), after = input.slice(end);
+    const piece = (before && !/\s$/.test(before) ? " " : "") + text + (after && !/^\s/.test(after) ? " " : "");
+    setInput(before + piece + after);
+    setPicking(false);
+    const pos = before.length + piece.length;
+    window.setTimeout(() => { el?.focus(); el?.setSelectionRange(pos, pos); }, 0);
   };
   const fresh = () => { setChat(null); localStorage.removeItem(CHAT_KEY); };
   const showList = () => { setOpen(true); setChats(null); call((c) => c.agentChats()).then(setChats).catch((e) => { setChats([]); say(errorText(e)); }); };
@@ -98,13 +113,15 @@ export function AgentScreen() {
         <span className="tiny muted grow ellipsis">The agent is {chat?.progress || "thinking"}…</span>
         <Btn kind="text" icon={Square} onClick={() => chat && call((c) => c.agentCancel(chat.id)).catch((e) => say(errorText(e)))}>Stop</Btn>
       </div></>}
-      <div className="row nowrap" style={{ padding: "6px 4px 10px 12px" }}>
+      <div className="row nowrap" style={{ padding: "6px 4px 10px 4px" }}>
+        <IconBtn icon={Plus} label="Add model and LoRAs to the message" onClick={() => setPicking(true)} />
         <div className="grow field">
-          <textarea rows={2} value={input} placeholder="Tell the agent what to do. Enter sends, Shift+Enter: new line"
+          <textarea ref={box} rows={2} value={input} placeholder="Tell the agent what to do. Enter sends, Shift+Enter: new line"
             onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} />
         </div>
         <IconBtn icon={Send} label="Send" disabled={!input.trim() || thinking || busy || !names.length} onClick={() => send()} />
       </div>
+      {picking && <PickDialog onClose={() => setPicking(false)} onInsert={insert} />}
       {open && <Dialog title="Agent chats" wide onClose={() => setOpen(false)} actions={<Btn kind="text" onClick={() => setOpen(false)}>Close</Btn>}>
         <div className="col" style={{ gap: 8 }}>
           {chats === null && <p className="small muted">Loading…</p>}
@@ -124,5 +141,59 @@ export function AgentScreen() {
         </div>
       </Dialog>}
     </div>
+  );
+}
+
+/** The + picker: a model and up to 4 LoRAs, put into the message with their exact names so the agent need not guess. */
+function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (text: string) => void }) {
+  const s = useApp((x) => x.state);
+  const mode = useApp((x) => x.mode);
+  const [video, setVideo] = useState(() => localStorage.getItem(PICK_KEY) === "video");
+  const models = s ? (video ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
+  const [model, setModel] = useState(() => { const m = localStorage.getItem(PICK_KEY + ".model") || ""; return models.includes(m) ? m : models[0] || ""; });
+  const [picked, setPicked] = useState<{ name: string; weight: number }[]>([]);
+  const loras = s && model ? lorasFor(s, model, mode) : [];
+  const pickModel = (m: string) => { setModel(m); setPicked((l) => l.filter((x) => s && lorasFor(s, m, mode).some((k) => k.name === x.name))); };
+  const kindTo = (v: boolean) => {
+    if (!s) return;
+    setVideo(v); localStorage.setItem(PICK_KEY, v ? "video" : "image");
+    const ms = v ? videoModelsIn(s, mode) : imageModelsIn(s, mode);
+    setModel(ms[0] || ""); setPicked([]);
+  };
+  const text = () => `(${video ? "video model" : "model"}: ${model}${picked.length ? `; LoRAs: ${picked.map((l) => `${l.name} ${l.weight}`).join(", ")}` : ""})`;
+  return (
+    <Dialog title="Add model and LoRAs" wide onClose={onClose} actions={<>
+      <Btn kind="text" onClick={onClose}>Cancel</Btn>
+      <Btn disabled={!model} onClick={() => { localStorage.setItem(PICK_KEY + ".model", model); onInsert(text()); }}>Insert</Btn>
+    </>}>
+      <div className="col">
+        <Chips><Chip on={!video} onClick={() => kindTo(false)}>Pictures</Chip><Chip on={video} onClick={() => kindTo(true)}>Video clips</Chip></Chips>
+        {!s && <p className="small muted">Not connected to the server.</p>}
+        {s && models.length === 0 && <p className="small muted">No {video ? "video" : "picture"} models on the server for this mode.</p>}
+        {s && models.length > 0 && <Picker label="Model" value={model} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={pickModel} />}
+        {model && loras.length === 0 && <p className="small muted">No LoRAs on the server for this model.</p>}
+        {loras.length > 0 && <div className="col">
+          <span className="field-label">LoRAs{picked.length ? ` · ${picked.length} on` : ""} (up to 4)</span>
+          <div className="wf-loras">
+            {loras.map((l) => {
+              const on = picked.find((k) => k.name === l.name);
+              return (
+                <div key={l.name} className="col" style={{ gap: 2 }}>
+                  <label className="row nowrap" style={{ cursor: "pointer" }}>
+                    <input type="checkbox" className="checkbox" checked={!!on} disabled={!on && picked.length >= 4} onChange={(e) =>
+                      setPicked((p) => e.target.checked ? [...p, { name: l.name, weight: l.defaultWeight }] : p.filter((k) => k.name !== l.name))} />
+                    <LoraName name={l.name} words={l.triggerWords} on={!!on} />
+                    {on && <span className="label">{on.weight.toFixed(2)}</span>}
+                  </label>
+                  {on && <div className="indent"><Slider value={on.weight} min={0.2} max={1.2} step={0.05}
+                    onChange={(v) => setPicked((p) => p.map((k) => (k.name === l.name ? { ...k, weight: Math.round(v * 20) / 20 } : k)))} /></div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>}
+        {model && <p className="small muted">Goes into your message: <code>{text()}</code></p>}
+      </div>
+    </Dialog>
   );
 }

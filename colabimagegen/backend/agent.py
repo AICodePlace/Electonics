@@ -199,7 +199,13 @@ def system_prompt(context):
     people = ("LoRAs whose name has " + ", ".join(_pats("REAL_PERSON_LORAS", HARD_LORAS)) + " in it, and the names " +
               ", ".join(_pats("REAL_PERSON_NAMES", HARD_NAMES)) + ". This rule is only about those: it does not apply to "
               "anyone else, so do not bring it up when the owner has not used one of them")
-    return t.format(tools=tools_text(), context=context, real_people=people)
+    return t.format(tools=tools_text(), context=context, real_people=people) + PICKED_NOTE
+
+
+PICKED_NOTE = ("\n\nThe owner may put picks into the message like \"(model: NAME; LoRAs: a 0.8, b 0.9)\" or "
+               "\"(video model: NAME; LoRAs: ...)\". These are exact server names: use that model and those LoRAs with "
+               "those weights for the set the text around them describes, without asking or listing them first. "
+               "Each such pick is a separate set.")
 
 
 def parse(text):
