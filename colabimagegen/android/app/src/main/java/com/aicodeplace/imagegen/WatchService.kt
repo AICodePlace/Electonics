@@ -122,6 +122,13 @@ class WatchService : Service() {
                 else -> "Illustrations failed: ${st.title.ifBlank { "Story" }}"
             }
         }
+        "agent" -> api.agentChat(item.id).let { c ->
+            when {
+                c.thinking -> null
+                c.error != null -> "Agent: ${c.error}"
+                else -> "Agent: " + (c.messages.lastOrNull()?.content?.take(120)?.ifBlank { null } ?: "done")
+            }
+        }
         "workflow" -> api.workflows().firstOrNull { it.id == item.id }.let { w ->
             val pics = w?.images?.filter { !it.video }?.sumOf { it.done } ?: 0
             val clips = w?.images?.filter { it.video }?.sumOf { it.done } ?: 0

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, BookOpen, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
+import { Bell, Bot, BookOpen, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel } from "../api";
 import { IconBtn } from "./common";
@@ -18,10 +18,11 @@ import { SearchScreen } from "./SearchScreen";
 import { RulesScreen } from "./RulesScreen";
 import { Viewer } from "./Viewer";
 import { WorkflowScreen } from "./WorkflowScreen";
+import { AgentScreen } from "./AgentScreen";
 
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "Prompt", Lightbulb],
-  ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["GALLERY", "Files", FolderOpen],
+  ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["AGENT", "Agent", Bot], ["GALLERY", "Files", FolderOpen],
 ];
 
 export function App() {
@@ -79,6 +80,7 @@ export function App() {
         {tab === "STORY" && <StoryScreen />}
         {tab === "CHAT" && <ChatScreen />}
         {tab === "WORKFLOW" && <WorkflowScreen />}
+        {tab === "AGENT" && <AgentScreen />}
         {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>

@@ -572,6 +572,12 @@ export class ApiClient {
     .map((x: any): WfSaved => ({ id: String(x.id), name: String(x.name ?? ""), updated: num(x.updated, 0), draft: parseDraft(x.draft) }));
   saveWorkflow = async (name: string, draft: WfDraft): Promise<void> => { await this.request("POST", "/api/workflow/saved", { name, draft }); };
   deleteSavedWorkflow = async (id: string): Promise<void> => { await this.request("DELETE", `/api/workflow/saved/${enc(id)}`); };
+  agentChats = async (): Promise<AgentChat[]> => ((await this.request("GET", "/api/agent")).chats ?? []).map(parseAgentChat);
+  agentChat = async (id: string): Promise<AgentChat> => parseAgentChat(await this.request("GET", `/api/agent/${enc(id)}`));
+  agentSay = async (body: { id?: string | null; message: string; model?: string | null; mode: string; auto_gpu: boolean; length?: string }): Promise<AgentChat> =>
+    parseAgentChat(await this.request("POST", "/api/agent", { ...body, id: body.id || undefined }));
+  agentCancel = async (id: string): Promise<void> => { await this.request("POST", `/api/agent/${enc(id)}/cancel`, {}); };
+  agentDelete = async (id: string): Promise<void> => { await this.request("DELETE", `/api/agent/${enc(id)}`); };
   cancelWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/cancel`);
   roleplayList = async (): Promise<Character[]> => ((await this.request("GET", "/api/roleplay")).roleplay ?? []).map((c: Character) =>
     ({ id: c.id, name: c.name, persona: c.persona ?? "", scenario: c.scenario ?? "", greeting: c.greeting ?? "", userName: c.userName || "You" }));
@@ -628,5 +634,19 @@ const parseDraft = (o: any): WfDraft => ({
     shape: ["portrait", "landscape", "square"].includes(x.shape) ? x.shape : "portrait", prompt: String(x.prompt ?? ""),
     kind: x.kind === "video" ? "video" : "image", seconds: Math.max(2, Math.min(5, +x.seconds || 3)),
     loras: (Array.isArray(x.loras) ? x.loras : []).map((l: any) => ({ name: String(l?.name ?? ""), weight: +l?.weight || 0.8 })).filter((l: any) => l.name),
+  })),
+});
+
+/** The Agent tab: a chat with the owner's chat model, which works the app with tools (steps). */
+export interface AgentStep { action: string; message: string; ok: boolean; result: string }
+export interface AgentMsg { role: "user" | "assistant"; content: string; steps: AgentStep[]; time: number }
+export interface AgentChat { id: string; title: string; updated: number; model: string | null; status: string; progress: string; error: string | null; messages: AgentMsg[] }
+const parseAgentChat = (o: any): AgentChat => ({
+  id: String(o.id), title: o.title ?? "Chat", updated: num(o.updated, 0), model: str(o, "model"), status: o.status ?? "idle",
+  progress: o.progress ?? "", error: str(o, "error"),
+  messages: (Array.isArray(o.messages) ? o.messages : []).map((m: any): AgentMsg => ({
+    role: m.role === "user" ? "user" : "assistant", content: String(m.content ?? ""), time: num(m.time, 0),
+    steps: (Array.isArray(m.steps) ? m.steps : []).map((x: any): AgentStep => ({ action: String(x.action ?? ""), message: String(x.message ?? ""),
+      ok: x.ok !== false, result: String(x.result ?? "") })),
   })),
 });

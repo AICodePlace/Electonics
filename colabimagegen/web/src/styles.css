@@ -341,3 +341,10 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .wf-loras { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow-y: auto; padding-right: 4px; }
 .error-text { color: var(--error); }
 @media (max-width: 480px) { .bottom-nav button .pill { padding: 4px 12px; } }
+.agent-answer { display: flex; flex-direction: column; gap: 4px; }
+.agent-step summary { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; list-style: none; }
+.agent-step summary::-webkit-details-marker { display: none; }
+.agent-step summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-step .ok { color: #4ade80; flex-shrink: 0; } .agent-step .bad { color: #ef4444; flex-shrink: 0; }
+.agent-step pre { margin: 4px 0 6px 20px; font-size: 11.5px; white-space: pre-wrap; word-break: break-word; opacity: .8; max-height: 180px; overflow: auto; }
+.agent-example { white-space: normal; text-align: left; height: auto; padding: 8px 12px; line-height: 1.35; align-self: flex-start; }

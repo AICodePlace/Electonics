@@ -52,6 +52,7 @@ import androidx.compose.foundation.border
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.SmartToy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,6 +131,7 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.WORKFLOW, "Workflow", Icons.Outlined.AccountTree),
+                    Triple(Tab.AGENT, "Agent", Icons.Outlined.SmartToy),
                     Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
                 ).filter { it.first != Tab.STORY || vm.mode != "horror" }
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
@@ -163,6 +165,7 @@ fun App(vm: AppViewModel) {
                 Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
                 Tab.WORKFLOW -> WorkflowScreen(vm)
+                Tab.AGENT -> AgentScreen(vm)
                 Tab.GALLERY, Tab.LIBRARY, Tab.CAST -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }

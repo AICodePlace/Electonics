@@ -57,7 +57,7 @@ import java.net.URI
 /** Saves that must finish even when the app's screen is closed. */
 private val WF_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, GALLERY, LIBRARY, CAST, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, AGENT, GALLERY, LIBRARY, CAST, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -1808,6 +1808,61 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cancelWorkflow(id: String) = viewModelScope.launch {
         try { call { it.cancelWorkflow(id) } } catch (e: Exception) { say(errorText(e)) }
         refreshWorkflows()
+    }
+
+    // ------------------------------------------------------------ agent
+    var agentChat by mutableStateOf<com.aicodeplace.imagegen.core.AgentChat?>(null)
+        private set
+    var agentChats by mutableStateOf<List<com.aicodeplace.imagegen.core.AgentChat>?>(null)
+        private set
+    var agentModel by mutableStateOf(prefs.getString("agent_model", "") ?: "")
+        private set
+    var agentAutoGpu by mutableStateOf(prefs.getBoolean("agent_gpu", true))
+        private set
+    var agentSending by mutableStateOf(false)
+        private set
+    fun setAgentModelTo(n: String) { agentModel = n; prefs.edit().putString("agent_model", n).apply() }
+    fun setAgentAutoGpuTo(on: Boolean) { agentAutoGpu = on; prefs.edit().putBoolean("agent_gpu", on).apply() }
+    /** The model the agent thinks with: the one picked, else the prompt model (it runs beside pictures). */
+    val agentBrain: String? get() {
+        val l = state?.llms.orEmpty()
+        return l.firstOrNull { it.name == agentModel }?.name ?: l.firstOrNull { it.role == "prompt" }?.name ?: l.firstOrNull()?.name
+    }
+    fun loadAgent() = viewModelScope.launch {
+        val id = prefs.getString("agent_chat", null) ?: return@launch
+        agentChat = try { call { it.agentChat(id) } } catch (_: Exception) { prefs.edit().remove("agent_chat").apply(); null }
+    }
+    fun refreshAgent() = viewModelScope.launch {
+        val id = agentChat?.id ?: return@launch
+        runCatching { agentChat = call { it.agentChat(id) } }
+    }
+    fun openAgentChat(id: String) { prefs.edit().putString("agent_chat", id).apply(); loadAgent() }
+    fun newAgentChat() { agentChat = null; prefs.edit().remove("agent_chat").apply() }
+    fun loadAgentChats() = viewModelScope.launch {
+        agentChats = null
+        agentChats = try { call { it.agentChats() } } catch (e: Exception) { say(errorText(e)); emptyList() }
+    }
+    fun agentSay(text: String, done: () -> Unit) = viewModelScope.launch {
+        if (text.isBlank() || agentSending || agentChat?.thinking == true) return@launch
+        agentSending = true
+        try {
+            val c = call { it.agentSay(agentChat?.id, text.trim(), agentBrain, mode, agentAutoGpu, storyLength) }
+            agentChat = c
+            prefs.edit().putString("agent_chat", c.id).apply()
+            watch(WatchItem("agent", c.id, "Agent"))
+            done()
+        } catch (e: Exception) { say(errorText(e)) } finally { agentSending = false }
+    }
+    fun agentCancel() = viewModelScope.launch {
+        val id = agentChat?.id ?: return@launch
+        try { call { it.agentCancel(id) } } catch (e: Exception) { say(errorText(e)) }
+    }
+    fun agentDelete(id: String) = viewModelScope.launch {
+        try {
+            call { it.agentDelete(id) }
+            agentChats = agentChats?.filter { it.id != id }
+            if (agentChat?.id == id) newAgentChat()
+        } catch (e: Exception) { say(errorText(e)) }
     }
 
     var albums by mutableStateOf(listOf<Album>())

@@ -1077,6 +1077,14 @@ class ApiClient(baseUrl: String, private val key: String) {
             WfDraft.parse(it.optJSONObject("draft") ?: JSONObject())) } } ?: emptyList()
     fun saveWorkflow(name: String, d: WfDraft) { request("POST", "/api/workflow/saved", JSONObject().put("name", name).put("draft", d.toJson())) }
     fun deleteSavedWorkflow(id: String) { request("DELETE", "/api/workflow/saved/${enc(id)}") }
+    fun agentChats(): List<AgentChat> = request("GET", "/api/agent").optJSONArray("chats")?.let { a ->
+        (0 until a.length()).map { AgentChat.parse(a.getJSONObject(it)) } } ?: emptyList()
+    fun agentChat(id: String) = AgentChat.parse(request("GET", "/api/agent/${enc(id)}"))
+    fun agentSay(id: String?, message: String, model: String?, mode: String, autoGpu: Boolean, length: String) =
+        AgentChat.parse(request("POST", "/api/agent", JSONObject().put("message", message).put("mode", mode).put("auto_gpu", autoGpu)
+            .put("length", length).apply { if (id != null) put("id", id); if (model != null) put("model", model) }))
+    fun agentCancel(id: String) { request("POST", "/api/agent/${enc(id)}/cancel", JSONObject()) }
+    fun agentDelete(id: String) { request("DELETE", "/api/agent/${enc(id)}") }
     fun cancelWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/cancel") }
 
     /** Role-play characters for the Chat tab, shared with the web app: {id, name, persona, scenario, greeting, userName}. */
@@ -1294,5 +1302,25 @@ data class WfRun(val id: String, val status: String, val step: String, val error
                 WfStep(it.optString("album"), it.optString("status"), it.err(), it.optInt("done"), it.optInt("count"),
                     video = it.optString("kind") == "video") } } ?: emptyList(),
             if (o.isNull("at")) null else o.optDouble("at").takeIf { !it.isNaN() })
+    }
+}
+
+
+/** The Agent tab: a chat with the owner's chat model, which works the app with tools (steps). */
+data class AgentStep(val action: String, val message: String, val ok: Boolean, val result: String)
+data class AgentMsg(val user: Boolean, val content: String, val steps: List<AgentStep>)
+data class AgentChat(val id: String, val title: String, val updated: Double, val model: String?, val status: String,
+                     val progress: String, val error: String?, val messages: List<AgentMsg>) {
+    val thinking get() = status == "thinking"
+
+    companion object {
+        private fun JSONObject.s(k: String) = optString(k).takeIf { it.isNotBlank() && it != "null" }
+        fun parse(o: JSONObject) = AgentChat(o.optString("id"), o.optString("title", "Chat"), o.optDouble("updated", 0.0), o.s("model"),
+            o.optString("status", "idle"), o.optString("progress"), o.s("error"),
+            o.optJSONArray("messages")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map { m ->
+                AgentMsg(m.optString("role") == "user", m.optString("content"),
+                    m.optJSONArray("steps")?.let { b -> (0 until b.length()).map { b.getJSONObject(it) }.map { x ->
+                        AgentStep(x.optString("action"), x.optString("message"), x.optBoolean("ok", true), x.optString("result")) } } ?: emptyList())
+            } } ?: emptyList())
     }
 }

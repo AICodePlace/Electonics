@@ -9,7 +9,7 @@ import {
 } from "./api";
 import { Character, STARTER, newId, systemPrompt } from "./characters";
 
-export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
 export type Page = null | "settings" | "search" | "rules" | "catalog";
 
 export interface Draft {

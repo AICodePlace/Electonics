@@ -11,6 +11,8 @@ To install, deploy or update the ImageGen backend on the user's Ubuntu server, f
 `colabimagegen/backend/imggenctl.py`. Never commit the API key or tokens.
 For day-to-day management, deploys and prompt lists, use the `imagegen` skill (`.claude/skills/imagegen/SKILL.md`).
 Never edit or deploy `colabimagegen/backend/builtin_rules.py`: the user maintains it on the server.
+`colabimagegen/backend/builtin_agent_rules.py` (the Agent tab's rules) may have the user's own changes on the server:
+deploy it only when the user asks, and never weaken its real-person rule.
 
 ## Server Admin API (`serveradmin/`)
 Install it with `serveradmin/install.sh` only when the user asks (step 3b of `colabimagegen/DEPLOY_SERVER.md`).

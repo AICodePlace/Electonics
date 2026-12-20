@@ -46,8 +46,9 @@ import jsonstore  # noqa: E402
 import rules  # noqa: E402
 import train  # noqa: E402
 import gpu_turns  # noqa: E402
+import agent  # noqa: E402
 import contextlib  # noqa: E402
-from catalog import family_of  # noqa: E402
+from catalog import family_of, lora_fits  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -769,6 +770,8 @@ def _run_batch(bid):
                 res = j["result"]
             if b.get("force"):  # a Workflow picture set: the model and LoRAs (and weights) the reader picked
                 res = _forced(res, b["force"])
+                if b["force"].get("real_person"):  # the agent's real-person rule (builtin_agent_rules.py)
+                    res = agent.guard_result(res)
             it.update(prompt=res["prompt"], model=res["model"], loras=res["loras"], notes=res.get("notes"))
             if b["cancel"]:
                 it["status"] = "cancelled"
@@ -2156,7 +2159,8 @@ def _wf_ideas(it):
     names = " and ".join([it["model"]] + [l["name"] for l in it["loras"]])
     n = it["count"]
     what = "clip" if it.get("kind") == "video" else "picture"
-    return [f"With {names}: {it['prompt']}" + (f" ({what} {k} of {n}: a different pose, angle and moment "
+    safe = "fully clothed, non-sexual: " if it.get("real_person") else ""  # the agent's real-person rule
+    return [f"With {names}: {safe}{it['prompt']}" + (f" ({what} {k} of {n}: a different pose, angle and moment "
                                                 f"from the others)" if n > 1 else "") for k in range(1, n + 1)]
 
 
@@ -2218,12 +2222,24 @@ def _wf_view(w):
 
 @app.post("/api/workflow", dependencies=[Depends(auth)])
 def start_workflow(body: dict = Body(...)):
+    return _start_workflow(body)
+
+
+def _start_workflow(body, source=None):
     """{stories: [idea, ...], images: [picture sets], auto_gpu?: start the GPU if it is off and stop it at the end,
     gpu?: T4|L4|..., mode?, length?: short|medium|long, story_model?, prompt_model?} -> the workflow.
     Follow it with GET /api/workflow; POST /api/workflow/{id}/cancel stops it after the step it is on."""
     stories, images = _wf_clean(body)
     if not stories and not images:
         raise HTTPException(400, "Add a story idea or a picture set first.")
+    if source == "agent":  # the agent's rules: real people only clothed, and no stories about them
+        try:
+            for t in stories:
+                agent.check_story(t)
+            for it in images:
+                it["real_person"] = agent.check_set(it["prompt"] + " " + it["album"], [l["name"] for l in it["loras"]])
+        except promptai.PromptAIError as e:
+            raise HTTPException(400, str(e))
     mode = str(body.get("mode") or "god")
     try:
         for t in stories:
@@ -2250,7 +2266,7 @@ def start_workflow(body: dict = Body(...)):
     gpu = str(body.get("gpu") or B.gpu or "L4").upper()
     wid = uuid.uuid4().hex[:10]
     w = WORKFLOWS[wid] = {
-        "id": wid, "created": time.time(), "status": "scheduled" if at else "running", "at": at,
+        "id": wid, "created": time.time(), "status": "scheduled" if at else "running", "at": at, "source": source,
         "step": "", "error": None, "cancel": False,
         "story_cover": bool(body.get("story_cover")), "story_pictures": bool(body.get("story_pictures")),
         "auto_gpu": auto, "gpu": gpu if gpu in GPUS else "L4", "mode": mode,
@@ -2368,7 +2384,8 @@ def _wf_images(w, x):
     video = x.get("kind") == "video"
     b = _new_batch(_wf_ideas(x), w["mode"], 1, False, w["prompt_model"], target="video" if video else "image",
                    seconds=x.get("seconds") if video else None,
-                   force={"model": x["model"], "loras": x["loras"], "shape": x["shape"]})
+                   force={"model": x["model"], "loras": x["loras"], "shape": x["shape"],
+                          "real_person": bool(x.get("real_person"))})
     x.update(status="making", batch_id=b["id"])
     have = set()
     al = next((a for a in ALBUMS.listing() if a["name"].lower() == x["album"].lower()), None) or ALBUMS.create(x["album"])
@@ -2453,6 +2470,328 @@ def _wf_others_busy(wid):
     return (any(b["status"] == "running" for b in BATCHES.values())
             or any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values())
             or any(j["status"] in ("queued", "running") for j in B.jobs.values()))
+
+
+# ------------------------------------------------------------ agent
+# The Agent tab: the owner chats with their own chat model (on the GPU), which works the app with tools: lists
+# models and LoRAs, runs workflows (stories, picture and clip sets), searches and rates the gallery, fills albums.
+# Its rules are in builtin_agent_rules.py (see agent.py). One turn runs at a time; chats are kept on disk.
+AGENT_CHATS = jsonstore.JsonList(DATA / "agent_chats.json")
+AGENT_RUN = {}  # chat id -> {"cancel": bool} while a turn runs
+for _c in AGENT_CHATS.list():  # a turn cut off by a restart
+    if _c.get("status") == "thinking":
+        AGENT_CHATS.upsert(dict(_c, status="error", progress="", error="The server restarted during this answer."))
+
+
+def _agent_view(c, full=True):
+    v = {k: c.get(k) for k in ("id", "title", "created", "updated", "model", "status", "progress", "error")}
+    if full:
+        v["messages"] = c.get("messages") or []
+    return v
+
+
+def _agent_model(want):
+    llms = {m["name"]: m for m in llm_view()}
+    if want in llms:
+        return want
+    return next((n for n, m in llms.items() if m["role"] == "prompt"), None) or next(iter(llms), None)
+
+
+def _agent_context(mode):
+    albums = ", ".join(f"{a['name']} ({a.get('count', 0)})" for a in ALBUMS.listing()[:40]) or "none"
+    running = next((w for w in WORKFLOWS.values() if w["status"] in ("running", "scheduled")), None)
+    return (f"- Time on the server: {time.strftime('%Y-%m-%d %H:%M (%A)')}\n- Mode: {mode}\n"
+            f"- GPU: {B.state}{' ' + B.gpu if B.gpu and B.state != 'off' else ''}\n"
+            f"- Albums: {albums}\n"
+            f"- Workflow: {(running['status'] + ' (' + running.get('step', '') + ')') if running else 'none running'}")
+
+
+def _agent_find_model(name, mode):
+    m = next((m for m in CATALOG.listing()["models"] if m["name"] == name), None)
+    if not m:
+        raise ValueError(f"Unknown model {name!r}: use list_models.")
+    return m
+
+
+def _agent_story_ideas(v):
+    if isinstance(v, str):
+        v = [v]
+    return [str(t).strip() for t in (v or []) if str(t).strip()]
+
+
+def _agent_workflow_body(args, mode, ctx):
+    return {"stories": _agent_story_ideas(args.get("stories")), "images": list(args.get("sets") or []),
+            "story_cover": bool(args.get("story_cover")), "story_pictures": bool(args.get("story_pictures")),
+            "auto_gpu": True, "gpu": ctx["gpu"], "mode": mode, "length": ctx["length"],
+            "at": agent.parse_at(args.get("at"))}
+
+
+def _agent_started(w):
+    return {"started": w["id"], "status": w["status"],
+            "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(w["at"])) if w.get("at") else None,
+            "stories": len(w["stories"]),
+            "sets": [{"album": x["album"], "count": x["count"], "kind": x["kind"],
+                      "real_person_rule": bool(x.get("real_person"))} for x in w["images"]]}
+
+
+def _agent_tool(action, args, ctx):
+    """Runs one tool for the agent; returns what the model is told."""
+    mode = ctx["mode"]
+    listing = CATALOG.listing()
+    if action == "list_models":
+        video = args.get("kind") == "video"
+        return [{"name": m["name"], "family": family_of(m), "about": (m.get("title") or "")[:60]}
+                for m in listing["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
+                and promptai.model_in_mode(m, mode)]
+    if action == "list_loras":
+        m = _agent_find_model(str(args.get("model") or ""), mode)
+        real = set(agent.real_person_loras([l["name"] for l in listing["loras"]]))
+        out = [{"name": l["name"], "weight": l.get("default_weight", 0.8), "trigger": (l.get("trigger_words") or [])[:3],
+                **({"real_person": True} if l["name"] in real else {})}
+               for l in listing["loras"] if lora_fits(l, m) and promptai.lora_in_mode(l, mode)]
+        return out[:120] or "No LoRAs work with this model in this mode."
+    if action == "list_albums":
+        return [{"name": a["name"], "count": a.get("count", 0)} for a in ALBUMS.listing()]
+    if action == "run_workflow":
+        return _agent_started(_start_workflow(_agent_workflow_body(args, mode, ctx), source="agent"))
+    if action == "add_to_draft":
+        stories = _agent_story_ideas(args.get("stories"))
+        _, sets = _wf_clean({"images": list(args.get("sets") or [])})
+        for t in stories:
+            agent.check_story(t)
+        for it in sets:
+            agent.check_set(it["prompt"] + " " + it["album"], [l["name"] for l in it["loras"]])
+        d = workflow_draft()
+        d["stories"] = "\n\n".join(x for x in [d.get("stories", "").strip()] + stories if x)
+        d["images"] = list(d.get("images") or []) + sets
+        save_workflow_draft(d)
+        return {"added": {"stories": len(stories), "sets": len(sets)}, "note": "They are on the Workflow tab."}
+    if action == "workflow_status":
+        w = max(WORKFLOWS.values(), key=lambda w: w["created"], default=None)
+        if not w:
+            return "No workflow has run yet."
+        return {"status": w["status"], "step": w.get("step"), "error": w.get("error"),
+                "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(w["at"])) if w.get("at") else None,
+                "stories": [{"title": x.get("title") or x["text"][:60], "status": x["status"], "error": x.get("error")}
+                            for x in w["stories"]],
+                "sets": [{"album": x["album"], "done": x.get("done", 0), "count": x["count"], "status": x["status"],
+                          "error": x.get("error")} for x in w["images"]]}
+    if action == "cancel_workflow":
+        w = next((w for w in WORKFLOWS.values() if w["status"] in ("running", "scheduled")), None)
+        if not w:
+            return "Nothing is running or set for later."
+        cancel_workflow(w["id"])
+        return "Cancelled: it stops after the step it is on."
+    if action == "list_saved_workflows":
+        return [{"name": x["name"], "stories": len([p for p in (x["draft"].get("stories") or "").split("\n\n") if p.strip()]),
+                 "sets": len(x["draft"].get("images") or [])} for x in WF_SAVED.list()]
+    if action == "run_saved_workflow":
+        name = str(args.get("name") or "").strip().lower()
+        x = next((x for x in WF_SAVED.list() if x["name"].lower() == name), None)
+        if not x:
+            raise ValueError("No saved workflow with that name: use list_saved_workflows.")
+        d = x["draft"]
+        body = {"stories": [p.strip() for p in re.split(r"\n\s*\n", d.get("stories") or "") if p.strip()]
+                if d.get("stories_on", True) else [],
+                "sets": d.get("images") or [] if d.get("images_on", True) else [],
+                "story_cover": d.get("story_cover"), "story_pictures": d.get("story_pictures"), "at": args.get("at")}
+        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx), source="agent"))
+    if action == "search_gallery":
+        aid = ""
+        if args.get("album"):
+            a = next((a for a in ALBUMS.listing() if a["name"].lower() == str(args["album"]).lower()), None)
+            if not a:
+                raise ValueError("No album with that name: use list_albums.")
+            aid = a["id"]
+        kind = args.get("kind") if args.get("kind") in ("all", "image", "video", "fav") else "all"
+        limit = max(1, min(30, int(args.get("limit") or 12)))
+        r = images(0, limit, kind, str(args.get("q") or ""), aid, "best" if args.get("sort") == "best" else "new")
+        return {"total": r["total"], "items": [{"name": i["name"], "prompt": (i["meta"].get("prompt") or "")[:160],
+                                                "stars": i.get("rating") or 0, "fav": i["fav"]} for i in r["images"]]}
+    if action == "add_to_album":
+        names = [str(n) for n in (args.get("names") or [])][:500]
+        for n in names:
+            image_path(n)
+        album = " ".join(str(args.get("album") or "").split())[:80]
+        if not album or not names:
+            raise ValueError("Give an album name and the item names.")
+        a = next((a for a in ALBUMS.listing() if a["name"].lower() == album.lower()), None) or ALBUMS.create(album)
+        ALBUMS.change(a["id"], add=names)
+        return {"album": a["name"], "added": len(names)}
+    if action == "rate":
+        stars = int(args.get("stars") or 0)
+        names = [str(n) for n in (args.get("names") or [])][:500]
+        for n in names:
+            rate_image(n, {"rating": stars})
+        return {"rated": len(names), "stars": stars}
+    if action == "list_stories":
+        limit = max(1, min(30, int(args.get("limit") or 10)))
+        return [{"title": x.get("title"), "status": x["status"], "created": time.strftime("%Y-%m-%d", time.localtime(x["created"]))}
+                for x in sorted(STORIES.values(), key=lambda x: -x["created"])[:limit]]
+    if action == "gpu_status":
+        return {"state": B.state, "gpu": B.gpu, "message": B.message,
+                "busy": _wf_others_busy(None) or any(w["status"] == "running" for w in WORKFLOWS.values())}
+    if action == "stop_gpu":
+        ctx["stop_gpu"] = True
+        return "The GPU will be stopped after your reply, if nothing else is running."
+    raise ValueError(f"Unknown tool {action}.")
+
+
+def _agent_gpu(c, opts):
+    if B.state == "ready":
+        return
+    if B.state == "off":
+        if not opts["auto_gpu"]:
+            raise RuntimeError("The GPU is off: start it on the GPU tab, or turn on \"Start the GPU if needed\".")
+        B.start(opts["gpu"])
+    end = time.time() + 40 * 60
+    while time.time() < end:
+        if AGENT_RUN.get(c["id"], {}).get("cancel"):
+            raise RuntimeError("cancelled")
+        if B.state == "ready":
+            return
+        if B.state in ("off", "error"):
+            raise RuntimeError(f"The GPU did not start: {B.message}")
+        _agent_save(c, progress=B.message or "starting the GPU")
+        time.sleep(5)
+    raise RuntimeError("The GPU did not start in time.")
+
+
+def _agent_save(c, **kw):
+    c.update(kw, updated=time.time())
+    AGENT_CHATS.upsert(json.loads(json.dumps(c)))  # a copy: the turn goes on changing c
+
+
+def _run_agent(cid, opts):
+    c = AGENT_CHATS.get(cid)
+    reply = c["messages"][-1]
+    ctx = {"mode": opts["mode"], "gpu": opts["gpu"], "length": opts["length"], "stop_gpu": False}
+    try:
+        _agent_gpu(c, opts)
+        name = _agent_model(c.get("model"))
+        if not name:
+            raise RuntimeError("There is no chat model on the server.")
+        msgs = [{"role": "system", "content": agent.system_prompt(_agent_context(opts["mode"]))}]
+        for m in c["messages"][:-1][-16:]:
+            text = m.get("content") or ""
+            if m["role"] == "assistant" and m.get("steps"):
+                text += "\n(Tools used: " + ", ".join(f"{s['action']} {'ok' if s.get('ok') else 'failed'}"
+                                                      for s in m["steps"]) + ")"
+            msgs.append({"role": m["role"], "content": text})
+        for _ in range(agent.MAX_STEPS):
+            if AGENT_RUN[cid]["cancel"]:
+                raise RuntimeError("cancelled")
+            _agent_save(c, progress="thinking")
+            cj = _start_chat(name, msgs, {"temperature": 0.4, "num_predict": 1500}, agent.SCHEMA)["job"]
+            j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
+            if j["status"] == "error":
+                raise RuntimeError(j.get("error") or "The chat model failed.")
+            text, action, args = agent.parse(j["text"])
+            if action == "reply":
+                reply["content"] = text or "Done."
+                break
+            step = {"action": action, "args": args, "message": text, "ok": True}
+            reply["steps"].append(step)
+            _agent_save(c, progress=text or action.replace("_", " "))
+            try:
+                result = _agent_tool(action, args, ctx)
+            except HTTPException as e:
+                result, step["ok"] = {"error": str(e.detail)}, False
+            except (promptai.PromptAIError, ValueError, TypeError, LookupError) as e:
+                result, step["ok"] = {"error": str(e)}, False
+            step["result"] = agent.short(result, 600)
+            msgs.append({"role": "assistant", "content": j["text"]})
+            msgs.append({"role": "user", "content": f"Result of {action}: {agent.short(result)}"})
+        else:
+            reply["content"] = (reply["steps"][-1]["message"] if reply["steps"] else "") + \
+                f"\n\n(I stopped after {agent.MAX_STEPS} steps.)"
+        _agent_save(c, status="idle", progress="", error=None)
+    except Exception as e:
+        if str(e) != "cancelled":
+            traceback.print_exc()
+        reply["content"] = reply["content"] or ("Stopped." if str(e) == "cancelled" else "")
+        _agent_save(c, status="idle" if str(e) == "cancelled" else "error", progress="",
+                    error=None if str(e) == "cancelled" else str(e)[:300])
+    finally:
+        AGENT_RUN.pop(cid, None)
+        B.last_activity = time.time()
+        if ctx["stop_gpu"] and B.state in ("ready", "starting") and not _wf_others_busy(None) \
+                and not any(w["status"] in ("running", "scheduled") for w in WORKFLOWS.values()):
+            B.stop("Stopped by the agent.")
+
+
+@app.get("/api/agent", dependencies=[Depends(auth)])
+def agent_chats():
+    """The agent chats, newest first: {chats: [{id, title, created, updated, model, status, progress, error}]}."""
+    return {"chats": [_agent_view(c, False) for c in sorted(AGENT_CHATS.list(), key=lambda c: -c.get("updated", 0))]}
+
+
+@app.get("/api/agent/rules", dependencies=[Depends(auth)])
+def agent_rules():
+    """builtin_agent_rules.py: {error} (the last good version is used while it has one), and the tools."""
+    return {"error": agent.rules_error(), "tools": [{"name": n, "args": a, "about": d} for n, a, d in agent.TOOLS]}
+
+
+@app.get("/api/agent/{cid}", dependencies=[Depends(auth)])
+def agent_chat(cid: str):
+    c = AGENT_CHATS.get(cid)
+    if not c:
+        raise HTTPException(404, "Unknown agent chat.")
+    return _agent_view(c)
+
+
+@app.post("/api/agent", dependencies=[Depends(auth)])
+def agent_say(body: dict = Body(...)):
+    """{id?: a chat to go on with, message, model?: a chat model, mode?, auto_gpu?: start the GPU if it is off,
+    gpu?, length?: story length} -> the chat (status thinking). Follow it with GET /api/agent/{id}: the answer's
+    steps (tools used) and text come as it works. One answer at a time."""
+    text = str(body.get("message") or "").strip()[:4000]
+    if not text:
+        raise HTTPException(400, "Write a message first.")
+    try:
+        promptai.refuse_minors(text)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    if AGENT_RUN:
+        raise HTTPException(409, "The agent is still answering: wait for it or stop it.")
+    now = time.time()
+    c = AGENT_CHATS.get(str(body.get("id") or "")) if body.get("id") else None
+    if body.get("id") and not c:
+        raise HTTPException(404, "Unknown agent chat.")
+    c = c or {"title": " ".join(text.split())[:60], "created": now, "messages": []}
+    if body.get("model"):
+        c["model"] = str(body["model"])
+    c["model"] = _agent_model(c.get("model"))
+    c["messages"] = (c.get("messages") or []) + [{"role": "user", "content": text, "time": now},
+                                                 {"role": "assistant", "content": "", "steps": [], "time": now}]
+    c.update(status="thinking", progress="", error=None, updated=now)
+    c = AGENT_CHATS.upsert(c)
+    gpu = str(body.get("gpu") or B.gpu or "L4").upper()
+    opts = {"mode": str(body.get("mode") or "god"), "auto_gpu": bool(body.get("auto_gpu", True)),
+            "gpu": gpu if gpu in GPUS else "L4",
+            "length": body.get("length") if body.get("length") in story.LENGTHS else "medium"}
+    AGENT_RUN[c["id"]] = {"cancel": False}
+    threading.Thread(target=_run_agent, args=(c["id"], opts), daemon=True).start()
+    return _agent_view(c)
+
+
+@app.post("/api/agent/{cid}/cancel", dependencies=[Depends(auth)])
+def agent_cancel(cid: str):
+    if cid in AGENT_RUN:
+        AGENT_RUN[cid]["cancel"] = True
+    c = AGENT_CHATS.get(cid)
+    if not c:
+        raise HTTPException(404, "Unknown agent chat.")
+    return _agent_view(c)
+
+
+@app.delete("/api/agent/{cid}", dependencies=[Depends(auth)])
+def agent_delete(cid: str):
+    if cid in AGENT_RUN:
+        raise HTTPException(409, "The agent is answering in this chat: stop it first.")
+    if not AGENT_CHATS.delete(cid):
+        raise HTTPException(404, "Unknown agent chat.")
+    return {"ok": True}
 
 
 # ------------------------------------------------------------ LoRA training
