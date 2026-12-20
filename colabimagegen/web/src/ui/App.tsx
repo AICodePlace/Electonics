@@ -21,8 +21,8 @@ import { WorkflowScreen } from "./WorkflowScreen";
 import { AgentScreen } from "./AgentScreen";
 
 const NAV: [Tab, string, typeof Zap][] = [
-  ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "Prompt", Lightbulb],
-  ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["AGENT", "Agent", Bot], ["GALLERY", "Files", FolderOpen],
+  ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "AI", Bot],
+  ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["GALLERY", "Files", FolderOpen],
 ];
 
 export function App() {
@@ -75,19 +75,18 @@ export function App() {
         {tab === "SESSION" && <SessionScreen />}
         {tab === "CREATE" && <CreateScreen />}
         {tab === "VIDEO" && <VideoScreen />}
-        {tab === "PROMPT_AI" && <PromptAiScreen />}
+        {(tab === "PROMPT_AI" || tab === "AGENT") && <AiScreen />}
         {tab === "MULTI" && <MultiScreen />}
         {tab === "STORY" && <StoryScreen />}
         {tab === "CHAT" && <ChatScreen />}
         {tab === "WORKFLOW" && <WorkflowScreen />}
-        {tab === "AGENT" && <AgentScreen />}
         {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (
-          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST")) || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
-            onClick={() => (t === "GALLERY" ? A.openFiles() : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && tab !== "MULTI" && A.setTab(createTab())) : A.setTab(t))} title={label}>
+          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST")) || (t === "PROMPT_AI" && tab === "AGENT") || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
+            onClick={() => (t === "GALLERY" ? A.openFiles() : t === "PROMPT_AI" ? (tab !== "PROMPT_AI" && tab !== "AGENT" && A.setTab(aiTab())) : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && tab !== "MULTI" && A.setTab(createTab())) : A.setTab(t))} title={label}>
             <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
           </button>
         ))}
@@ -142,6 +141,27 @@ function ModePicker() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const AI_KEY = "imagegen.ai_tab";
+/** Where the AI icon goes: the last of Prompt AI / Agent. */
+const aiTab = (): Tab => (localStorage.getItem(AI_KEY) === "AGENT" ? "AGENT" : "PROMPT_AI");
+
+/** AI: Prompt AI and the Agent, one switch apart. */
+function AiScreen() {
+  const tab = useApp((x) => x.tab);
+  const pick = (t: Tab) => { localStorage.setItem(AI_KEY, t); A.setTab(t); };
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div className="segmented files-switch" role="tablist">
+        <button role="tab" className={tab === "PROMPT_AI" ? "on" : ""} onClick={() => pick("PROMPT_AI")}><Lightbulb size={18} />Prompt AI</button>
+        <button role="tab" className={tab === "AGENT" ? "on" : ""} onClick={() => pick("AGENT")}><Bot size={18} />Agent</button>
+      </div>
+      <div style={tab === "AGENT" ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : { flex: 1, minHeight: 0, overflowY: "auto" }}>
+        {tab === "AGENT" ? <AgentScreen /> : <PromptAiScreen />}
+      </div>
     </div>
   );
 }

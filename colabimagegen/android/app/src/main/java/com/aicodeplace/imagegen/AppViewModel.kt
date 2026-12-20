@@ -1381,6 +1381,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */
     val createTab: Tab get() = if (createKind == Tab.MULTI && mode != "god") Tab.CREATE else createKind
+
+    /** The AI icon: Prompt AI and the Agent, one switch apart; it opens the last one used. */
+    val aiView: Tab get() = if (prefs.getString("ai_view", null) == "AGENT") Tab.AGENT else Tab.PROMPT_AI
+    fun openAi(t: Tab) {
+        prefs.edit().putString("ai_view", t.name).apply()
+        tab = t
+    }
     fun rememberCreateKind(t: Tab) {
         if (t != Tab.CREATE && t != Tab.VIDEO && t != Tab.MULTI || t == createKind) return
         createKind = t; prefs.edit().putString("create_kind", t.name).apply()

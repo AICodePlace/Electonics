@@ -127,21 +127,22 @@ fun App(vm: AppViewModel) {
                 listOf(
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
-                    Triple(Tab.PROMPT_AI, "Prompt", Icons.Outlined.Lightbulb),
+                    Triple(Tab.PROMPT_AI, "AI", Icons.Outlined.SmartToy),
                     Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.WORKFLOW, "Workflow", Icons.Outlined.AccountTree),
-                    Triple(Tab.AGENT, "Agent", Icons.Outlined.SmartToy),
                     Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
                 ).filter { it.first != Tab.STORY || vm.mode != "horror" }
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
                         selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST)) ||
-                            (t == Tab.CREATE && (vm.tab == Tab.VIDEO || vm.tab == Tab.MULTI)),
+                            (t == Tab.CREATE && (vm.tab == Tab.VIDEO || vm.tab == Tab.MULTI)) ||
+                            (t == Tab.PROMPT_AI && vm.tab == Tab.AGENT),
                         onClick = {
                             when {
                                 t == Tab.GALLERY -> vm.openFiles()
+                                t == Tab.PROMPT_AI -> if (vm.tab != Tab.PROMPT_AI && vm.tab != Tab.AGENT) vm.tab = vm.aiView
                                 t == Tab.CREATE -> if (vm.tab != Tab.CREATE && vm.tab != Tab.VIDEO && vm.tab != Tab.MULTI) vm.tab = vm.createTab
                                 else -> vm.tab = t
                             }
@@ -160,12 +161,11 @@ fun App(vm: AppViewModel) {
                 Tab.SESSION -> SessionScreen(vm)
                 Tab.CREATE -> CreateScreen(vm)
                 Tab.VIDEO -> VideoScreen(vm)
-                Tab.PROMPT_AI -> PromptAiScreen(vm)
+                Tab.PROMPT_AI, Tab.AGENT -> AiScreen(vm)
                 Tab.MULTI -> MultiScreen(vm)
                 Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
                 Tab.WORKFLOW -> WorkflowScreen(vm)
-                Tab.AGENT -> AgentScreen(vm)
                 Tab.GALLERY, Tab.LIBRARY, Tab.CAST -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }
