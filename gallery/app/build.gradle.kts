@@ -61,7 +61,3 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
 }
-
-// >> GIT_ALL_IN_ONE:preBuildStartApi
-tasks.named("preBuild") { dependsOn(rootProject.tasks.named("startApi")) }
-// << GIT_ALL_IN_ONE:preBuildStartApi

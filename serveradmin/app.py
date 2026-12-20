@@ -36,8 +36,6 @@ from pathlib import Path
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse, Response
 
-import utils.transport
-import utils.session
 VERSION = "1.0"
 KEY = os.environ.get("SRVADMIN_KEY", "")
 if len(KEY) < 24:
