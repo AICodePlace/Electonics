@@ -2615,7 +2615,9 @@ def _agent_fix_sets(sets, mode):
         if len(loras) > 4:
             notes.append(f"set {n}: only 4 LoRAs per set, kept the first 4")
         x.update(model=m["name"], loras=loras[:4], album=str(x.get("album") or "").strip() or "Agent",
-                 prompt=str(x.get("prompt") or x.get("description") or "").strip())
+                 prompt=str(x.get("prompt") or x.get("description") or x.get("idea") or x.get("scene") or x.get("text") or "").strip())
+        if not x["prompt"]:
+            raise ValueError(f"Set {n} has no prompt: add \"prompt\": what the pictures show (who, clothes, pose, place, light).")
         out.append(x)
     if missing:  # better to ask again than make the pictures without the LoRAs the owner wanted
         raise ValueError("Nothing started. " + "; ".join(missing) + ". Look the names up with list_loras (model, "
@@ -2668,11 +2670,14 @@ def _agent_tool(action, args, ctx):
         fit = [l for l in listing["loras"] if lora_fits(l, m) and promptai.lora_in_mode(l, mode)]
         if words:
             fit = [l for l in fit if any(w in (l["name"] + " " + " ".join(l.get("trigger_words") or [])).lower() for w in words)]
-        out = [{"name": l["name"], "weight": l.get("default_weight", 0.8), "trigger": (l.get("trigger_words") or [])[:3],
-                **({"real_person": True} if l["name"] in real else {})} for l in fit]
-        head = f"LoRAs for {m['name']}" + (f" matching {' '.join(words)}" if words else "") + ": use these names exactly"
-        return {"model": m["name"], "note": head, "loras": out[:120]} if out else \
-            f"No LoRAs for {m['name']}" + (f" matching {' '.join(words)}" if words else "") + " in this mode."
+        if not fit:
+            return f"No LoRAs for {m['name']}" + (f" matching {' '.join(words)}" if words else "") + \
+                " in this mode. Try other words, or make the set without LoRAs (describe it in the prompt)."
+        # one short line each (the whole list must fit); trigger words only for a search
+        lines = [l["name"] + (f" (weight {l.get('default_weight', 0.8)}; words: {', '.join((l.get('trigger_words') or [])[:3])})"
+                              if words else "") + (" [real person]" if l["name"] in real else "") for l in fit]
+        return (f"{len(lines)} LoRAs for model {m['name']}" + (f" matching {' '.join(words)}" if words else "") +
+                ". Use these names exactly (weight 0.8 unless you know better):\n" + "\n".join(lines))
     if action == "list_albums":
         return [{"name": a["name"], "count": a.get("count", 0)} for a in ALBUMS.listing()]
     if action == "run_workflow":
@@ -2803,7 +2808,7 @@ def _run_agent(cid, opts):
                 text += "\n(Tools used: " + ", ".join(f"{s['action']} {'ok' if s.get('ok') else 'failed'}"
                                                       for s in m["steps"]) + ")"
             msgs.append({"role": m["role"], "content": text})
-        failed = set()
+        failed, done_calls, tried = set(), set(), []
         for _ in range(agent.MAX_STEPS):
             if AGENT_RUN[cid]["cancel"]:
                 raise RuntimeError("cancelled")
@@ -2830,12 +2835,23 @@ def _run_agent(cid, opts):
                 if sig in failed:
                     result["error"] += " You already tried exactly this: change it, or reply to the owner and ask."
                 failed.add(sig)
-            step["result"] = agent.short(result, 600)
+            if step["ok"] and sig in done_calls:
+                result = "You already have this result above: use it, do not ask again."
+            done_calls.add(sig)
+            step["result"] = agent.short(result, 4000)
             msgs.append({"role": "assistant", "content": j["text"]})
-            msgs.append({"role": "user", "content": f"Result of {action}: {agent.short(result)}"})
+            if action in ("run_workflow", "run_saved_workflow"):
+                tried.append((step["ok"], result))
+            msgs.append({"role": "user", "content": f"Result of {action}: {agent.short(result, 6000)}"})
         else:
             reply["content"] = (reply["steps"][-1]["message"] if reply["steps"] else "") + \
                 f"\n\n(I stopped after {agent.MAX_STEPS} steps.)"
+        if tried:  # what really happened, whatever the model says
+            ok = [r for good, r in tried if good]
+            reply["content"] += ("\n\n✔ Server: started " + ", ".join(
+                f"{sum(x['count'] for x in r['sets'])} pictures/clips in {', '.join(sorted({x['album'] for x in r['sets']}))}"
+                if r.get("sets") else f"{r.get('stories', 0)} stories" for r in ok) + " (see the Workflow tab)." if ok else
+                "\n\n✘ Server: nothing was started. Last error: " + str(tried[-1][1].get("error", ""))[:300])
         _agent_save(c, status="idle", progress="", error=None)
     except Exception as e:
         if str(e) != "cancelled":
