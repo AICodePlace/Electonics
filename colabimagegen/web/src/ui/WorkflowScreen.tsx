@@ -187,10 +187,18 @@ export function WorkflowScreen() {
 
 const STATUS: Record<string, string> = { scheduled: "Set for later", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
 
+/** All the sets together, e.g. "4/17 pictures · 0/2 clips · 5 sets". */
+function total(r: WfRun): string {
+  const sum = (v: boolean) => r.images.filter(x => (x.kind === "video") === v).reduce((a, x) => [a[0] + x.done, a[1] + x.count], [0, 0]);
+  const [pd, pc] = sum(false), [vd, vc] = sum(true);
+  return [pc ? `${pd}/${pc} pictures` : "", vc ? `${vd}/${vc} clips` : "", `${r.images.length} sets`].filter(Boolean).join(" · ");
+}
+
 function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
   const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : `${r.status === "done" ? "Done" : r.status === "cancelled" ? "Cancelled" : "Failed"} · ${new Date(r.created * 1000).toLocaleString()}`;
   return (
     <Card title={title} icon={Workflow} action={running(r) ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
+      {r.images.length > 1 && <p className="small"><b>{total(r)}</b></p>}
       {r.step && <p className="small muted">{r.step}</p>}
       {r.error && <p className="small error-text">{r.error}</p>}
       {r.stories.map((x, i) => (

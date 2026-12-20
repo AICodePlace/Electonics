@@ -275,6 +275,12 @@ private fun RunCard(r: WfRun, onCancel: () -> Unit) {
             if (r.created > 0) " · " + whenText((r.created * 1000).toLong()) else "" }
     SectionCard(title, icon = Icons.Outlined.AccountTree,
         action = { if (r.active) TextButton(onCancel) { IconLabel(Icons.Outlined.Stop, "Cancel") } }) {
+        if (r.images.size > 1) {
+            fun sum(v: Boolean) = r.images.filter { it.video == v }.let { l -> l.sumOf { it.done } to l.sumOf { it.count } }
+            val (pd, pc) = sum(false); val (vd, vc) = sum(true)
+            Text(listOfNotNull(if (pc > 0) "$pd/$pc pictures" else null, if (vc > 0) "$vd/$vc clips" else null, "${r.images.size} sets").joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        }
         if (r.step.isNotBlank()) Text(r.step, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         r.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         r.stories.forEach { StepRow(it, STATUS[it.status] ?: it.status) }
