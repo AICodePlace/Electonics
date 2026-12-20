@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, ListChecks, Pencil, Play, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
-import { WfDraft, WfImage, WfRun, WfSaved, familyLabel, familyOf, imageModelsIn, lorasFor, videoModelsIn } from "../api";
+import { WfDraft, WfImage, WfRun, WfSaved, familyLabel, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
 import { A, call, errorText, say, useApp } from "../store";
 import { currentChatModel, currentPromptModel } from "../store";
-import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, LoraName, Picker, Slider, Switch } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, LoraName, LoraSearch, Picker, Slider, Switch } from "./common";
 
 const EMPTY: WfDraft = { stories: "", images: [], stories_on: true, images_on: true, auto_gpu: true, story_cover: false, story_pictures: false };
 const SHAPES: [string, string][] = [["portrait", "Portrait"], ["landscape", "Landscape"], ["square", "Square"]];
@@ -240,6 +240,8 @@ function SetDialog({ item, copy, onClose, onSave }: { item: WfImage; copy?: bool
   const known = albums.some((a) => a.name === x.album);
   const [fresh, setFresh] = useState(!known);
   const loras = s ? lorasFor(s, x.model, mode) : [];
+  const [q, setQ] = useState("");
+  const shown = searchLoras(loras, q, (k) => x.loras.some((l) => l.name === k));
   const ok = x.album.trim() && x.model && x.prompt.trim() && x.count >= 1;
   const NEW = "\u0000new";
   return (
@@ -259,8 +261,9 @@ function SetDialog({ item, copy, onClose, onSave }: { item: WfImage; copy?: bool
         {x.model && loras.length === 0 && <p className="small muted">No LoRAs on the server for this model{video ? " (video LoRAs are made for one video model)" : ""}.</p>}
         {loras.length > 0 && <div className="col">
           <span className="field-label">LoRAs{x.loras.length ? ` · ${x.loras.length} on` : ""} (up to 4)</span>
+          <LoraSearch value={q} onChange={setQ} shown={shown.length} total={loras.length} />
           <div className="wf-loras">
-            {loras.map((l) => {
+            {shown.map((l) => {
               const on = x.loras.find((k) => k.name === l.name);
               return (
                 <div key={l.name} className="col">

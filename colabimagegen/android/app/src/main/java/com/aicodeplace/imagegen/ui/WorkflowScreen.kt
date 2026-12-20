@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
+import com.aicodeplace.imagegen.core.search
 import com.aicodeplace.imagegen.core.WfDraft
 import com.aicodeplace.imagegen.core.WfImage
 import com.aicodeplace.imagegen.core.WfLora
@@ -313,6 +314,7 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
     val names = vm.albums.map { it.name }
     var fresh by remember { mutableStateOf(item.album !in names) }
     val loras = s?.lorasFor(x.model, vm.mode).orEmpty()
+    var q by remember { mutableStateOf("") }
     val ok = x.album.isNotBlank() && x.model.isNotBlank() && x.prompt.isNotBlank()
     val newLabel = "New album…"
     AlertDialog(
@@ -353,7 +355,9 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (loras.isNotEmpty()) {
                     Text("LoRAs" + (if (x.loras.isEmpty()) "" else " · ${x.loras.size} on") + " (up to 4)", style = MaterialTheme.typography.labelLarge)
-                    loras.forEach { l ->
+                    val shown = loras.search(q) { n -> x.loras.any { it.name == n } }
+                    LoraSearch(q, { q = it }, shown.size, loras.size)
+                    shown.forEach { l ->
                         val on = x.loras.firstOrNull { it.name == l.name }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(on != null, { checked ->

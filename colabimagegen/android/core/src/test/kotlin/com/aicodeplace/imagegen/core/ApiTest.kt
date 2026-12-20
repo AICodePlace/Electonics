@@ -358,4 +358,14 @@ class ApiTest {
         assertTrue(api.trainImageUrl("t1", "img_001.jpg").endsWith("/api/train/t1/images/img_001.jpg?size=256"))
     }
 
+
+    @Test fun loraSearchLooksInNameAndKeywordsAnyCase() {
+        val l = listOf(LoraInfo("Red_Dress_XL", "sdxl", 0.8, listOf("crimson gown")),
+            LoraInfo("beach", "sdxl", 0.8, listOf("Bikini", "sand")), LoraInfo("other", "sdxl", 0.8))
+        assertEquals(listOf("Red_Dress_XL"), l.search("DRESS").map { it.name })
+        assertEquals(listOf("beach"), l.search("bikini").map { it.name })
+        assertEquals(listOf("Red_Dress_XL"), l.search("red gown").map { it.name })
+        assertEquals(3, l.search("  ").size)
+        assertEquals(listOf("beach", "other"), l.search("bikini", keep = { it == "other" }).map { it.name })
+    }
 }

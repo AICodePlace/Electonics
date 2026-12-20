@@ -17,6 +17,15 @@ data class LoraInfo(
     val category: String = "sex",
 )
 
+/** LoRAs whose name or keywords hold every typed word (any case); those in [keep] (turned on) always stay. */
+fun List<LoraInfo>.search(query: String, keep: (String) -> Boolean = { false }): List<LoraInfo> =
+    filter { keep(it.name) || loraMatches(it.name, it.triggerWords, query) }
+
+/** True when every typed word (any case) is in the name or in one of the keywords; an empty query matches all. */
+fun loraMatches(name: String, keywords: List<String>, query: String): Boolean =
+    query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        .all { w -> name.lowercase().contains(w) || keywords.any { it.lowercase().contains(w) } }
+
 /** The app's modes: each shows its own LoRAs (plus the "any" ones) and has its own colours. */
 val MODES = listOf("sex", "bdsm", "horror", "god")
 /** The categories a model or LoRA can have: a mode, or "any" (every mode). God mode shows everything. */

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Dices, Layers, Sparkles } from "lucide-react";
 import { useApp, A, createModel } from "../store";
-import { SIZE_PRESETS, archOf, familyLabel, familyOf, imageModelsIn, isReady, jobFinished, lorasFor, modeLabel, presetSize } from "../api";
+import { SIZE_PRESETS, archOf, familyLabel, familyOf, imageModelsIn, isReady, jobFinished, lorasFor, modeLabel, presetSize, searchLoras } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
+import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, LoraSearch, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
 
 export function CreateScreen() {
   const s = useApp((x) => x.state);
@@ -20,6 +20,8 @@ export function CreateScreen() {
   const up = A.updateDraft;
   const loras = s ? lorasFor(s, model, mode) : [];
   const n = loras.filter((l) => l.name in d.loras).length;
+  const [q, setQ] = useState("");
+  const shown = searchLoras(loras, q, (k) => k in d.loras);
   const [w, h] = presetSize(d.size, arch);
 
   return (
@@ -40,7 +42,8 @@ export function CreateScreen() {
 
       {loras.length > 0 && s && (
         <Card title={`${modeLabel(mode)} LoRAs for ${familyLabel(familyOf(s, model) ?? arch)}${n ? ` · ${n} on` : ""}`} icon={Layers}>
-          {loras.map((l) => {
+          <LoraSearch value={q} onChange={setQ} shown={shown.length} total={loras.length} />
+          {shown.map((l) => {
             const on = l.name in d.loras;
             const wt = d.loras[l.name] ?? l.defaultWeight;
             return (

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, KeyRound, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useApp, A } from "../store";
-import { CATEGORIES, CatalogEntry, MANUAL_SITES, familyLabel, isVideoArch, manualSource, modeLabel } from "../api";
-import { Btn, Card, Chip, Dialog, Field, IconBtn, Picker, Slider, Spinner } from "./common";
+import { CATEGORIES, CatalogEntry, MANUAL_SITES, familyLabel, isVideoArch, manualSource, modeLabel, searchLoras } from "../api";
+import { Btn, Card, Chip, Dialog, Field, IconBtn, LoraSearch, Picker, Slider, Spinner } from "./common";
 
 const categoryLabel = (c: string) => (c === "any" ? "every mode" : modeLabel(c));
 /** Where something added in [mode] goes: that mode; in God mode, Sex. */
@@ -28,6 +28,7 @@ export function CatalogScreen() {
   const [byLink, setByLink] = useState(false);
   const [tokenFor, setTokenFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
+  const [q, setQ] = useState("");
   return (
     <>
       <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1>Models & LoRAs</h1></div>
@@ -46,7 +47,8 @@ export function CatalogScreen() {
           {cat.models.map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} />)}
           <h3 className="title-m" style={{ marginTop: 8 }}>LoRAs</h3>
           {!cat.loras.length && <p className="muted">None yet.</p>}
-          {cat.loras.map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} />)}
+          {cat.loras.length > 0 && <LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} />}
+          {searchLoras(cat.loras, q).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} />)}
         </>}
         <div style={{ height: 24 }} />
       </div></div>

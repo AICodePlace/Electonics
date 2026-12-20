@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
+import com.aicodeplace.imagegen.core.search
 import com.aicodeplace.imagegen.core.AgentMsg
 import com.aicodeplace.imagegen.core.AgentStep
 import com.aicodeplace.imagegen.core.familyLabel
@@ -235,6 +236,7 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
     var picked by remember { mutableStateOf(listOf<Pair<String, Double>>()) }
     val models = modelsFor(video)
     val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, vm.mode) else emptyList()
+    var q by remember { mutableStateOf("") }
     fun text() = "(" + (if (video) "video model" else "model") + ": " + model +
         (if (picked.isEmpty()) "" else "; LoRAs: " + picked.joinToString(", ") { (n, w) -> "$n ${"%.2f".format(java.util.Locale.US, w).trimEnd('0').trimEnd('.')}" }) + ")"
     AlertDialog(
@@ -262,7 +264,9 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (loras.isNotEmpty()) {
                     Text("LoRAs" + (if (picked.isEmpty()) "" else " · ${picked.size} on") + " (up to 4)", style = MaterialTheme.typography.labelLarge)
-                    loras.forEach { l ->
+                    val shown = loras.search(q) { n -> picked.any { it.first == n } }
+                    LoraSearch(q, { q = it }, shown.size, loras.size)
+                    shown.forEach { l ->
                         val on = picked.firstOrNull { it.first == l.name }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(on != null, { checked ->

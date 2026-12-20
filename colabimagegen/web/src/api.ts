@@ -117,6 +117,13 @@ export function lorasFor(s: ServerState, model: string | null, mode: string | nu
   return s.loras.filter((l) => l.arch === arch && (family == null || l.family == null || l.family === "any" || l.family === family) && inMode(l.category, mode));
 }
 
+/** LoRAs whose name or keywords hold every typed word (any case); the ones in `keep` (turned on) always stay. */
+export function searchLoras<T extends { name: string; triggerWords: string[] }>(list: T[], query: string, keep: (name: string) => boolean = () => false): T[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((l) => keep(l.name) || words.every((w) => l.name.toLowerCase().includes(w) || l.triggerWords.some((t) => t.toLowerCase().includes(w))));
+}
+
 export interface Job { status: string; progress: string; images: string[]; error: string | null; seed: number | null; model: string | null }
 export const jobFinished = (j?: Job | null) => j != null && (j.status === "done" || j.status === "error");
 const parseJob = (o: any): Job => ({ status: o.status ?? "", progress: o.progress ?? "", images: strings(o.images), error: str(o, "error"),

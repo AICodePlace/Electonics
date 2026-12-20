@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Dices, Film, Images, Layers, Maximize2, X } from "lucide-react";
 import { useApp, A } from "../store";
-import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, videoModelsIn, videoShape } from "../api";
+import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, searchLoras, videoModelsIn, videoShape } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, MediaSwitch, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
+import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, LoraSearch, MediaSwitch, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
 import { cap } from "./CreateScreen";
 
 const LENGTHS = [2, 3, 4, 5];
@@ -24,6 +24,8 @@ export function VideoScreen() {
   const loras = s ? lorasFor(s, model, mode) : [];
   const shape = videoShape(d.shape);
   const n = loras.filter((l) => l.name in d.loras).length;
+  const [q, setQ] = useState("");
+  const shown = searchLoras(loras, q, (k) => k in d.loras);
   const p = job ? job.progress || job.status : "";
   const step = /video step (\d+)\/(\d+)/.exec(p);
 
@@ -52,7 +54,8 @@ export function VideoScreen() {
 
       {loras.length > 0 && (
         <Card title={"Video LoRAs" + (n ? ` · ${n} on` : "")} icon={Layers}>
-          {loras.map((l) => {
+          <LoraSearch value={q} onChange={setQ} shown={shown.length} total={loras.length} />
+          {shown.map((l) => {
             const on = l.name in d.loras;
             const wt = d.loras[l.name] ?? l.defaultWeight;
             return (

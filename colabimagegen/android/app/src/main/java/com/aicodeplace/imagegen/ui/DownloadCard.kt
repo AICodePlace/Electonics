@@ -48,6 +48,8 @@ fun DownloadCard(vm: AppViewModel, s: ServerState) {
         mutableStateOf(loras.map { key("loras", it) }.filter(pending).toSet())
     }
     var showLoras by remember { mutableStateOf(false) }
+    var q by remember { mutableStateOf("") }
+    val shownLoras = s.loras.filter { inMode(it.category, group) && com.aicodeplace.imagegen.core.loraMatches(it.name, it.triggerWords, q) }.map { it.name }
 
     SectionCard("Download to the VM", icon = Icons.Outlined.CloudDownload) {
         Text("Put a group's models and LoRAs on the VM's disk now, so they start without a download later. " +
@@ -88,7 +90,8 @@ fun DownloadCard(vm: AppViewModel, s: ServerState) {
         Text("$onVm on the VM · ${loras.size - onVm} to download", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         TextButton({ showLoras = !showLoras }) { Text(if (showLoras) "Hide the LoRAs" else "Show the LoRAs") }
-        if (showLoras) loras.forEach { n -> ItemRow(s, key("loras", n), n, selected) { selected = it } }
+        if (showLoras && loras.isNotEmpty()) LoraSearch(q, { q = it }, shownLoras.size, loras.size)
+        if (showLoras) shownLoras.forEach { n -> ItemRow(s, key("loras", n), n, selected) { selected = it } }
 
         val chosen = selected.filter(pending)
         val knownMb = chosen.sumOf { s.sizes[it] ?: 0 }

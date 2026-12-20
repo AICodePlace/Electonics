@@ -56,6 +56,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.Tab
+import com.aicodeplace.imagegen.core.search
 import com.aicodeplace.imagegen.core.VideoShape
 import java.io.File
 import kotlin.math.roundToInt
@@ -136,9 +137,12 @@ fun VideoScreen(vm: AppViewModel) {
         }
 
         val loras = s?.lorasFor(model, vm.mode).orEmpty()
+        var q by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
         if (loras.isNotEmpty()) {
             SectionCard("Video LoRAs" + loras.count { it.name in d.loras }.let { k -> if (k == 0) "" else " · $k on" }, icon = Icons.Outlined.Layers) {
-                loras.forEach { l ->
+                val shown = loras.search(q) { it in d.loras }
+                LoraSearch(q, { q = it }, shown.size, loras.size)
+                shown.forEach { l ->
                     val on = d.loras.containsKey(l.name)
                     val w = d.loras[l.name] ?: l.defaultWeight
                     Row(verticalAlignment = Alignment.CenterVertically) {

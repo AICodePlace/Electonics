@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, FolderOpen, MessageSquarePlus, Plus, Send, Square, Trash2, Wrench, X } from "lucide-react";
-import { AgentChat, familyLabel, familyOf, imageModelsIn, lorasFor, videoModelsIn } from "../api";
+import { AgentChat, familyLabel, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
 import { call, errorText, say, useApp } from "../store";
-import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, MsgTools, Picker, Progress, Slider } from "./common";
+import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, LoraSearch, MsgTools, Picker, Progress, Slider } from "./common";
 
 const CHAT_KEY = "imagegen.agent_chat";
 const GPU_KEY = "imagegen.agent_gpu";
@@ -154,6 +154,8 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
   const [model, setModel] = useState(() => { const m = localStorage.getItem(PICK_KEY + ".model") || ""; return models.includes(m) ? m : models[0] || ""; });
   const [picked, setPicked] = useState<{ name: string; weight: number }[]>([]);
   const loras = s && model ? lorasFor(s, model, mode) : [];
+  const [q, setQ] = useState("");
+  const shown = searchLoras(loras, q, (k) => picked.some((l) => l.name === k));
   const pickModel = (m: string) => { setModel(m); setPicked((l) => l.filter((x) => s && lorasFor(s, m, mode).some((k) => k.name === x.name))); };
   const kindTo = (v: boolean) => {
     if (!s) return;
@@ -175,8 +177,9 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
         {model && loras.length === 0 && <p className="small muted">No LoRAs on the server for this model.</p>}
         {loras.length > 0 && <div className="col">
           <span className="field-label">LoRAs{picked.length ? ` · ${picked.length} on` : ""} (up to 4)</span>
+          <LoraSearch value={q} onChange={setQ} shown={shown.length} total={loras.length} />
           <div className="wf-loras">
-            {loras.map((l) => {
+            {shown.map((l) => {
               const on = picked.find((k) => k.name === l.name);
               return (
                 <div key={l.name} className="col" style={{ gap: 2 }}>

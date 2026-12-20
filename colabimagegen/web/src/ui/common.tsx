@@ -1,6 +1,6 @@
 // Shared UI pieces: the web versions of the Android app's Common.kt helpers.
 import { ReactNode, useEffect, useState } from "react";
-import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star, Copy, CornerDownLeft } from "lucide-react";
+import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star, Copy, CornerDownLeft, Search } from "lucide-react";
 import { useApp, A, say } from "../store";
 import { LlmModel, isReady, llmBusy, llmReady } from "../api";
 
@@ -217,6 +217,18 @@ export function LoraKeywords({ words, prompt, onAdd }: { words: string[]; prompt
         const inPrompt = prompt.toLowerCase().includes(w.toLowerCase());
         return <Chip key={w} on={inPrompt} onClick={() => { if (!inPrompt) onAdd(w); }}>{w}</Chip>;
       })}
+    </div>
+  );
+}
+
+/** Search box over a LoRA list: words in the name or keywords, any case. */
+export function LoraSearch({ value, onChange, shown, total }: { value: string; onChange: (v: string) => void; shown: number; total: number }) {
+  return (
+    <div className="lora-search">
+      <Search size={16} className="muted" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} placeholder="Search LoRAs by name or keyword" aria-label="Search LoRAs" />
+      {value && <span className="small muted nowrap">{shown} of {total}</span>}
+      {value && <IconBtn icon={X} label="Clear search" onClick={() => onChange("")} />}
     </div>
   );
 }

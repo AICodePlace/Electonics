@@ -60,6 +60,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.aicodeplace.imagegen.core.CatalogEntry
+import com.aicodeplace.imagegen.core.loraMatches
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.aicodeplace.imagegen.core.manualSource
@@ -77,6 +78,7 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
     var byLink by remember { mutableStateOf(false) }
     var tokenFor by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<CatalogEntry?>(null) }
+    var loraQuery by remember { mutableStateOf("") }
     val cat = vm.catalog
 
     Scaffold(
@@ -120,7 +122,9 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 }
                 item { Text("LoRAs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                 if (cat.loras.isEmpty()) item { Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                items(cat.loras, key = { "l/" + it.name }) { e ->
+                val shownLoras = cat.loras.filter { loraMatches(it.name, it.triggerWords, loraQuery) }
+                if (cat.loras.isNotEmpty()) item { LoraSearch(loraQuery, { loraQuery = it }, shownLoras.size, cat.loras.size) }
+                items(shownLoras, key = { "l/" + it.name }) { e ->
                     EntryCard(e, isDefault = false, vm = vm, onDelete = { deleting = e })
                 }
             }

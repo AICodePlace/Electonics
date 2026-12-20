@@ -3,8 +3,8 @@ import {
   Ban, Bell, Cpu, Dumbbell, Server, Download, ExternalLink, FileText, Layers, Link2, Play, Power, RefreshCw, ScrollText, SlidersHorizontal, Sparkles, Timer, Trash2, Copy, Globe,
 } from "lucide-react";
 import { useApp, A } from "../store";
-import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, isVideoArch, modeLabel, modelCategory } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, IconBtn, Picker, Progress, Spinner, minutesText } from "./common";
+import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, isVideoArch, modeLabel, modelCategory, searchLoras } from "../api";
+import { Btn, Card, Chip, Chips, Dialog, IconBtn, LoraSearch, Picker, Progress, Spinner, minutesText } from "./common";
 import { stateColor } from "./App";
 import { TrainScreen } from "./TrainScreen";
 
@@ -226,6 +226,8 @@ function DownloadCard({ s }: { s: ServerState }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   useEffect(() => { setSelected(new Set(loras.map((n) => key("loras", n)).filter(pending))); }, [group]); // eslint-disable-line react-hooks/exhaustive-deps
   const [showLoras, setShowLoras] = useState(false);
+  const [q, setQ] = useState("");
+  const shownLoras = searchLoras(s.loras.filter((l) => inMode(l.category, group)), q).map((l) => l.name);
   const active = Object.entries(s.downloads).filter(([, d]) => d.state === "queued" || d.state === "downloading");
   const running = Object.entries(s.downloads).find(([, d]) => d.state === "downloading");
   const chosen = [...selected].filter(pending);
@@ -267,7 +269,8 @@ function DownloadCard({ s }: { s: ServerState }) {
       {section(`LoRAs (${loras.length})`, loras.map((n) => key("loras", n)).filter(pending))}
       <p className="small muted">{onVm} on the VM · {loras.length - onVm} to download</p>
       <div><Btn kind="text" onClick={() => setShowLoras(!showLoras)}>{showLoras ? "Hide the LoRAs" : "Show the LoRAs"}</Btn></div>
-      {showLoras && loras.map((n) => item(key("loras", n), n))}
+      {showLoras && loras.length > 0 && <LoraSearch value={q} onChange={setQ} shown={shownLoras.length} total={loras.length} />}
+      {showLoras && shownLoras.map((n) => item(key("loras", n), n))}
       <p className="body">Selected: {chosen.filter((k) => k.startsWith("models/")).length} models, {chosen.filter((k) => k.startsWith("loras/")).length} LoRAs
         {knownMb > 0 ? ` · about ${sizeText(knownMb)}` : ""}{unknown > 0 ? ` (+${unknown} of unknown size)` : ""}</p>
       <Btn full icon={Download} disabled={!chosen.length || busy}
