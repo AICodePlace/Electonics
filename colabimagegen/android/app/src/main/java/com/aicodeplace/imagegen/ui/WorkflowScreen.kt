@@ -34,6 +34,9 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -92,9 +95,11 @@ fun WorkflowScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadWorkflow() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.flushWorkflow() } }
     val last = vm.wfRuns.firstOrNull()
-    LaunchedEffect(last?.id, last?.status) {
-        while (last?.active == true) { delay(if (last.running) 4000 else 30_000); vm.refreshWorkflows() }
+    val active = vm.wfRuns.filter { it.active }
+    LaunchedEffect(active.map { it.id to it.status }) {
+        while (active.isNotEmpty()) { delay(if (active.any { it.running }) 4000 else 30_000); vm.refreshWorkflows() }
     }
+    LaunchedEffect(vm.wfView) { if (vm.wfView == "tasks") vm.refreshWorkflows() }
     val d = vm.wfDraft ?: run {
         Box(Modifier.fillMaxSize().padding(16.dp)) { Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         return
@@ -129,10 +134,30 @@ fun WorkflowScreen(vm: AppViewModel) {
         vm.updateWorkflow(d.copy(images = l))
     }
 
+    Column(Modifier.fillMaxSize()) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        listOf("build" to "Workflow", "tasks" to ("Tasks" + if (active.isEmpty()) "" else " (${active.size})")).forEachIndexed { i, (v, label) ->
+            SegmentedButton(vm.wfView == v, { vm.openWfView(v) },
+                SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+        }
+    }
+    if (vm.wfView == "tasks") {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (vm.wfRuns.isEmpty()) Text("No workflow has run yet. Build one in the Workflow tab, then Run.",
+                Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            vm.wfRuns.forEach { r -> RunCard(r) { vm.cancelWorkflow(r.id) } }
+        }
+    } else
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (last?.active == true) TextButton({ vm.openWfView("tasks") }) {
+            IconLabel(Icons.Outlined.AccountTree, if (last.running) "A workflow is running: see Tasks" else "A workflow is set for later: see Tasks")
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton({ lists = true; vm.loadSavedWorkflows() }) { IconLabel(Icons.Outlined.FolderOpen, "Saved workflows") }
         }
@@ -223,8 +248,8 @@ fun WorkflowScreen(vm: AppViewModel) {
             }
         }
 
-        last?.let { RunCard(it) { vm.cancelWorkflow(it.id) } }
         Spacer(Modifier.size(8.dp))
+    }
     }
 
     if (lists) SavedDialog(vm, { lists = false }) { x -> vm.updateWorkflow(x); lists = false; vm.say("Loaded: change it as you like, then Run.") }
@@ -245,7 +270,9 @@ private val STATUS = mapOf("scheduled" to "Set for later", "waiting" to "Waiting
 
 @Composable
 private fun RunCard(r: WfRun, onCancel: () -> Unit) {
-    val title = when (r.status) { "scheduled" -> "Starts " + (r.at?.let { whenText((it * 1000).toLong()) } ?: "later"); "running" -> "Running"; "done" -> "Last run: done"; "cancelled" -> "Last run: cancelled"; else -> "Last run: failed" }
+    val title = when (r.status) { "scheduled" -> "Starts " + (r.at?.let { whenText((it * 1000).toLong()) } ?: "later"); "running" -> "Running"
+        else -> (when (r.status) { "done" -> "Done"; "cancelled" -> "Cancelled"; else -> "Failed" }) +
+            if (r.created > 0) " · " + whenText((r.created * 1000).toLong()) else "" }
     SectionCard(title, icon = Icons.Outlined.AccountTree,
         action = { if (r.active) TextButton(onCancel) { IconLabel(Icons.Outlined.Stop, "Cancel") } }) {
         if (r.step.isNotBlank()) Text(r.step, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

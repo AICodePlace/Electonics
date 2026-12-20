@@ -575,7 +575,7 @@ export class ApiClient {
   deleteSavedWorkflow = async (id: string): Promise<void> => { await this.request("DELETE", `/api/workflow/saved/${enc(id)}`); };
   agentChats = async (): Promise<AgentChat[]> => ((await this.request("GET", "/api/agent")).chats ?? []).map(parseAgentChat);
   agentChat = async (id: string): Promise<AgentChat> => parseAgentChat(await this.request("GET", `/api/agent/${enc(id)}`));
-  agentSay = async (body: { id?: string | null; message: string; model?: string | null; mode: string; auto_gpu: boolean; length?: string }): Promise<AgentChat> =>
+  agentSay = async (body: { id?: string | null; message: string; model?: string | null; mode: string; auto_gpu: boolean; length?: string; tz?: string }): Promise<AgentChat> =>
     parseAgentChat(await this.request("POST", "/api/agent", { ...body, id: body.id || undefined }));
   agentCancel = async (id: string): Promise<void> => { await this.request("POST", `/api/agent/${enc(id)}/cancel`, {}); };
   agentDelete = async (id: string): Promise<void> => { await this.request("DELETE", `/api/agent/${enc(id)}`); };

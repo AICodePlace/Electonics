@@ -54,7 +54,7 @@ export function AgentScreen() {
     if (!text.trim() || thinking || busy) return;
     setBusy(true);
     try {
-      const c = await call((x) => x.agentSay({ id: chat?.id, message: text.trim(), model: brain || null, mode, auto_gpu: autoGpu, length: useApp.getState().storyLength }));
+      const c = await call((x) => x.agentSay({ id: chat?.id, message: text.trim(), model: brain || null, mode, auto_gpu: autoGpu, length: useApp.getState().storyLength, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }));
       setChat(c); setInput(""); localStorage.setItem(CHAT_KEY, c.id);
     } catch (e) { say(errorText(e)); } finally { setBusy(false); }
   };

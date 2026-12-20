@@ -1732,6 +1732,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var wfRuns by mutableStateOf(listOf<com.aicodeplace.imagegen.core.WfRun>())
         private set
+    /** The Workflow screen's tab: "build" (the lists) or "tasks" (the runs). Kept between visits. */
+    var wfView by mutableStateOf(if (prefs.getString("wf_view", "build") == "tasks") "tasks" else "build")
+        private set
+    fun openWfView(v: String) { wfView = v; prefs.edit().putString("wf_view", v).apply() }
     private var wfSave: kotlinx.coroutines.Job? = null
     /** A change not yet on the server (it is already in the phone's copy). */
     private var wfPending: com.aicodeplace.imagegen.core.WfDraft? = null
@@ -1808,6 +1812,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val r = call { it.startWorkflow(body) }
         wfRuns = listOf(r) + wfRuns
         watchWorkflow(r)
+        openWfView("tasks")
         say(if (at != null) "Set for ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date((at * 1000).toLong()))}: the server starts it, you can close the app."
             else "The workflow is running on the server: you can close the app. You get a notification when it ends.")
     }

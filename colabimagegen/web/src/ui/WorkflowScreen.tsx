@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, Pencil, Play, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, ListChecks, Pencil, Play, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
 import { WfDraft, WfImage, WfRun, WfSaved, familyLabel, familyOf, imageModelsIn, lorasFor, videoModelsIn } from "../api";
 import { A, call, errorText, say, useApp } from "../store";
 import { currentChatModel, currentPromptModel } from "../store";
@@ -16,6 +16,7 @@ const localInput = (t: number) => { const x = new Date(t); x.setMinutes(x.getMin
 // The lists are kept in this browser at once and sent to the server a moment later, or right away when you
 // leave the tab or close the page; a change not sent yet wins over the server's copy.
 const LOCAL = "imagegen.wf_draft";
+const VIEW_KEY = "imagegen.wf_view";
 let pending: WfDraft | null = null;
 let timer: number | undefined;
 const local = (): WfDraft | null => { try { const t = localStorage.getItem(LOCAL); return t ? fill(JSON.parse(t) as WfDraft) : null; } catch { return null; } };
@@ -47,6 +48,8 @@ export function WorkflowScreen() {
   const [later, setLater] = useState(false);
   const [at, setAt] = useState(() => localInput(Date.now() + 3600_000));
   const stories = mode !== "horror";  // no stories in horror mode
+  const [view, setViewState] = useState<"build" | "tasks">(() => (localStorage.getItem(VIEW_KEY) === "tasks" ? "tasks" : "build"));
+  const setView = (v: "build" | "tasks") => { setViewState(v); localStorage.setItem(VIEW_KEY, v); };
 
   const loadRuns = () => call((c) => c.workflows()).then(setRuns).catch(() => {});
   useEffect(() => {
@@ -93,12 +96,32 @@ export function WorkflowScreen() {
         story_model: currentChatModel()?.name ?? null, prompt_model: currentPromptModel()?.name ?? null,
       }));
       setRuns([r, ...runs]);
+      setView("tasks");
       say(later ? `Set for ${new Date(atTime).toLocaleString()}: the server starts it, you can close the app.` : "The workflow is running on the server: you can close the app.");
     } catch (e) { say(errorText(e)); } finally { setBusy(false); }
   };
 
+  const cancel = (r: WfRun) => call((c) => c.cancelWorkflow(r.id)).then(() => loadRuns()).catch((e) => say(errorText(e)));
+  const active = runs.filter(running);
+  const tabs = (
+    <div className="segmented" role="tablist">
+      <button role="tab" className={view === "build" ? "on" : ""} onClick={() => setView("build")}><Workflow size={18} />Workflow</button>
+      <button role="tab" className={view === "tasks" ? "on" : ""} onClick={() => { setView("tasks"); loadRuns(); }}>
+        <ListChecks size={18} />Tasks{active.length ? ` (${active.length})` : ""}</button>
+    </div>
+  );
+  if (view === "tasks") return (
+    <div className="page">
+      {tabs}
+      {!runs.length && <p className="body muted">Nothing has run yet. Make a list on the Workflow tab and press Run.</p>}
+      {runs.map((r) => <RunCard key={r.id} r={r} onCancel={() => cancel(r)} />)}
+    </div>
+  );
+
   return (
     <div className="page">
+      {tabs}
+      {!!active.length && <p className="small muted">A workflow is {active[0].status === "scheduled" ? "set for later" : "running"}: see Tasks.</p>}
       <div className="row" style={{ justifyContent: "flex-end" }}>
         <Btn kind="text" icon={FolderOpen} onClick={() => setLists(true)}>Saved workflows</Btn>
       </div>
@@ -152,7 +175,6 @@ export function WorkflowScreen() {
         </Btn>
       </Card>
 
-      {last && <RunCard r={last} onCancel={() => call((c) => c.cancelWorkflow(last.id)).then(() => loadRuns()).catch((e) => say(errorText(e)))} />}
       {lists && <SavedDialog draft={d} onClose={() => setLists(false)} onLoad={(x) => { update(fill(x)); setLists(false); say("Loaded: change it as you like, then Run."); }} />}
       {editing && <SetDialog item={editing.item} copy={editing.copy} onClose={() => setEditing(null)} onSave={(it) => {
         const images = editing.index < 0 ? [...d.images, it] : editing.copy ? [...d.images.slice(0, editing.index + 1), it, ...d.images.slice(editing.index + 1)]
@@ -166,7 +188,7 @@ export function WorkflowScreen() {
 const STATUS: Record<string, string> = { scheduled: "Set for later", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
 
 function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
-  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : r.status === "done" ? "Last run: done" : r.status === "cancelled" ? "Last run: cancelled" : "Last run: failed";
+  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : `${r.status === "done" ? "Done" : r.status === "cancelled" ? "Cancelled" : "Failed"} · ${new Date(r.created * 1000).toLocaleString()}`;
   return (
     <Card title={title} icon={Workflow} action={running(r) ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
       {r.step && <p className="small muted">{r.step}</p>}

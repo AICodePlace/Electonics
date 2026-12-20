@@ -2502,10 +2502,12 @@ def _agent_model(want):
     return next((n for n, m in llms.items() if m["role"] == "prompt"), None) or next(iter(llms), None)
 
 
-def _agent_context(mode):
+def _agent_context(mode, tz=None):
     albums = ", ".join(f"{a['name']} ({a.get('count', 0)})" for a in ALBUMS.listing()[:40]) or "none"
     running = next((w for w in WORKFLOWS.values() if w["status"] in ("running", "scheduled")), None)
-    return (f"- Time on the server: {time.strftime('%Y-%m-%d %H:%M (%A)')}\n- Mode: {mode}\n"
+    return (f"- The owner's time now: {agent.owner_time(None, tz, '%Y-%m-%d %H:%M (%A)')}"
+            f"{' (' + tz + ')' if agent.zone(tz) else ''}. Work starts now unless the owner asks for a later time.\n"
+            f"- Mode: {mode}\n"
             f"- GPU: {B.state}{' ' + B.gpu if B.gpu and B.state != 'off' else ''}\n"
             f"- Image models (use these names exactly): "
             f"{', '.join(m['name'] + ' [' + family_of(m) + ']' for m in _agent_models(mode, False))}\n"
@@ -2642,12 +2644,12 @@ def _agent_workflow_body(args, mode, ctx):
     return {"stories": _agent_story_ideas(args.get("stories")), "images": sets,
             "story_cover": bool(args.get("story_cover")), "story_pictures": bool(args.get("story_pictures")),
             "auto_gpu": True, "gpu": ctx["gpu"], "mode": mode, "length": ctx["length"],
-            "at": agent.parse_at(args.get("at"))}
+            "at": agent.parse_at(args.get("at"), ctx.get("tz"))}
 
 
 def _agent_started(w, ctx=None):
     return {"started": w["id"], **({"put_right": ctx["notes"]} if ctx and ctx.get("notes") else {}), "status": w["status"],
-            "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(w["at"])) if w.get("at") else None,
+            "at": agent.owner_time(w["at"], (ctx or {}).get("tz")) if w.get("at") else "started now",
             "stories": len(w["stories"]),
             "sets": [{"album": x["album"], "count": x["count"], "kind": x["kind"],
                       "real_person_rule": bool(x.get("real_person"))} for x in w["images"]]}
@@ -2706,7 +2708,7 @@ def _agent_tool(action, args, ctx):
         if not w:
             return "No workflow has run yet."
         return {"status": w["status"], "step": w.get("step"), "error": w.get("error"),
-                "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(w["at"])) if w.get("at") else None,
+                "at": agent.owner_time(w["at"], ctx.get("tz")) if w.get("at") else None,
                 "stories": [{"title": x.get("title") or x["text"][:60], "status": x["status"], "error": x.get("error")}
                             for x in w["stories"]],
                 "sets": [{"album": x["album"], "done": x.get("done", 0), "count": x["count"], "status": x["status"],
@@ -2729,7 +2731,8 @@ def _agent_tool(action, args, ctx):
         body = {"stories": [p.strip() for p in re.split(r"\n\s*\n", d.get("stories") or "") if p.strip()]
                 if d.get("stories_on", True) else [],
                 "sets": d.get("images") or [] if d.get("images_on", True) else [],
-                "story_cover": d.get("story_cover"), "story_pictures": d.get("story_pictures"), "at": args.get("at")}
+                "story_cover": d.get("story_cover"), "story_pictures": d.get("story_pictures"),
+                "at": args.get("at")}  # read by _agent_workflow_body (owner's time zone)
         return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx), source="agent"), ctx)
     if action == "search_gallery":
         aid = ""
@@ -2800,13 +2803,13 @@ def _agent_save(c, **kw):
 def _run_agent(cid, opts):
     c = AGENT_CHATS.get(cid)
     reply = c["messages"][-1]
-    ctx = {"mode": opts["mode"], "gpu": opts["gpu"], "length": opts["length"], "stop_gpu": False}
+    ctx = {"mode": opts["mode"], "gpu": opts["gpu"], "length": opts["length"], "stop_gpu": False, "tz": opts.get("tz")}
     try:
         _agent_gpu(c, opts)
         name = _agent_model(c.get("model"))
         if not name:
             raise RuntimeError("There is no chat model on the server.")
-        msgs = [{"role": "system", "content": agent.system_prompt(_agent_context(opts["mode"]))}]
+        msgs = [{"role": "system", "content": agent.system_prompt(_agent_context(opts["mode"], opts.get("tz")))}]
         for m in c["messages"][:-1][-16:]:
             text = m.get("content") or ""
             if m["role"] == "assistant" and m.get("steps"):
@@ -2921,7 +2924,8 @@ def agent_say(body: dict = Body(...)):
     gpu = str(body.get("gpu") or B.gpu or "L4").upper()
     opts = {"mode": str(body.get("mode") or "god"), "auto_gpu": bool(body.get("auto_gpu", True)),
             "gpu": gpu if gpu in GPUS else "L4",
-            "length": body.get("length") if body.get("length") in story.LENGTHS else "medium"}
+            "length": body.get("length") if body.get("length") in story.LENGTHS else "medium",
+            "tz": str(body.get("tz"))[:64] if agent.zone(body.get("tz")) else None}
     AGENT_RUN[c["id"]] = {"cancel": False}
     threading.Thread(target=_run_agent, args=(c["id"], opts), daemon=True).start()
     return _agent_view(c)

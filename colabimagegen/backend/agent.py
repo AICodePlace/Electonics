@@ -164,7 +164,8 @@ TOOLS = [
     ("list_albums", "{}", "albums with how many items each"),
     ("run_workflow", "{stories?: [story idea, ...], sets?: [{album, model, loras?: [{name, weight}], count: 1-50, "
                      "shape?: portrait|landscape|square, prompt, kind?: image|video, seconds?: 2-5}], "
-                     "story_cover?: bool, story_pictures?: bool, at?: \"YYYY-MM-DD HH:MM\" to start later}",
+                     "story_cover?: bool, story_pictures?: bool, at?: only when the owner asks for a later start: \"YYYY-MM-DD HH:MM\" "
+                     "or \"21:30\" or \"in 30 minutes\", owner's time; leave it out to start now}",
      "starts the work on the server (GPU started if needed, stopped at the end): each story idea is planned and "
      "written, then each set makes count pictures (or clips) into its album"),
     ("add_to_draft", "{stories?: [...], sets?: [...same as run_workflow...]}",
@@ -233,15 +234,64 @@ def short(obj, limit=2500):
     return t if len(t) <= limit else t[:limit] + "…(cut)"
 
 
-def parse_at(text):
-    """"YYYY-MM-DD HH:MM" (server time) -> seconds since 1970, or None for none."""
-    if text in (None, "", 0):
+NOW_WORDS = ("now", "right now", "immediately", "asap", "straight away", "start now", "today now")
+SOON = 180  # a start time this close (or a little in the past) means: start now
+
+
+def zone(tz):
+    """The owner's time zone (an IANA name such as Europe/Athens), or None for the server's own."""
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(str(tz)) if tz else None
+    except Exception:
+        return None
+
+
+def owner_time(t=None, tz=None, fmt="%Y-%m-%d %H:%M"):
+    """A time (seconds since 1970) as the owner's clock shows it."""
+    import datetime
+    d = datetime.datetime.fromtimestamp(time.time() if t is None else t, zone(tz) or None)
+    return d.strftime(fmt)
+
+
+def parse_at(text, tz=None, now=None):
+    """When to start: None for now. Takes "now", "in 20 minutes" / "in 2 hours", "21:30" (today, or tomorrow
+    once it has passed) or "YYYY-MM-DD HH:MM", in the owner's time zone (tz) or else the server's.
+    A time within SOON seconds of now, or up to 15 minutes ago, also means now."""
+    import datetime
+    now = time.time() if now is None else now
+    if text in (None, "", 0, False):
         return None
     if isinstance(text, (int, float)):
-        return float(text)
-    for f in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
-        try:
-            return time.mktime(time.strptime(str(text).strip(), f))
-        except ValueError:
-            pass
-    raise ValueError("at must look like 2026-12-24 21:30")
+        at = float(text)
+    else:
+        t = str(text).strip().lower()
+        if t in NOW_WORDS:
+            return None
+        m = re.fullmatch(r"in\s+(\d+(?:\.\d+)?)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)", t)
+        z = zone(tz)
+        if m:
+            at = now + float(m[1]) * (3600 if m[2].startswith("h") else 60)
+        elif re.fullmatch(r"\d{1,2}:\d{2}", t):
+            today = datetime.datetime.fromtimestamp(now, z)
+            hh, mm = map(int, t.split(":"))
+            d = today.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if d.timestamp() < now - 900:
+                d += datetime.timedelta(days=1)
+            at = d.timestamp()
+        else:
+            for f in ("%Y-%m-%d %H:%M", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+                try:
+                    at = datetime.datetime.strptime(t.upper().replace("T", " ") if "t" in t else t,
+                                                    f.replace("T", " ")).replace(tzinfo=z).timestamp() \
+                        if z else time.mktime(time.strptime(t.upper(), f))
+                    break
+                except ValueError:
+                    pass
+            else:
+                raise ValueError('at: leave it out (or "now") to start now; for later give "2026-12-24 21:30", '
+                                 '"21:30" or "in 30 minutes"')
+    if at < now - 900:
+        raise ValueError(f"at: {owner_time(at, tz)} has passed (it is {owner_time(now, tz)} now). "
+                         "Leave at out to start now.")
+    return None if at < now + SOON else at

@@ -1083,7 +1083,8 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun agentChat(id: String) = AgentChat.parse(request("GET", "/api/agent/${enc(id)}"))
     fun agentSay(id: String?, message: String, model: String?, mode: String, autoGpu: Boolean, length: String) =
         AgentChat.parse(request("POST", "/api/agent", JSONObject().put("message", message).put("mode", mode).put("auto_gpu", autoGpu)
-            .put("length", length).apply { if (id != null) put("id", id); if (model != null) put("model", model) }))
+            .put("length", length).put("tz", java.util.TimeZone.getDefault().id)
+            .apply { if (id != null) put("id", id); if (model != null) put("model", model) }))
     fun agentCancel(id: String) { request("POST", "/api/agent/${enc(id)}/cancel", JSONObject()) }
     fun agentDelete(id: String) { request("DELETE", "/api/agent/${enc(id)}") }
     fun cancelWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/cancel") }
@@ -1288,7 +1289,9 @@ data class WfStep(val label: String, val status: String, val error: String?, val
                   val extras: String? = null, val video: Boolean = false)
 data class WfRun(val id: String, val status: String, val step: String, val error: String?, val stories: List<WfStep>, val images: List<WfStep>,
                  /** For a run set for later: when it starts (seconds since 1970). */
-                 val at: Double? = null) {
+                 val at: Double? = null,
+                 /** When it was made (seconds since 1970). */
+                 val created: Double = 0.0) {
     val running get() = status == "running"
     val scheduled get() = status == "scheduled"
     val active get() = running || scheduled
@@ -1302,7 +1305,8 @@ data class WfRun(val id: String, val status: String, val step: String, val error
             o.optJSONArray("images")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.map {
                 WfStep(it.optString("album"), it.optString("status"), it.err(), it.optInt("done"), it.optInt("count"),
                     video = it.optString("kind") == "video") } } ?: emptyList(),
-            if (o.isNull("at")) null else o.optDouble("at").takeIf { !it.isNaN() })
+            if (o.isNull("at")) null else o.optDouble("at").takeIf { !it.isNaN() },
+            o.optDouble("created", 0.0).takeIf { !it.isNaN() } ?: 0.0)
     }
 }
 
