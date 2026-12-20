@@ -1,7 +1,7 @@
 // Shared UI pieces: the web versions of the Android app's Common.kt helpers.
 import { ReactNode, useEffect, useState } from "react";
-import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star } from "lucide-react";
-import { useApp, A } from "../store";
+import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star, Copy, CornerDownLeft } from "lucide-react";
+import { useApp, A, say } from "../store";
 import { LlmModel, isReady, llmBusy, llmReady } from "../api";
 
 export function Card({ title, icon: Icon, children, className, action }: { title?: ReactNode; icon?: LucideIcon; children: ReactNode; className?: string; action?: ReactNode }) {
@@ -29,6 +29,31 @@ export function IconBtn({ icon: Icon, label, onClick, disabled, className }: { i
 }
 
 /** A small button: an icon with its name under it, for rows of actions. */
+/** Copies text; falls back to a hidden text box where the clipboard API is missing (plain http). */
+export function copyText(text: string) {
+  const done = () => say("Copied");
+  if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, () => fallback()); return; }
+  fallback();
+  function fallback() {
+    const t = document.createElement("textarea");
+    t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); done(); } catch { say("Could not copy: select the text and copy it"); }
+    t.remove();
+  }
+}
+
+/** Under a chat message: Copy it, or put it into the message box again (to change and send). */
+export function MsgTools({ text, onReuse }: { text: string; onReuse?: (text: string) => void }) {
+  if (!text.trim()) return null;
+  return (
+    <div className="msg-tools">
+      <button type="button" title="Copy" aria-label="Copy" onClick={() => copyText(text)}><Copy size={14} /></button>
+      {onReuse && <button type="button" title="Use again: put it into the message box" aria-label="Use again" onClick={() => onReuse(text)}><CornerDownLeft size={14} /></button>}
+    </div>
+  );
+}
+
 export function SmallAction({ icon: Icon, label, onClick, disabled }: { icon: LucideIcon; label: string; onClick?: () => void; disabled?: boolean }) {
   return <button type="button" className="small-action" onClick={onClick} disabled={disabled}><Icon size={22} /><span>{label}</span></button>;
 }

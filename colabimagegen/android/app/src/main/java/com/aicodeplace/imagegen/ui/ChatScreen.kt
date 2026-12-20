@@ -145,7 +145,11 @@ fun ChatScreen(vm: AppViewModel) {
                 Text(if (plain) "Ask anything." else "Say something to start the scene.", style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(shown) { msg -> Bubble(msg, if (msg.role == "user") (if (plain) "You" else c?.userName ?: "You") else them) }
+            items(shown) { msg ->
+                Bubble(msg, if (msg.role == "user") (if (plain) "You" else c?.userName ?: "You") else them) { t ->
+                    input = (if (input.isBlank()) "" else input.trimEnd() + "\n") + t
+                }
+            }
         }
 
         if (vm.replying) {
@@ -283,7 +287,7 @@ private fun SavedChatsDialog(vm: AppViewModel, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(msg: ChatMsg, who: String) {
+private fun Bubble(msg: ChatMsg, who: String, onReuse: (String) -> Unit) {
     val mine = msg.role == "user"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
         Column(
@@ -292,8 +296,11 @@ private fun Bubble(msg: ChatMsg, who: String) {
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
             Text(who, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(msg.content, style = MaterialTheme.typography.bodyMedium,
-                fontStyle = if (msg.content.startsWith("*") && msg.content.endsWith("*")) FontStyle.Italic else FontStyle.Normal)
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Text(msg.content, style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = if (msg.content.startsWith("*") && msg.content.endsWith("*")) FontStyle.Italic else FontStyle.Normal)
+            }
+            MsgTools(msg.content, onReuse)
         }
     }
 }

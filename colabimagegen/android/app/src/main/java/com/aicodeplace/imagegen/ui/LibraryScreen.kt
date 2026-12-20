@@ -307,6 +307,7 @@ private fun LibraryReader(vm: AppViewModel, st: Story) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SPEEDS.indices.forEach { i -> FilterChip(vm.readSpeed == i, { vm.setReading(speed = i) }, label = { Text("${i + 1}×") }) }
                 }
+                MsgTools(st.text)
                 IconButton({ showAa = true }) { Icon(Icons.Outlined.FormatSize, "Text size and colours") }
             }
             }

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Bookmark, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, Images, LibraryBig, ListPlus, RefreshCw, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
+import { ArrowLeft, Bookmark, Copy, BookmarkMinus, BookmarkPlus, FileCode, FileDown, ImagePlus, Images, LibraryBig, ListPlus, RefreshCw, Pause, Pencil, Play, Save, SlidersHorizontal, Square, Trash2, Type, Undo2, X } from "lucide-react";
 import { useApp, A } from "../store";
 import { STORY_LENGTHS, Story, isReady, storyParagraphs, storyRunning } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Stars, Thumb } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, SmallAction, Stars, Thumb, copyText } from "./common";
 import { ContinueRow, progressOf, statusText } from "./StoryScreen";
 import { fmtDay } from "./MultiScreen";
 
@@ -190,6 +190,7 @@ function LibraryReader({ s }: { s: Story }) {
               <Btn kind={playing ? "filled" : "outlined"} icon={playing ? Pause : Play} onClick={play}>{playing ? "Pause" : "Play"}</Btn>
               <Chips>{SPEEDS.map((_, i) => <Chip key={i} on={prefs.speed === i} onClick={() => pref({ speed: i })}>{i + 1}×</Chip>)}</Chips>
               <span className="grow" />
+              <IconBtn icon={Copy} label="Copy the story" onClick={() => copyText(s.text)} />
               <IconBtn icon={Type} label="Text size and colours" onClick={() => setShowAa(true)} />
             </div>
           )}

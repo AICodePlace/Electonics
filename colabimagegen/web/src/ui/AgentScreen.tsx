@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, FolderOpen, MessageSquarePlus, Plus, Send, Square, Trash2, Wrench, X } from "lucide-react";
 import { AgentChat, familyLabel, familyOf, imageModelsIn, lorasFor, videoModelsIn } from "../api";
 import { call, errorText, say, useApp } from "../store";
-import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, Picker, Progress, Slider } from "./common";
+import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, MsgTools, Picker, Progress, Slider } from "./common";
 
 const CHAT_KEY = "imagegen.agent_chat";
 const GPU_KEY = "imagegen.agent_gpu";
@@ -70,6 +70,7 @@ export function AgentScreen() {
     const pos = before.length + piece.length;
     window.setTimeout(() => { el?.focus(); el?.setSelectionRange(pos, pos); }, 0);
   };
+  const reuse = (t: string) => { setInput((v) => (v.trim() ? v.replace(/\s*$/, "\n") : "") + t); window.setTimeout(() => box.current?.focus(), 0); };
   const fresh = () => { setChat(null); localStorage.removeItem(CHAT_KEY); };
   const showList = () => { setOpen(true); setChats(null); call((c) => c.agentChats()).then(setChats).catch((e) => { setChats([]); say(errorText(e)); }); };
 
@@ -94,7 +95,7 @@ export function AgentScreen() {
           <div className="col" style={{ gap: 6 }}>{EXAMPLES.map((t) => <button key={t} type="button" className="chip agent-example" onClick={() => setInput(t)}>{t}</button>)}</div>
         </div>}
         {chat?.messages.map((m, i) => m.role === "user" ? (
-          <div key={i} className="bubble mine"><div className="body">{m.content}</div></div>
+          <div key={i} className="bubble mine"><div className="body">{m.content}</div><MsgTools text={m.content} onReuse={reuse} /></div>
         ) : (
           <div key={i} className="bubble theirs agent-answer">
             {m.steps.map((s, k) => (
@@ -104,7 +105,7 @@ export function AgentScreen() {
                 <pre>{s.result}</pre>
               </details>
             ))}
-            {m.content ? <div className="body">{m.content}</div> : i === chat.messages.length - 1 && thinking ? null : <div className="small muted">No answer.</div>}
+            {m.content ? <><div className="body">{m.content}</div><MsgTools text={m.content} onReuse={reuse} /></> : i === chat.messages.length - 1 && thinking ? null : <div className="small muted">No answer.</div>}
           </div>
         ))}
         {chat?.error && <p className="small error-text">{chat.error}</p>}

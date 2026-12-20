@@ -122,7 +122,13 @@ fun AgentScreen(vm: AppViewModel) {
                     EXAMPLES.forEach { t -> AssistChip({ field = TextFieldValue(t, TextRange(t.length)) }, label = { Text(t, modifier = Modifier.padding(vertical = 6.dp)) }) }
                 }
             }
-            itemsIndexed(msgs) { i, m -> AgentBubble(m, last = i == msgs.size - 1, thinking = thinking) }
+            itemsIndexed(msgs) { i, m ->
+                AgentBubble(m, last = i == msgs.size - 1, thinking = thinking) { t ->
+                    val v = field.text.trimEnd()
+                    val n = (if (v.isEmpty()) "" else v + "\n") + t
+                    field = TextFieldValue(n, TextRange(n.length))
+                }
+            }
             chat?.error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
         }
         if (thinking) {
@@ -181,7 +187,7 @@ fun AgentScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun AgentBubble(m: AgentMsg, last: Boolean, thinking: Boolean) {
+private fun AgentBubble(m: AgentMsg, last: Boolean, thinking: Boolean, onReuse: (String) -> Unit) {
     val c = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.user) Arrangement.End else Arrangement.Start) {
         Column(
@@ -191,7 +197,12 @@ private fun AgentBubble(m: AgentMsg, last: Boolean, thinking: Boolean) {
         ) {
             m.steps.forEach { StepLine(it) }
             when {
-                m.content.isNotBlank() -> Text(m.content, style = MaterialTheme.typography.bodyMedium)
+                m.content.isNotBlank() -> {
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(m.content, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    MsgTools(m.content, onReuse)
+                }
                 !m.user && !(last && thinking) -> Text("No answer.", style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
             }
         }

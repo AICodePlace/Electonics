@@ -4,7 +4,7 @@ import { useApp, A, currentChatModel, currentCharacter } from "../store";
 import { ChatMsg, SavedChatInfo, llmReady } from "../api";
 import { Character, newId } from "../characters";
 import { fmtDay } from "./MultiScreen";
-import { Btn, Dialog, Field, GpuNeeded, IconBtn, Picker, Progress, SmallAction, llmStateText } from "./common";
+import { Btn, Dialog, Field, GpuNeeded, IconBtn, MsgTools, Picker, Progress, SmallAction, llmStateText } from "./common";
 
 /** Roleplay chat with a character, run by the big chat model (which has the GPU to itself). */
 export function ChatScreen() {
@@ -32,6 +32,7 @@ export function ChatScreen() {
   useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight, behavior: "smooth" }); }, [shown.length, st.replyText.length]);
   const ready = !!m && llmReady(m);
   const send = () => { if (!m || st.replying) return; A.sendChat(input); setInput(""); };
+  const reuse = (t: string) => setInput((v) => (v.trim() ? v.replace(/\s*$/, "\n") : "") + t);
 
   return (
     <div className="chat-page">
@@ -65,6 +66,7 @@ export function ChatScreen() {
           <div key={i} className={"bubble " + (msg.role === "user" ? "mine" : "theirs")}>
             <div className="tiny muted">{msg.role === "user" ? (plain ? "You" : c?.userName || "You") : them}</div>
             <div className="body" style={{ fontStyle: msg.content.startsWith("*") && msg.content.endsWith("*") ? "italic" : "normal" }}>{msg.content}</div>
+            <MsgTools text={msg.content} onReuse={reuse} />
           </div>
         ))}
       </div>

@@ -209,6 +209,10 @@ private fun StoryReader(vm: AppViewModel, st: Story) {
                 }
             }
         }
+        if (st.text.isNotBlank()) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Spacer(Modifier.weight(1f))
+            MsgTools(st.text)
+        }
         SelectionContainer(Modifier.weight(1f)) {
             Text(st.text.ifBlank { if (st.isRunning) "The story appears here as it is written…" else "" },
                 Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),

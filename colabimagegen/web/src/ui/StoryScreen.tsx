@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, BookmarkCheck, FileDown, Library, LibraryBig, NotebookPen, PenLine, Sparkles, Square, Trash2 } from "lucide-react";
+import { ArrowLeft, BookmarkCheck, Copy, FileDown, Library, LibraryBig, NotebookPen, PenLine, Sparkles, Square, Trash2 } from "lucide-react";
 import { useApp, A, currentChatModel } from "../store";
 import { STORY_LENGTHS, STORY_MORE, Story, isReady, llmReady, storyRunning } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction, Stars } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, GpuNeeded, IconBtn, Progress, SmallAction, Stars, copyText } from "./common";
 import { fmtDay } from "./MultiScreen";
 import { CastPicker, PresetRow } from "./Extras";
 
@@ -111,6 +111,7 @@ function StoryReader({ s }: { s: Story }) {
             <Btn kind="text" icon={s.kept ? BookmarkCheck : LibraryBig} disabled={busy} onClick={() => A.patchStory(s.id, { kept: !s.kept }, s.kept ? "Removed from Files → Stories" : "Saved to Files → Stories")}>{s.kept ? "Saved" : "Keep"}</Btn></div>
         )}
       </div>
+      {!!s.text.trim() && <div className="row nowrap"><span className="grow" /><Btn kind="text" icon={Copy} onClick={() => copyText(s.text)}>Copy story</Btn></div>}
       <div className="story-text">{s.text || (storyRunning(s) ? "The story appears here as it is written…" : "")}</div>
       {confirm && (
         <Dialog title="Delete this story?" onClose={() => setConfirm(false)} actions={<>
