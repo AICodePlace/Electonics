@@ -1772,7 +1772,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A notification when a run ends: followed while it runs, or when it is set to start within 3 hours. */
     private fun watchWorkflow(r: com.aicodeplace.imagegen.core.WfRun) {
         val soon = r.scheduled && (r.at ?: 0.0) - System.currentTimeMillis() / 1000.0 < 3 * 3600
-        if (r.running || soon) watch(WatchItem("workflow", r.id, "Workflow"))
+        if (r.running || r.queued || soon) watch(WatchItem("workflow", r.id, "Workflow"))
     }
 
     var wfSaved by mutableStateOf<List<com.aicodeplace.imagegen.core.WfSaved>?>(null)
@@ -1814,6 +1814,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         watchWorkflow(r)
         openWfView("tasks")
         say(if (at != null) "Set for ${java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date((at * 1000).toLong()))}: the server starts it, you can close the app."
+            else if (r.queued) "Added to the queue: it starts by itself when the run before it ends. You get a notification when it ends."
             else "The workflow is running on the server: you can close the app. You get a notification when it ends.")
     }
 

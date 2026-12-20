@@ -8,7 +8,7 @@ import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, LoraName, LoraSearch, P
 const EMPTY: WfDraft = { stories: "", images: [], stories_on: true, images_on: true, auto_gpu: true, story_cover: false, story_pictures: false };
 const SHAPES: [string, string][] = [["portrait", "Portrait"], ["landscape", "Landscape"], ["square", "Square"]];
 const paragraphs = (t: string) => t.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-const running = (r?: WfRun | null) => r?.status === "running" || r?.status === "scheduled";
+const running = (r?: WfRun | null) => r?.status === "running" || r?.status === "queued" || r?.status === "scheduled";
 const fill = (d: WfDraft): WfDraft => ({ ...EMPTY, ...d, images: (d.images ?? []).map((x) => ({ ...x, kind: x.kind === "video" ? "video" : "image", seconds: x.seconds || 3 })) });
 /** "2026-12-19T21:30" for a datetime-local input, in this device's time. */
 const localInput = (t: number) => { const x = new Date(t); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
@@ -62,12 +62,12 @@ export function WorkflowScreen() {
     A.loadAlbums();
     return flush;  // leaving the tab sends what is not saved yet
   }, [client]);
-  const last = runs[0] ?? null;
+  const watching = runs.filter(running).map((r) => r.id + r.status).join();
   useEffect(() => {
-    if (!running(last)) return;
+    if (!watching) return;
     const t = window.setInterval(loadRuns, 4000);
     return () => window.clearInterval(t);
-  }, [last?.id, last?.status]);
+  }, [watching]);
 
   const update = (n: WfDraft) => { setD(n); keep(n); };
   if (!d) return <div className="page"><p className="muted">Loading…</p></div>;
@@ -97,7 +97,7 @@ export function WorkflowScreen() {
       }));
       setRuns([r, ...runs]);
       setView("tasks");
-      say(later ? `Set for ${new Date(atTime).toLocaleString()}: the server starts it, you can close the app.` : "The workflow is running on the server: you can close the app.");
+      say(later ? `Set for ${new Date(atTime).toLocaleString()}: the server starts it, you can close the app.` : r.status === "queued" ? "Added to the queue: it starts by itself when the run before it ends." : "The workflow is running on the server: you can close the app.");
     } catch (e) { say(errorText(e)); } finally { setBusy(false); }
   };
 
@@ -121,7 +121,7 @@ export function WorkflowScreen() {
   return (
     <div className="page">
       {tabs}
-      {!!active.length && <p className="small muted">A workflow is {active[0].status === "scheduled" ? "set for later" : "running"}: see Tasks.</p>}
+      {!!active.length && <p className="small muted">{active.length === 1 ? `A workflow is ${active[0].status === "scheduled" ? "set for later" : active[0].status === "queued" ? "waiting its turn" : "running"}` : `${active.length} workflows are running or waiting`}: see Tasks. A new run waits its turn and starts by itself.</p>}
       <div className="row" style={{ justifyContent: "flex-end" }}>
         <Btn kind="text" icon={FolderOpen} onClick={() => setLists(true)}>Saved workflows</Btn>
       </div>
@@ -169,9 +169,9 @@ export function WorkflowScreen() {
         <Switch on={later} onChange={setLater} label="Start at a set time" hint="The server starts it then, with the GPU, even with the app closed." />
         {later && <Field label="Start at" type="datetime-local" value={at} onChange={setAt}
           error={!(atTime > Date.now() - 60_000 && atTime < Date.now() + 7 * 86400_000)} hint="Within the next 7 days." />}
-        <Btn big full icon={later ? Clock : Play} disabled={busy || running(last) || (!ideas.length && !sets.length) ||
+        <Btn big full icon={later ? Clock : Play} disabled={busy || (!ideas.length && !sets.length) ||
           (later && !(atTime > Date.now() - 60_000 && atTime < Date.now() + 7 * 86400_000))} onClick={run}>
-          {last?.status === "running" ? "Running…" : last?.status === "scheduled" ? "Set for later…" : `${later ? "Set" : "Run"}${summary ? " · " + summary : ""}`}
+          {`${later ? "Set" : active.length && !later ? "Add to the queue" : "Run"}${summary ? " · " + summary : ""}`}
         </Btn>
       </Card>
 
@@ -185,7 +185,7 @@ export function WorkflowScreen() {
   );
 }
 
-const STATUS: Record<string, string> = { scheduled: "Set for later", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
+const STATUS: Record<string, string> = { scheduled: "Set for later", queued: "Waiting its turn", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
 
 /** All the sets together, e.g. "4/17 pictures · 0/2 clips · 5 sets". */
 function total(r: WfRun): string {
@@ -195,7 +195,7 @@ function total(r: WfRun): string {
 }
 
 function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
-  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : `${r.status === "done" ? "Done" : r.status === "cancelled" ? "Cancelled" : "Failed"} · ${new Date(r.created * 1000).toLocaleString()}`;
+  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : r.status === "queued" ? "Waiting its turn (starts when the run before it ends)" : `${r.status === "done" ? "Done" : r.status === "cancelled" ? "Cancelled" : "Failed"} · ${new Date(r.created * 1000).toLocaleString()}`;
   return (
     <Card title={title} icon={Workflow} action={running(r) ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
       {r.images.length > 1 && <p className="small"><b>{total(r)}</b></p>}

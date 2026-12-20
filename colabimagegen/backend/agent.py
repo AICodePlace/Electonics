@@ -167,11 +167,14 @@ TOOLS = [
                      "story_cover?: bool, story_pictures?: bool, at?: only when the owner asks for a later start: \"YYYY-MM-DD HH:MM\" "
                      "or \"21:30\" or \"in 30 minutes\", owner's time; leave it out to start now}",
      "starts the work on the server (GPU started if needed, stopped at the end): each story idea is planned and "
-     "written, then each set makes count pictures (or clips) into its album"),
+     "written, then each set makes count pictures (or clips) into its album. If a run is already going, this one "
+     "waits its turn and starts by itself when it ends (status queued)"),
     ("add_to_draft", "{stories?: [...], sets?: [...same as run_workflow...]}",
      "puts story ideas and sets on the Workflow tab for the owner to check and run later"),
-    ("workflow_status", "{}", "the latest workflow run: status and each step"),
-    ("cancel_workflow", "{}", "stops the running workflow, or cancels one set for later"),
+    ("workflow_status", "{}", "the runs going, waiting their turn or set for later (else the latest run): id, "
+     "status and each step"),
+    ("cancel_workflow", "{id?: a run's id, or \"all\"}", "stops the running workflow (or the given run, or all): a "
+     "run waiting or set for later is cancelled at once"),
     ("list_saved_workflows", "{}", "the owner's saved workflow lists"),
     ("run_saved_workflow", "{name, at?}", "runs a saved workflow list"),
     ("search_gallery", "{q?: words in the prompt, kind?: all|image|video|fav, album?: album name, "

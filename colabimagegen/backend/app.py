@@ -2092,6 +2092,8 @@ WORKFLOW_DRAFT = DATA / "workflow_draft.json"
 WF_SAVED = jsonstore.JsonList(DATA / "workflows_saved.json")  # named lists to load again
 WF_SHAPES = ("portrait", "landscape", "square")
 WF_LOCK = threading.Lock()
+WF_TURN = threading.Lock()  # one run at a time: a run started while another goes on waits its turn ("queued")
+WF_ACTIVE = ("running", "queued", "scheduled")
 
 
 def _load_workflows():
@@ -2263,12 +2265,10 @@ def _start_workflow(body, source=None):
             raise HTTPException(400, "A run at a set time needs \"Start the GPU if needed\" on.")
     elif not auto:
         _need_gpu()
-    if any(w["status"] in ("running", "scheduled") for w in WORKFLOWS.values()):
-        raise HTTPException(409, "A workflow is already running or set for later: wait for it or cancel it.")
     gpu = str(body.get("gpu") or B.gpu or "L4").upper()
     wid = uuid.uuid4().hex[:10]
     w = WORKFLOWS[wid] = {
-        "id": wid, "created": time.time(), "status": "scheduled" if at else "running", "at": at, "source": source,
+        "id": wid, "created": time.time(), "status": "scheduled" if at else "queued", "at": at, "source": source,
         "step": "", "error": None, "cancel": False,
         "story_cover": bool(body.get("story_cover")), "story_pictures": bool(body.get("story_pictures")),
         "auto_gpu": auto, "gpu": gpu if gpu in GPUS else "L4", "mode": mode,
@@ -2278,13 +2278,30 @@ def _start_workflow(body, source=None):
                     for t in stories],
         "images": [dict(it, status="waiting", done=0, batch_id=None, album_id=None, error=None) for it in images],
     }
+    if not at:
+        _wf_take_turn(w)
     for old in sorted(WORKFLOWS, key=lambda k: WORKFLOWS[k]["created"])[:-10]:
-        if WORKFLOWS[old]["status"] not in ("running", "scheduled"):
+        if WORKFLOWS[old]["status"] not in WF_ACTIVE:
             WORKFLOWS.pop(old, None)
     _save_workflows()
     threading.Thread(target=_run_workflow, args=(wid,), daemon=True).start()
-    event("info", "job", f"Workflow {'set for later' if at else 'started'}: {len(stories)} stories, {len(images)} sets")
+    event("info", "job", f"Workflow {'set for later' if at else w['status']}: {len(stories)} stories, {len(images)} sets")
     return _wf_view(w)
+
+
+def _wf_take_turn(w):
+    """A queued run starts when no other run is going and no run queued before it waits. True when it started."""
+    with WF_TURN:
+        if w["status"] != "queued":
+            return w["status"] == "running"
+        if any(x["status"] == "running" for x in WORKFLOWS.values()):
+            return False
+        first = min((x for x in WORKFLOWS.values() if x["status"] == "queued"), key=lambda x: x.get("queued_at") or x["created"])
+        if first is not w:
+            return False
+        w["status"] = "running"
+        w["step"] = ""
+        return True
 
 
 @app.get("/api/workflow", dependencies=[Depends(auth)])
@@ -2304,7 +2321,7 @@ def cancel_workflow(wid: str):
     for x in w["images"]:
         if x["batch_id"] in BATCHES:
             BATCHES[x["batch_id"]]["cancel"] = True
-    if w["status"] == "scheduled":
+    if w["status"] in ("scheduled", "queued"):
         w["status"] = "cancelled"
         for x in w["stories"] + w["images"]:
             x["status"] = "cancelled"
@@ -2412,10 +2429,16 @@ def _run_workflow(wid):
     w = WORKFLOWS[wid]
     while w["status"] == "scheduled" and not w["cancel"]:  # a run set for later waits here
         if time.time() >= (w.get("at") or 0):
-            w["status"] = "running"
+            w.update(status="queued", queued_at=time.time())
             _save_workflows()
             break
         time.sleep(15)
+    while w["status"] == "queued" and not w["cancel"]:  # then waits for the run before it to end
+        if _wf_take_turn(w):
+            _save_workflows()
+            break
+        w["step"] = "waiting for the run before it"
+        time.sleep(3)
     if w["status"] != "running":
         return
     saver = threading.Thread(target=_wf_autosave, args=(w,), daemon=True)
@@ -2445,7 +2468,13 @@ def _run_workflow(wid):
     finally:
         # The agent's workflows stop only a GPU they started themselves (the owner may have started it for more).
         mine = w.get("source") != "agent" or w.get("started_gpu")
-        if w["auto_gpu"] and mine and B.state in ("ready", "starting") and not _wf_others_busy(wid):
+        nxt = min((x for x in WORKFLOWS.values() if x["status"] == "queued" and x is not w),
+                  key=lambda x: x.get("queued_at") or x["created"], default=None)
+        if nxt is not None:  # the next run goes on on this GPU, and stops it at its end if this run would have
+            if w["auto_gpu"] and mine:
+                nxt["started_gpu"] = True
+                nxt["auto_gpu"] = True
+        elif w["auto_gpu"] and mine and B.state in ("ready", "starting") and not _wf_others_busy(wid):
             w["step"] = "stopping the GPU"
             B.stop("The workflow is finished.")
         w["step"] = ""
@@ -2463,9 +2492,9 @@ def _wf_autosave(w):
 
 
 def _resume_workflows():
-    """Runs set for later start again after a restart."""
-    for w in WORKFLOWS.values():
-        if w["status"] == "scheduled":
+    """Runs set for later or waiting their turn go on after a restart."""
+    for w in sorted(WORKFLOWS.values(), key=lambda w: w["created"]):
+        if w["status"] in ("scheduled", "queued"):
             threading.Thread(target=_run_workflow, args=(w["id"],), daemon=True).start()
 
 
@@ -2474,7 +2503,8 @@ def _wf_others_busy(wid):
     return (any(b["status"] == "running" for b in BATCHES.values())
             or any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values())
             or any(j["status"] in ("queued", "running") for j in B.jobs.values())
-            or bool(AGENT_RUN))  # an agent turn thinks on the GPU
+            or bool(AGENT_RUN)  # an agent turn thinks on the GPU
+            or any(w["status"] in ("running", "queued") and w["id"] != wid for w in WORKFLOWS.values()))
 
 
 # ------------------------------------------------------------ agent
@@ -2504,7 +2534,8 @@ def _agent_model(want):
 
 def _agent_context(mode, tz=None):
     albums = ", ".join(f"{a['name']} ({a.get('count', 0)})" for a in ALBUMS.listing()[:40]) or "none"
-    running = next((w for w in WORKFLOWS.values() if w["status"] in ("running", "scheduled")), None)
+    active = sorted((w for w in WORKFLOWS.values() if w["status"] in WF_ACTIVE), key=lambda w: w["created"])
+    running = active[0] if active else None
     return (f"- The owner's time now: {agent.owner_time(None, tz, '%Y-%m-%d %H:%M (%A)')}"
             f"{' (' + tz + ')' if agent.zone(tz) else ''}. Work starts now unless the owner asks for a later time.\n"
             f"- Mode: {mode}\n"
@@ -2513,7 +2544,8 @@ def _agent_context(mode, tz=None):
             f"{', '.join(m['name'] + ' [' + family_of(m) + ']' for m in _agent_models(mode, False))}\n"
             f"- Video models: {', '.join(m['name'] for m in _agent_models(mode, True)) or 'none'}\n"
             f"- Albums: {albums}\n"
-            f"- Workflow: {(running['status'] + ' (' + running.get('step', '') + ')') if running else 'none running'}")
+            f"- Workflow: {(running['status'] + ' (' + running.get('step', '') + ')') if running else 'none running'}"
+            f"{f'; {len(active) - 1} more waiting (a new run waits its turn)' if len(active) > 1 else ''}")
 
 
 def _agent_find_model(name, mode):
@@ -2655,6 +2687,15 @@ def _agent_started(w, ctx=None):
                       "real_person_rule": bool(x.get("real_person"))} for x in w["images"]]}
 
 
+def _agent_run_status(w, ctx):
+    return {"id": w["id"], "status": w["status"], "step": w.get("step"), "error": w.get("error"),
+            "at": agent.owner_time(w["at"], ctx.get("tz")) if w.get("at") else None,
+            "stories": [{"title": x.get("title") or x["text"][:60], "status": x["status"], "error": x.get("error")}
+                        for x in w["stories"]],
+            "sets": [{"album": x["album"], "done": x.get("done", 0), "count": x["count"], "status": x["status"],
+                      "error": x.get("error")} for x in w["images"]]}
+
+
 def _agent_tool(action, args, ctx):
     """Runs one tool for the agent; returns what the model is told."""
     mode = ctx["mode"]
@@ -2704,21 +2745,22 @@ def _agent_tool(action, args, ctx):
         return {"added": {"stories": len(stories), "sets": len(sets)}, "note": "They are on the Workflow tab.",
                 **({"put_right": notes} if notes else {})}
     if action == "workflow_status":
-        w = max(WORKFLOWS.values(), key=lambda w: w["created"], default=None)
-        if not w:
+        runs = sorted((w for w in WORKFLOWS.values() if w["status"] in WF_ACTIVE), key=lambda w: w["created"]) \
+            or sorted(WORKFLOWS.values(), key=lambda w: w["created"])[-1:]
+        if not runs:
             return "No workflow has run yet."
-        return {"status": w["status"], "step": w.get("step"), "error": w.get("error"),
-                "at": agent.owner_time(w["at"], ctx.get("tz")) if w.get("at") else None,
-                "stories": [{"title": x.get("title") or x["text"][:60], "status": x["status"], "error": x.get("error")}
-                            for x in w["stories"]],
-                "sets": [{"album": x["album"], "done": x.get("done", 0), "count": x["count"], "status": x["status"],
-                          "error": x.get("error")} for x in w["images"]]}
+        return [_agent_run_status(w, ctx) for w in runs]
     if action == "cancel_workflow":
-        w = next((w for w in WORKFLOWS.values() if w["status"] in ("running", "scheduled")), None)
-        if not w:
-            return "Nothing is running or set for later."
-        cancel_workflow(w["id"])
-        return "Cancelled: it stops after the step it is on."
+        active = sorted((w for w in WORKFLOWS.values() if w["status"] in WF_ACTIVE), key=lambda w: w["created"])
+        if not active:
+            return "Nothing is running, waiting or set for later."
+        want = str(args.get("id") or "").strip()
+        picked = active if want == "all" else [w for w in active if w["id"] == want] if want else active[:1]
+        if not picked:
+            raise ValueError("No such run: use workflow_status for the ids.")
+        for w in picked:
+            cancel_workflow(w["id"])
+        return f"Cancelled {len(picked)} run(s): a running one stops after the step it is on."
     if action == "list_saved_workflows":
         return [{"name": x["name"], "stories": len([p for p in (x["draft"].get("stories") or "").split("\n\n") if p.strip()]),
                  "sets": len(x["draft"].get("images") or [])} for x in WF_SAVED.list()]
@@ -2871,7 +2913,7 @@ def _run_agent(cid, opts):
         AGENT_RUN.pop(cid, None)
         B.last_activity = time.time()
         if ctx["stop_gpu"] and B.state in ("ready", "starting") and not _wf_others_busy(None) \
-                and not any(w["status"] in ("running", "scheduled") for w in WORKFLOWS.values()):
+                and not any(w["status"] in WF_ACTIVE for w in WORKFLOWS.values()):
             B.stop("Stopped by the agent.")
 
 

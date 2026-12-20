@@ -95,7 +95,6 @@ private fun SwitchLine(on: Boolean, label: String, hint: String? = null, onChang
 fun WorkflowScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.loadWorkflow() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { vm.flushWorkflow() } }
-    val last = vm.wfRuns.firstOrNull()
     val active = vm.wfRuns.filter { it.active }
     LaunchedEffect(active.map { it.id to it.status }) {
         while (active.isNotEmpty()) { delay(if (active.any { it.running }) 4000 else 30_000); vm.refreshWorkflows() }
@@ -156,8 +155,10 @@ fun WorkflowScreen(vm: AppViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (last?.active == true) TextButton({ vm.openWfView("tasks") }) {
-            IconLabel(Icons.Outlined.AccountTree, if (last.running) "A workflow is running: see Tasks" else "A workflow is set for later: see Tasks")
+        if (active.isNotEmpty()) TextButton({ vm.openWfView("tasks") }) {
+            IconLabel(Icons.Outlined.AccountTree, (if (active.size > 1) "${active.size} workflows are running or waiting"
+                else if (active[0].running) "A workflow is running" else if (active[0].queued) "A workflow is waiting its turn"
+                else "A workflow is set for later") + ": see Tasks. A new run waits its turn.")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton({ lists = true; vm.loadSavedWorkflows() }) { IconLabel(Icons.Outlined.FolderOpen, "Saved workflows") }
@@ -240,12 +241,9 @@ fun WorkflowScreen(vm: AppViewModel) {
                 clips.takeIf { it > 0 }?.let { "$it clip${if (it == 1) "" else "s"}" },
             ).joinToString(", ")
             Button({ vm.runWorkflow(ideas, sets, d.autoGpu, if (later) atMs / 1000.0 else null) }, Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                enabled = !vm.actionBusy && last?.active != true && (ideas.isNotEmpty() || sets.isNotEmpty()) && (!later || atOk)) {
-                IconLabel(if (later) Icons.Outlined.Schedule else Icons.Outlined.PlayArrow, when {
-                    last?.running == true -> "Running…"
-                    last?.scheduled == true -> "Set for later…"
-                    else -> (if (later) "Set" else "Run") + if (what.isEmpty()) "" else " · $what"
-                })
+                enabled = !vm.actionBusy && (ideas.isNotEmpty() || sets.isNotEmpty()) && (!later || atOk)) {
+                IconLabel(if (later) Icons.Outlined.Schedule else Icons.Outlined.PlayArrow,
+                    (if (later) "Set" else if (active.isNotEmpty()) "Add to the queue" else "Run") + if (what.isEmpty()) "" else " · $what")
             }
         }
 
@@ -266,12 +264,12 @@ fun WorkflowScreen(vm: AppViewModel) {
     }
 }
 
-private val STATUS = mapOf("scheduled" to "Set for later", "waiting" to "Waiting", "planning" to "Planning", "writing" to "Writing", "making" to "Making",
+private val STATUS = mapOf("scheduled" to "Set for later", "queued" to "Waiting its turn", "waiting" to "Waiting", "planning" to "Planning", "writing" to "Writing", "making" to "Making",
     "done" to "Done", "error" to "Failed", "cancelled" to "Cancelled")
 
 @Composable
 private fun RunCard(r: WfRun, onCancel: () -> Unit) {
-    val title = when (r.status) { "scheduled" -> "Starts " + (r.at?.let { whenText((it * 1000).toLong()) } ?: "later"); "running" -> "Running"
+    val title = when (r.status) { "scheduled" -> "Starts " + (r.at?.let { whenText((it * 1000).toLong()) } ?: "later"); "running" -> "Running"; "queued" -> "Waiting its turn"
         else -> (when (r.status) { "done" -> "Done"; "cancelled" -> "Cancelled"; else -> "Failed" }) +
             if (r.created > 0) " · " + whenText((r.created * 1000).toLong()) else "" }
     SectionCard(title, icon = Icons.Outlined.AccountTree,

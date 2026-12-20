@@ -1303,7 +1303,9 @@ data class WfRun(val id: String, val status: String, val step: String, val error
                  val created: Double = 0.0) {
     val running get() = status == "running"
     val scheduled get() = status == "scheduled"
-    val active get() = running || scheduled
+    /** Waiting its turn: it starts by itself when the run before it ends. */
+    val queued get() = status == "queued"
+    val active get() = running || queued || scheduled
 
     companion object {
         private fun JSONObject.err() = optString("error").takeIf { it.isNotBlank() && it != "null" }
