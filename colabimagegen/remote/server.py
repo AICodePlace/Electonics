@@ -175,10 +175,10 @@ def _wan14_download(name, e, progress=None, i2v=False):
     from huggingface_hub import snapshot_download
     snapshot_download(e["source"], token=HF_TOKEN, allow_patterns=_wan14_parts(e))
     keys = ("i2v_high", "i2v_low") if i2v else ("high", "low")
-    out = []
+    out = {}  # key -> local file (hf: sources stay in the Hugging Face cache)
     for k in keys:
         if e.get(k):
-            out.append(fetch(e[k], MODELS_DIR, f"{name}.{k}", progress))
+            out[k] = fetch(e[k], MODELS_DIR, f"{name}.{k}", progress)
     if i2v and e.get("i2v_source"):
         snapshot_download(e["i2v_source"], token=HF_TOKEN, allow_patterns=(
             ["model_index.json", "transformer/config.json", "transformer_2/config.json"]
@@ -197,9 +197,15 @@ def on_disk(kind, name):
         return False
     src = e["source"]
     if kind == "models" and e.get("arch") == "wan14b":
-        files = [MODELS_DIR / f"{_safe(f'{name}.{k}')}.safetensors" for k in ("high", "low") if e.get(k)]
+        def have(k):
+            s = e[k]
+            if s.startswith("hf:"):
+                from huggingface_hub import try_to_load_from_cache
+                parts = s[3:].strip("/").split("/")
+                return isinstance(try_to_load_from_cache("/".join(parts[:2]), "/".join(parts[2:])), str)
+            return (MODELS_DIR / f"{_safe(f'{name}.{k}')}.safetensors").exists()
         repo = _hf_repo_dir(src)
-        return all(f.exists() for f in files) and any(repo.glob("snapshots/*/model_index.json")) \
+        return all(have(k) for k in ("high", "low") if e.get(k)) and any(repo.glob("snapshots/*/model_index.json")) \
             and not any(repo.glob("blobs/*.incomplete"))
     p = Path(src.removeprefix("file:"))
     if p.is_absolute():
@@ -338,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 6
+SERVER_VERSION = 7
 
 
 class Engine:
@@ -438,7 +444,7 @@ class Engine:
         def shown(done, total):
             self.status = f"downloading {name}: {done >> 30} of {total >> 30 if total else '?'} GB"
             self.last_activity = time.time()
-        _wan14_download(name, m, shown, i2v=i2v)
+        paths = _wan14_download(name, m, shown, i2v=i2v)
         src = m["source"]
         repo = (m.get("i2v_source") or "Wan-AI/Wan2.2-I2V-A14B-Diffusers") if i2v else src
         hi, lo = ("i2v_high", "i2v_low") if i2v else ("high", "low")
@@ -458,7 +464,7 @@ class Engine:
         experts = {}
         for key, sub in ((hi, "transformer"), (lo, "transformer_2")):
             if m.get(key):
-                path = MODELS_DIR / f"{_safe(f'{name}.{key}')}.safetensors"
+                path = paths[key]
                 experts[sub] = WanTransformer3DModel.from_single_file(str(path), config=repo, subfolder=sub,
                                                                       torch_dtype=VIDEO_DTYPE, token=HF_TOKEN)
             else:
