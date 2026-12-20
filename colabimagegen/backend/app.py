@@ -208,11 +208,11 @@ class Backend:
                         return
                     self.set(message={"installing": "Installing packages (3-5 min the first time)...",
                                       "running": "Starting the image server..."}.get(phase, "Starting..."))
-                elif st["status"] == "error":
+                elif st["status"] == "error" and not join:
                     self.remote = st
                     self.set("error", st.get("error") or "Model failed to load.")
                     return
-                elif st["status"] == "ready":
+                elif st["status"] == "ready" or join:  # a running GPU whose last model load failed still works
                     self.remote = st
                     self.last_activity = time.time()
                     self.set("ready", f"Ready · {st.get('model')}")
