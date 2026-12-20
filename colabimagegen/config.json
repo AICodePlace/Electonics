@@ -54,6 +54,15 @@
       "steps": 30,
       "cfg": 5.0,
       "negative_prompt": "blurry, low quality, worst quality, static, still image, jpeg artifacts, deformed, disfigured, extra limbs, bad hands, watermark, text, subtitles"
+    },
+    "wan14b": {
+      "width": 480,
+      "height": 832,
+      "frames": 81,
+      "fps": 16,
+      "steps": 30,
+      "cfg": 4.0,
+      "negative_prompt": "blurry, low quality, worst quality, static, still image, jpeg artifacts, deformed, disfigured, extra limbs, bad hands, watermark, text, subtitles"
     }
   },
   "llms": {

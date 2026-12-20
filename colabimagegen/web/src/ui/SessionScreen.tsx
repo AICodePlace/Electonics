@@ -3,7 +3,7 @@ import {
   Ban, Bell, Cpu, Dumbbell, Server, Download, ExternalLink, FileText, Layers, Link2, Play, Power, RefreshCw, ScrollText, SlidersHorizontal, Sparkles, Timer, Trash2, Copy, Globe,
 } from "lucide-react";
 import { useApp, A } from "../store";
-import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, modeLabel, modelCategory } from "../api";
+import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, isVideoArch, modeLabel, modelCategory } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, IconBtn, Picker, Progress, Spinner, minutesText } from "./common";
 import { stateColor } from "./App";
 import { TrainScreen } from "./TrainScreen";
@@ -221,7 +221,7 @@ function DownloadCard({ s }: { s: ServerState }) {
   const key = (k: string, n: string) => `${k}/${n}`;
   const pending = (k: string) => !s.onDisk.has(k) && s.downloads[k]?.state !== "done";
   const models = Object.keys(s.models).filter((m) => inMode(modelCategory(s, m), group))
-    .sort((a, b) => Number(s.models[a] === "wan5b") - Number(s.models[b] === "wan5b") || a.localeCompare(b));
+    .sort((a, b) => Number(isVideoArch(s.models[a])) - Number(isVideoArch(s.models[b])) || a.localeCompare(b));
   const loras = s.loras.filter((l) => inMode(l.category, group)).map((l) => l.name);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   useEffect(() => { setSelected(new Set(loras.map((n) => key("loras", n)).filter(pending))); }, [group]); // eslint-disable-line react-hooks/exhaustive-deps

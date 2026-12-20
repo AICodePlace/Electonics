@@ -82,7 +82,8 @@ def parse_ref(text):
     raise CivitaiError("Could not find a model id in that link.")
 
 
-VIDEO_BASES = {"wan video 2.2 ti2v-5b": "wan5b"}  # video LoRAs the server can run
+VIDEO_BASES = {"wan video 2.2 ti2v-5b": "wan5b", "wan video 2.2 t2v-a14b": "wan14b",
+               "wan video 2.2 i2v-a14b": "wan14b"}  # video LoRAs the server can run (14B: on an A100)
 
 
 def arch_of(base_model):
@@ -94,7 +95,7 @@ def arch_of(base_model):
     if any(x in b for x in SDXL_BASES):
         return "sdxl"
     raise CivitaiError(f"Base model '{base_model}' is not supported (only SDXL-family, SD 1.5 and, for LoRAs, "
-                       "Wan Video 2.2 TI2V-5B).")
+                       "Wan Video 2.2 TI2V-5B or A14B).")
 
 
 def _supported(base):

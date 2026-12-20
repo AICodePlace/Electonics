@@ -315,7 +315,7 @@ private fun ManualAddDialog(vm: AppViewModel, onClose: () -> Unit) {
     var family by remember { mutableStateOf("sdxl") }
     var keywords by remember { mutableStateOf("") }
     var weight by remember { mutableFloatStateOf(0.8f) }
-    val families = if (lora) listOf("sdxl", "pony", "illustrious", "sd15", "wan5b") else listOf("sdxl", "pony", "illustrious", "sd15")
+    val families = if (lora) listOf("sdxl", "pony", "illustrious", "sd15", "wan5b", "wan14b") else listOf("sdxl", "pony", "illustrious", "sd15")
     val source = manualSource(site, link, lora)
     val siteLabel = MANUAL_SITES.first { it.first == site }.second
     AlertDialog(
@@ -325,7 +325,7 @@ private fun ManualAddDialog(vm: AppViewModel, onClose: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(lora, { lora = true }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("LoRA") }
-                    SegmentedButton(!lora, { lora = false; if (family == "wan5b") family = "sdxl" },
+                    SegmentedButton(!lora, { lora = false; if (family == "wan5b" || family == "wan14b") family = "sdxl" },
                         SegmentedButtonDefaults.itemShape(1, 2)) { Text("Model") }
                 }
                 Picker("From", site, MANUAL_SITES.map { it.first }, text = { k -> MANUAL_SITES.first { it.first == k }.second }) { site = it }
@@ -342,7 +342,7 @@ private fun ManualAddDialog(vm: AppViewModel, onClose: () -> Unit) {
                 OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") },
                     placeholder = { Text("e.g. latex-catsuit-pony") })
                 Picker("Group", category, CATEGORIES, text = { if (it == "any") "Every mode" else modeLabel(it) }) { category = it }
-                Picker("Made for", family, families, text = { familyLabel(it) + if (it == "wan5b") " (Wan 2.2 5B)" else "" }) { family = it }
+                Picker("Made for", family, families, text = { familyLabel(it) + when (it) { "wan5b" -> " (Wan 2.2 5B)"; "wan14b" -> " (Wan 2.2 14B)"; else -> "" } }) { family = it }
                 if (lora) {
                     KeywordsField(keywords) { keywords = it }
                     Text("Default weight: ${"%.2f".format(weight)}")
@@ -353,7 +353,7 @@ private fun ManualAddDialog(vm: AppViewModel, onClose: () -> Unit) {
         confirmButton = {
             Button(
                 onClick = {
-                    val arch = when (family) { "sd15" -> "sd15"; "wan5b" -> "wan5b"; else -> "sdxl" }
+                    val arch = when (family) { "sd15" -> "sd15"; "wan5b" -> "wan5b"; "wan14b" -> "wan14b"; else -> "sdxl" }
                     vm.addByLink(if (lora) "loras" else "models", name.trim(), source.getOrThrow(), arch, weight.toDouble(),
                         if (lora) keywords else "", family, category, onClose)
                 },

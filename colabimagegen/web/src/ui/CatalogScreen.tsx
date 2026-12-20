@@ -160,7 +160,7 @@ function ManualAddDialog({ onClose }: { onClose: () => void }) {
   const [family, setFamily] = useState("sdxl");
   const [keywords, setKeywords] = useState("");
   const [weight, setWeight] = useState(0.8);
-  const families = lora ? ["sdxl", "pony", "illustrious", "sd15", "wan5b"] : ["sdxl", "pony", "illustrious", "sd15"];
+  const families = lora ? ["sdxl", "pony", "illustrious", "sd15", "wan5b", "wan14b"] : ["sdxl", "pony", "illustrious", "sd15"];
   const src = manualSource(site, link, lora);
   const siteLabel = MANUAL_SITES.find((s) => s[0] === site)![1];
   return (
@@ -168,13 +168,13 @@ function ManualAddDialog({ onClose }: { onClose: () => void }) {
       <Btn kind="text" onClick={onClose}>Cancel</Btn>
       <Btn disabled={!name.trim() || !("ok" in src) || busy} onClick={() => {
         if (!("ok" in src)) return;
-        const arch = family === "sd15" ? "sd15" : family === "wan5b" ? "wan5b" : "sdxl";
+        const arch = family === "sd15" ? "sd15" : family === "wan5b" || family === "wan14b" ? family : "sdxl";
         A.addByLink(lora ? "loras" : "models", name.trim(), src.ok, arch, weight, lora ? keywords : "", family, category, onClose);
       }}>Add</Btn>
     </>}>
       <div className="segmented">
         <button className={lora ? "on" : ""} onClick={() => setLora(true)}>LoRA</button>
-        <button className={!lora ? "on" : ""} onClick={() => { setLora(false); if (family === "wan5b") setFamily("sdxl"); }}>Model</button>
+        <button className={!lora ? "on" : ""} onClick={() => { setLora(false); if (family === "wan5b" || family === "wan14b") setFamily("sdxl"); }}>Model</button>
       </div>
       <Picker label="From" value={site} options={MANUAL_SITES.map((s) => s[0])} text={(k) => MANUAL_SITES.find((s) => s[0] === k)![1]} onPick={setSite} />
       <Field label={`Link on ${siteLabel}`} value={link} onChange={setLink} error={!!link.trim() && "err" in src}
@@ -182,7 +182,7 @@ function ManualAddDialog({ onClose }: { onClose: () => void }) {
         hint={link.trim() ? ("ok" in src ? "→ " + src.ok : src.err) : undefined} />
       <Field label="Name" value={name} onChange={setName} placeholder="e.g. latex-catsuit-pony" />
       <Picker label="Group" value={category} options={CATEGORIES} text={(c) => (c === "any" ? "Every mode" : modeLabel(c))} onPick={setCategory} />
-      <Picker label="Made for" value={family} options={families} text={(f) => familyLabel(f) + (f === "wan5b" ? " (Wan 2.2 5B)" : "")} onPick={setFamily} />
+      <Picker label="Made for" value={family} options={families} text={(f) => familyLabel(f) + (f === "wan5b" ? " (Wan 2.2 5B)" : f === "wan14b" ? " (Wan 2.2 14B)" : "")} onPick={setFamily} />
       {lora && <>
         <KeywordsField value={keywords} onChange={setKeywords} />
         <span className="body">Default weight: {weight.toFixed(2)}</span>

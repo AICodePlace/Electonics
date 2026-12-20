@@ -54,7 +54,10 @@ from diffusers import (  # noqa: E402
 DEVICE = os.environ.get("IMGGEN_DEVICE", "cuda")
 DTYPE = torch.float16 if DEVICE == "cuda" else torch.float32
 VIDEO_DTYPE = torch.bfloat16 if DEVICE == "cuda" else torch.float32
-VIDEO_ARCHS = ("wan5b",)  # Wan 2.2 TI2V-5B (diffusers repo); LoRAs of this arch go with it
+VIDEO_ARCHS = ("wan5b", "wan14b")  # Wan 2.2 TI2V-5B / A14B (diffusers repos); LoRAs of an arch go with it
+# Wan 2.2 A14B: two 14B experts (high noise, then low noise). Too big for anything below an A100.
+WAN14_MIN_VRAM_GB = 38
+WAN14_FILES = ("high", "low", "i2v_high", "i2v_low")  # optional single files for the experts (fp16/bf16)
 HF_TOKEN = os.environ.get("HF_TOKEN") or None
 CIVITAI_TOKEN = os.environ.get("CIVITAI_TOKEN") or None
 CIVITAI_RED_TOKEN = os.environ.get("CIVITAI_RED_TOKEN") or None  # civitai.red (Civitai's adult site)
@@ -160,6 +163,29 @@ def _fetch(source, dest, progress):
     return dest
 
 
+def _wan14_parts(e):
+    """The repo folders to download for a Wan A14B model: all but the experts given as single files."""
+    skip = {"transformer", "transformer_2"} if e.get("high") and e.get("low") else set()
+    return [f"{k}/*" for k in ("text_encoder", "tokenizer", "vae", "scheduler", "transformer", "transformer_2")
+            if k not in skip] + ["model_index.json", "transformer/config.json", "transformer_2/config.json"]
+
+
+def _wan14_download(name, e, progress=None, i2v=False):
+    """Text encoder, VAE and configs from the diffusers repo; the two experts as single files when given."""
+    from huggingface_hub import snapshot_download
+    snapshot_download(e["source"], token=HF_TOKEN, allow_patterns=_wan14_parts(e))
+    keys = ("i2v_high", "i2v_low") if i2v else ("high", "low")
+    out = []
+    for k in keys:
+        if e.get(k):
+            out.append(fetch(e[k], MODELS_DIR, f"{name}.{k}", progress))
+    if i2v and e.get("i2v_source"):
+        snapshot_download(e["i2v_source"], token=HF_TOKEN, allow_patterns=(
+            ["model_index.json", "transformer/config.json", "transformer_2/config.json"]
+            if e.get("i2v_high") and e.get("i2v_low") else ["model_index.json", "transformer/*", "transformer_2/*"]))
+    return out
+
+
 def _hf_repo_dir(repo):
     return Path(os.environ["HF_HOME"]) / "hub" / ("models--" + repo.replace("/", "--"))
 
@@ -170,6 +196,11 @@ def on_disk(kind, name):
     if not e:
         return False
     src = e["source"]
+    if kind == "models" and e.get("arch") == "wan14b":
+        files = [MODELS_DIR / f"{_safe(f'{name}.{k}')}.safetensors" for k in ("high", "low") if e.get(k)]
+        repo = _hf_repo_dir(src)
+        return all(f.exists() for f in files) and any(repo.glob("snapshots/*/model_index.json")) \
+            and not any(repo.glob("blobs/*.incomplete"))
     p = Path(src.removeprefix("file:"))
     if p.is_absolute():
         return p.exists()
@@ -197,7 +228,9 @@ def download(kind, name, progress=None):
     else:
         from huggingface_hub import snapshot_download
         with _lock_for(src):
-            if is_video_arch(e.get("arch", "sdxl")):
+            if e.get("arch") == "wan14b":
+                _wan14_download(name, e, progress)
+            elif is_video_arch(e.get("arch", "sdxl")):
                 snapshot_download(src, token=HF_TOKEN)
             else:
                 from diffusers import DiffusionPipeline
@@ -352,6 +385,9 @@ class Engine:
                     torch.cuda.empty_cache()
                 m = CFG["models"][name]
                 arch = m.get("arch", "sdxl")
+                if arch == "wan14b":
+                    self._load_wan14(name, m)
+                    return
                 if is_video_arch(arch):
                     self._load_video(name, m, arch)
                     return
@@ -386,6 +422,74 @@ class Engine:
                 self.error = f"Loading {name} failed: {e}"
                 traceback.print_exc()
                 raise
+
+    def _load_wan14(self, name, m, i2v=False):
+        """Wan 2.2 A14B: text-to-video, or image-to-video (other experts, same text encoder and VAE). Only one
+        pair of experts is kept: switching between the two loads the other pair (about 57 GB)."""
+        _ensure_video_packages()
+        if DEVICE == "cuda":
+            vram = torch.cuda.get_device_properties(0).total_memory / 1e9
+            if vram < WAN14_MIN_VRAM_GB:
+                raise RuntimeError(f"{name} (Wan 2.2 14B) needs an A100: this GPU has {vram:.0f} GB.")
+        from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanPipeline, WanTransformer3DModel
+        from huggingface_hub import hf_hub_download
+        self.status = f"downloading {name}" if not on_disk("models", name) else f"loading {name}"
+
+        def shown(done, total):
+            self.status = f"downloading {name}: {done >> 30} of {total >> 30 if total else '?'} GB"
+            self.last_activity = time.time()
+        _wan14_download(name, m, shown, i2v=i2v)
+        src = m["source"]
+        repo = (m.get("i2v_source") or "Wan-AI/Wan2.2-I2V-A14B-Diffusers") if i2v else src
+        hi, lo = ("i2v_high", "i2v_low") if i2v else ("high", "low")
+        old = self.pipe
+        self.pipe = self.i2v = None
+        shared = {}
+        if old is not None and getattr(old, "wan14_name", None) == name:  # keep the text encoder and VAE
+            shared = {"text_encoder": old.text_encoder, "tokenizer": old.tokenizer, "vae": old.vae,
+                      "scheduler": old.scheduler}
+            if hasattr(old, "remove_all_hooks"):
+                old.remove_all_hooks()
+        del old
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        self.status = f"loading {name} ({'image' if i2v else 'text'} to video)"
+        experts = {}
+        for key, sub in ((hi, "transformer"), (lo, "transformer_2")):
+            if m.get(key):
+                path = MODELS_DIR / f"{_safe(f'{name}.{key}')}.safetensors"
+                experts[sub] = WanTransformer3DModel.from_single_file(str(path), config=repo, subfolder=sub,
+                                                                      torch_dtype=VIDEO_DTYPE, token=HF_TOKEN)
+            else:
+                experts[sub] = WanTransformer3DModel.from_pretrained(repo, subfolder=sub, torch_dtype=VIDEO_DTYPE,
+                                                                     token=HF_TOKEN)
+        if not shared:
+            vae = AutoencoderKLWan.from_pretrained(src, subfolder="vae", torch_dtype=torch.float32, token=HF_TOKEN)
+            base = WanPipeline.from_pretrained(src, vae=vae, torch_dtype=VIDEO_DTYPE, token=HF_TOKEN, **experts)
+            shared = {"text_encoder": base.text_encoder, "tokenizer": base.tokenizer, "vae": vae,
+                      "scheduler": base.scheduler}
+            del base
+        ratio = json.loads(Path(hf_hub_download(repo, "model_index.json", token=HF_TOKEN)).read_text()).get(
+            "boundary_ratio") or (0.9 if i2v else 0.875)
+        cls = WanImageToVideoPipeline if i2v else WanPipeline
+        pipe = cls(boundary_ratio=ratio, **shared, **experts)
+        pipe.wan14_name, pipe.wan14_i2v = name, i2v
+        pipe.vae.enable_tiling()
+        if DEVICE == "cuda":
+            pipe.enable_model_cpu_offload()
+        else:
+            pipe.to(DEVICE)
+        self.pipe, self.model, self.arch = pipe, name, "wan14b"
+        self.i2v = pipe if i2v else None
+        self.base_sched = None
+        self.loaded_loras = {}
+        self.status = "ready"
+
+    def wan14_mode(self, i2v):
+        """Loads the image-to-video experts for a start image (or the text-to-video ones without)."""
+        if self.arch == "wan14b" and self.pipe is not None and bool(getattr(self.pipe, "wan14_i2v", False)) != bool(i2v):
+            self._load_wan14(self.model, CFG["models"][self.model], i2v=bool(i2v))
 
     def _load_video(self, name, m, arch):
         """Wan 2.2 TI2V-5B: one model for text-to-video and image-to-video. The parts take turns on the
@@ -424,6 +528,11 @@ class Engine:
                 path = fetch(entry["source"], LORAS_DIR, name)
                 adapter = _safe(name)
                 self.pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
+                if self.arch == "wan14b":
+                    # Wan A14B LoRAs come as a high-noise and a low-noise file; one file goes on both experts.
+                    low = fetch(entry["low_source"], LORAS_DIR, f"{name}.low") if entry.get("low_source") else path
+                    self.pipe.load_lora_weights(str(low.parent), weight_name=low.name, adapter_name=adapter,
+                                                load_into_transformer_2=True)
                 self.loaded_loras[name] = adapter
             names.append(self.loaded_loras[name])
             weights.append(float(weight))
@@ -452,6 +561,8 @@ class Engine:
                 loras = d.get("loras") or []
                 loras = [(x["name"], x.get("weight", CFG["loras"].get(x["name"], {}).get("default_weight", 1.0)))
                          if isinstance(x, dict) else (x[0], x[1]) for x in loras]
+                if self.arch == "wan14b":
+                    self.wan14_mode(bool(d.get("image")))
                 self.apply_loras(loras)
                 if is_video_arch(self.arch):
                     return self._video(d, loras)
@@ -507,12 +618,19 @@ class Engine:
             seed = random.randint(0, 2**32 - 1)
         width, height = int(vd["width"]) // 32 * 32, int(vd["height"]) // 32 * 32
         frames = max(5, min(int(vd.get("frames", 49)), 241))
-        frames = (frames - 1) // 4 * 4 + 1  # Wan wants 4k+1 frames
         fps = int(vd.get("fps", 24))
+        native = int(CFG.get("arch_defaults", {}).get(self.arch, {}).get("fps") or fps)
+        if self.arch == "wan14b" and fps != native:  # the apps ask at 24 fps; A14B is made for 16 fps
+            frames, fps = round(frames / fps * native), native
+        if self.arch == "wan14b":
+            frames = min(frames, 121)
+        frames = (frames - 1) // 4 * 4 + 1  # Wan wants 4k+1 frames
         steps = int(vd["steps"])
         kw = dict(prompt=vd["prompt"], negative_prompt=vd.get("negative_prompt") or None, width=width,
                   height=height, num_frames=frames, num_inference_steps=steps,
                   guidance_scale=float(vd["cfg"]), generator=torch.Generator("cpu").manual_seed(seed))
+        if self.arch == "wan14b":  # the low-noise expert's guidance
+            kw["guidance_scale_2"] = float(vd.get("cfg2") or max(1.0, float(vd["cfg"]) * 0.75))
         pipe = self.pipe
         start = vd.get("image")
         if start:
@@ -520,7 +638,7 @@ class Engine:
             if not p.is_file():
                 raise ValueError("The start image did not reach the GPU.")
             kw["image"] = _fit(Image.open(p).convert("RGB"), width, height)
-            pipe = self.i2v
+            pipe = self.i2v or self.pipe
 
         def step(_pipe, i, _t, cb_kwargs):
             self.status = f"video step {i + 1}/{steps}"
@@ -1073,6 +1191,7 @@ def api_add(body: dict = Body(...)):
     entry = {"source": body["source"], "arch": body.get("arch", "sdxl")}
     if kind == "loras":
         entry["default_weight"] = float(body.get("weight", 1.0))
+    entry.update({k: body[k] for k in ("high", "low", "i2v_high", "i2v_low", "i2v_source", "low_source") if body.get(k)})
     save_addition(kind, body["name"], entry)
     return {"ok": True}
 

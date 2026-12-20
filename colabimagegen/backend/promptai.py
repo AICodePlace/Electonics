@@ -90,7 +90,7 @@ def candidates(idea, target, catalog, mode="sex"):
     if mode == "god" and VIOLENCE_RE.search(idea):
         mode = "horror"  # a gore idea in God mode: horror's LoRAs and rules
     video = target == "video"
-    models = [m for m in catalog["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
+    models = [m for m in catalog["models"] if (m.get("arch") in ("wan5b", "wan14b")) == video and m.get("arch") != "sd15"
               and model_in_mode(m, mode)]
     if not models:
         raise PromptAIError("There is no video model on the server." if video else "There is no image model.")

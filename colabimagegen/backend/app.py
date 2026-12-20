@@ -48,7 +48,7 @@ import train  # noqa: E402
 import gpu_turns  # noqa: E402
 import agent  # noqa: E402
 import contextlib  # noqa: E402
-from catalog import family_of, lora_fits  # noqa: E402
+from catalog import VIDEO_ARCHS, WAN14_FIELDS, family_of, lora_fits  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -461,6 +461,8 @@ def use_session(name):
 
 
 B = Backend()
+# Wan 2.2 14B (and its LoRAs) only shows while an A100 session is on: smaller GPUs cannot hold it.
+CATALOG.big_ok = lambda: B.state != "off" and str(B.gpu or "").upper().startswith("A100")
 imggen.SESSION = B.settings.get("session") or DEFAULT_SESSION
 app = FastAPI(title="Colab ImageGen backend")
 
@@ -2520,7 +2522,7 @@ def _agent_find_model(name, mode):
 
 
 def _agent_models(mode, video):
-    return [m for m in CATALOG.listing()["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
+    return [m for m in CATALOG.listing()["models"] if (m.get("arch") in VIDEO_ARCHS) == video and m.get("arch") != "sd15"
             and promptai.model_in_mode(m, mode)]
 
 
@@ -2658,7 +2660,7 @@ def _agent_tool(action, args, ctx):
     if action == "list_models":
         video = args.get("kind") == "video"
         return [{"name": m["name"], "family": family_of(m), "about": (m.get("title") or "")[:60]}
-                for m in listing["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
+                for m in listing["models"] if (m.get("arch") in VIDEO_ARCHS) == video and m.get("arch") != "sd15"
                 and promptai.model_in_mode(m, mode)]
     if action == "list_loras":
         models = _agent_models(mode, False) + _agent_models(mode, True)
@@ -2973,7 +2975,7 @@ def _train_check(j):
 
 
 def _train_fields(body, j=None):
-    taken = set(CATALOG.state_view()["loras"]) | {x["name"] for x in TRAINS.jobs.values()
+    taken = set(CATALOG.state_view(everything=True)["loras"]) | {x["name"] for x in TRAINS.jobs.values()
                                                   if x is not j and x["status"] != "error"}
     model = body.get("model")
     if model is not None or j is None:
@@ -3110,7 +3112,7 @@ def start_train(tid: str, request: Request, body: dict = Body(default={})):
         raise HTTPException(409, "Another LoRA is training: wait for it or stop it.")
     if len(j["images"]) < 5:
         raise HTTPException(400, "Add at least 5 pictures (20-50 is best).")
-    if j["name"] in CATALOG.state_view()["loras"]:
+    if j["name"] in CATALOG.state_view(everything=True)["loras"]:
         raise HTTPException(409, f"A LoRA named '{j['name']}' already exists: rename this training.")
     if gpu == "main" and (any(b["status"] == "running" for b in BATCHES.values()) or
                           any(s["status"] in ("waiting", "starting", "writing") for s in STORIES.values()) or
@@ -3402,20 +3404,20 @@ def _catalog_add(kind, body, replace=False):
         entry = CATALOG.add(kind, body.get("name"), body.get("source", ""), body.get("arch", "sdxl"),
                             body.get("weight", body.get("default_weight", 1.0)), replace=replace,
                             **{k: body.get(k) for k in ("trigger_words", "base_model", "title", "civitai_url",
-                                                        "size_mb", "vae", "family", "category")})
+                                                        "size_mb", "vae", "family", "category") + WAN14_FIELDS})
     except KeyError as e:
         raise HTTPException(409, e.args[0])
     except ValueError as e:
         raise HTTPException(400, str(e))
     push_to_vm("/add", {"kind": kind, "name": entry["name"], "source": entry["source"], "arch": entry["arch"],
-                        "weight": entry.get("default_weight", 1.0)})
+                        "weight": entry.get("default_weight", 1.0), **{k: entry[k] for k in WAN14_FIELDS if k in entry}})
     return entry
 
 
 @app.get("/api/catalog", dependencies=[Depends(auth)])
 def catalog():
     """Every model and LoRA, with source, type, trigger words and Civitai link."""
-    return CATALOG.listing()
+    return CATALOG.listing(everything=True)
 
 
 @app.post("/api/catalog/models", dependencies=[Depends(auth)])
@@ -3538,7 +3540,7 @@ def catalog_default(body: dict = Body(...)):
         raise HTTPException(404, e.args[0])
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return CATALOG.listing()
+    return CATALOG.listing(everything=True)
 
 
 @app.post("/api/models", dependencies=[Depends(auth)])

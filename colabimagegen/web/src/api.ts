@@ -21,9 +21,10 @@ export function familyLabel(f?: string | null) {
   if (f === "sd15") return "SD 1.5";
   if (f === "any") return "any";
   if (f === "wan5b") return "Video";
+  if (f === "wan14b") return "Video 14B (A100)";
   return "SDXL";
 }
-export const isVideoArch = (a?: string | null) => a === "wan5b";
+export const isVideoArch = (a?: string | null) => a === "wan5b" || a === "wan14b";
 export const isVideoName = (n: string) => n.endsWith(".mp4");
 /** Frames for a clip of [seconds] at [fps]: Wan wants 4k+1 frames. */
 export const framesFor = (seconds: number, fps = 24) => Math.floor((seconds * fps) / 4) * 4 + 1;

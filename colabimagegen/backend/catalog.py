@@ -13,15 +13,20 @@ from pathlib import Path
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
 HF_REPO_RE = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 KINDS = ("models", "loras")
-ARCHS = ("sdxl", "sd15", "wan5b")  # wan5b: Wan 2.2 TI2V-5B video (diffusers repo)
-VIDEO_ARCHS = ("wan5b",)
-EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family", "category")
+ARCHS = ("sdxl", "sd15", "wan5b", "wan14b")  # wan5b: Wan 2.2 TI2V-5B video; wan14b: Wan 2.2 A14B (diffusers repos)
+VIDEO_ARCHS = ("wan5b", "wan14b")
+BIG_ARCHS = ("wan14b",)  # only offered while an A100 runs (see Catalog.big_ok)
+ARCH_ERROR = "arch must be 'sdxl', 'sd15', 'wan5b' or 'wan14b' (video)."
+# wan14b models: the two experts as single files, for text-to-video and image-to-video (diffusers repo "source"
+# for the rest); wan14b LoRAs: "low_source" is the low-noise file (else "source" goes on both experts).
+WAN14_FIELDS = ("high", "low", "i2v_high", "i2v_low", "i2v_source", "low_source")
+EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family", "category") + WAN14_FIELDS
 CATEGORIES = ("sex", "bdsm", "horror", "any")  # app modes; "any" shows in every mode (God mode shows all)
 
 
 def category_of(kind, e):
     return e.get("category") or ("any" if kind == "models" else "sex")
-FAMILIES = ("sdxl", "pony", "illustrious", "sd15", "wan5b", "any")  # "any": a LoRA for every model of its arch
+FAMILIES = ("sdxl", "pony", "illustrious", "sd15", "wan5b", "wan14b", "any")  # "any": a LoRA for every model of its arch
 
 
 def family_of(entry):
@@ -73,29 +78,37 @@ class Catalog:
         tmp.replace(self.path)
 
     # -- views
-    def listing(self):
+    big_ok = staticmethod(lambda: True)  # the app sets it: True while a GPU that runs BIG_ARCHS is on
+
+    def _items(self, kind, everything):
+        show = everything or self.big_ok()
+        return sorted((n, e) for n, e in self.data[kind].items() if show or e.get("arch", "sdxl") not in BIG_ARCHS)
+
+    def listing(self, everything=False):
+        """Models and LoRAs to pick from (Wan 14B only while an A100 runs); everything=True: all of them."""
         with self.lock:
             out = {"default_model": self.data["default_model"]}
             for kind in KINDS:
                 out[kind] = [{"name": n, **e, "family": family_of(e), "category": category_of(kind, e)}
-                             for n, e in sorted(self.data[kind].items())]
+                             for n, e in self._items(kind, everything)]
             return out
 
-    def state_view(self):
+    def state_view(self, everything=False):
         """The compact form /api/state has always returned."""
         with self.lock:
+            models = self._items("models", everything)
             return {
-                "models": {n: e.get("arch", "sdxl") for n, e in sorted(self.data["models"].items())},
-                "model_families": {n: family_of(e) for n, e in sorted(self.data["models"].items())},
+                "models": {n: e.get("arch", "sdxl") for n, e in models},
+                "model_families": {n: family_of(e) for n, e in models},
                 # models default to every mode; LoRAs to sex
-                "model_categories": {n: e.get("category", "any") for n, e in sorted(self.data["models"].items())},
+                "model_categories": {n: e.get("category", "any") for n, e in models},
                 # download sizes (MB) where known: "models/name" or "loras/name"
                 "sizes": {f"{k}/{n}": e["size_mb"] for k in KINDS for n, e in self.data[k].items()
                           if e.get("size_mb")},
                 "loras": {n: {"arch": e.get("arch", "sdxl"), "default_weight": e.get("default_weight", 1.0),
                               "trigger_words": e.get("trigger_words", []), "family": family_of(e),
                               "category": e.get("category", "sex")}
-                          for n, e in sorted(self.data["loras"].items())},
+                          for n, e in self._items("loras", everything)},
                 "default_model": self.data["default_model"],
             }
 
@@ -104,9 +117,9 @@ class Catalog:
         with self.lock:
             cfg = json.loads(self.seed_config.read_text())
             cfg["default_model"] = self.data["default_model"]
-            cfg["models"] = {n: {k: v for k, v in e.items() if k in ("source", "arch", "vae")}
+            cfg["models"] = {n: {k: v for k, v in e.items() if k in ("source", "arch", "vae") + WAN14_FIELDS}
                              for n, e in self.data["models"].items()}
-            cfg["loras"] = {n: {k: v for k, v in e.items() if k in ("source", "arch", "default_weight")}
+            cfg["loras"] = {n: {k: v for k, v in e.items() if k in ("source", "arch", "default_weight", "low_source")}
                             for n, e in self.data["loras"].items()}
             return cfg
 
@@ -118,7 +131,7 @@ class Catalog:
         if not NAME_RE.match(name):
             raise ValueError("Name: letters, digits, '.', '_' or '-', up to 60 characters.")
         if arch not in ARCHS:
-            raise ValueError("arch must be 'sdxl', 'sd15' or 'wan5b' (video).")
+            raise ValueError(ARCH_ERROR)
         entry = {"source": check_source(source), "arch": arch}
         if kind == "loras":
             entry["default_weight"] = max(-2.0, min(2.0, float(weight)))
@@ -156,7 +169,7 @@ class Catalog:
                 e["category"] = changes["category"]
             if "arch" in changes:
                 if changes["arch"] not in ARCHS:
-                    raise ValueError("arch must be 'sdxl', 'sd15' or 'wan5b' (video).")
+                    raise ValueError(ARCH_ERROR)
                 e["arch"] = changes["arch"]
             self._save()
             return {"name": name, **e}

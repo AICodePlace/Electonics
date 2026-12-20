@@ -65,7 +65,7 @@ private fun count(n: Long) = when {
 
 /** The catalog name for a version: the model's name plus its family (-xl, -pony, -il...), as in the catalog. */
 private fun nameFor(item: SearchItem, family: String?): String {
-    val suffix = when (family) { "sdxl" -> "xl"; "pony" -> "pony"; "illustrious" -> "il"; "sd15" -> "sd15"; "wan5b" -> "wan"; else -> "" }
+    val suffix = when (family) { "sdxl" -> "xl"; "pony" -> "pony"; "illustrious" -> "il"; "sd15" -> "sd15"; "wan5b" -> "wan"; "wan14b" -> "wan14"; else -> "" }
     val base = item.suggestedName.take(40).trimEnd('-')
     return if (suffix.isEmpty() || base.endsWith("-$suffix")) base else "$base-$suffix"
 }

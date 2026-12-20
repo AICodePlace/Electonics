@@ -387,6 +387,7 @@ data class StoryPlan(val title: String, val women: String, val men: String, val 
 fun familyLabel(family: String?) = when (family) {
     "pony" -> "Pony"; "illustrious" -> "Illustrious"; "sd15" -> "SD 1.5"; "any" -> "any"
     null, "" -> "SDXL"
+    "wan14b" -> "Video 14B (A100)"
     else -> if (isVideoArch(family)) "Video" else "SDXL"
 }
 
@@ -1220,7 +1221,7 @@ enum class SizePreset(val label: String, private val xl: Pair<Int, Int>, private
 }
 
 /** Model types that make videos (Wan 2.2 TI2V-5B). */
-fun isVideoArch(arch: String?) = arch == "wan5b"
+fun isVideoArch(arch: String?) = arch == "wan5b" || arch == "wan14b"
 
 fun isVideoName(name: String) = name.endsWith(".mp4")
 

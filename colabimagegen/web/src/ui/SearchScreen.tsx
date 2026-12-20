@@ -10,7 +10,7 @@ const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ?
 
 /** The catalog name for a version: the model's name plus its family (-xl, -pony, -il...), as in the catalog. */
 function nameFor(item: SearchItem, family: string | null) {
-  const suffix = ({ sdxl: "xl", pony: "pony", illustrious: "il", sd15: "sd15", wan5b: "wan" } as Record<string, string>)[family ?? ""] ?? "";
+  const suffix = ({ sdxl: "xl", pony: "pony", illustrious: "il", sd15: "sd15", wan5b: "wan", wan14b: "wan14" } as Record<string, string>)[family ?? ""] ?? "";
   const base = item.suggestedName.slice(0, 40).replace(/-+$/, "");
   return !suffix || base.endsWith("-" + suffix) ? base : `${base}-${suffix}`;
 }

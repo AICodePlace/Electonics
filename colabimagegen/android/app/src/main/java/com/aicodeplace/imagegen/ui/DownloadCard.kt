@@ -40,7 +40,7 @@ private fun sizeText(mb: Int) = if (mb >= 1024) "%.1f GB".format(mb / 1024.0) el
 fun DownloadCard(vm: AppViewModel, s: ServerState) {
     var group by remember { mutableStateOf(vm.mode) }
     val models = s.models.keys.filter { inMode(s.modelCategory(it), group) }
-        .sortedWith(compareBy({ s.models[it] == "wan5b" }, { it }))
+        .sortedWith(compareBy({ com.aicodeplace.imagegen.core.isVideoArch(s.models[it]) }, { it }))
     val loras = s.loras.filter { inMode(it.category, group) }.map { it.name }
     fun key(kind: String, n: String) = "$kind/$n"
     val pending = { k: String -> k !in s.onDisk && s.downloads[k]?.state != "done" }
