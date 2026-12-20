@@ -159,8 +159,8 @@ def guard_result(res):
 # ------------------------------------------------------------ the model's side
 TOOLS = [
     ("list_models", "{kind?: image|video}", "the image or video models that fit the current mode, with their family"),
-    ("list_loras", "{model}", "the LoRAs that work with that model in the current mode: name, usual weight, "
-                              "trigger words"),
+    ("list_loras", "{model, search?: words like \"doggy blonde\"}", "the LoRAs that work with that model in the "
+     "current mode (only those matching the words, if given): name, usual weight, trigger words. Use the names exactly"),
     ("list_albums", "{}", "albums with how many items each"),
     ("run_workflow", "{stories?: [story idea, ...], sets?: [{album, model, loras?: [{name, weight}], count: 1-50, "
                      "shape?: portrait|landscape|square, prompt, kind?: image|video, seconds?: 2-5}], "
@@ -196,8 +196,9 @@ def tools_text():
 def system_prompt(context):
     ns = rules()
     t = ns.get("AGENT_PROMPT") or DEFAULTS["AGENT_PROMPT"]
-    people = ", ".join(_pats("REAL_PERSON_LORAS", HARD_LORAS)) + " (LoRA names); names " + \
-        ", ".join(_pats("REAL_PERSON_NAMES", HARD_NAMES))
+    people = ("LoRAs whose name has " + ", ".join(_pats("REAL_PERSON_LORAS", HARD_LORAS)) + " in it, and the names " +
+              ", ".join(_pats("REAL_PERSON_NAMES", HARD_NAMES)) + ". This rule is only about those: it does not apply to "
+              "anyone else, so do not bring it up when the owner has not used one of them")
     return t.format(tools=tools_text(), context=context, real_people=people)
 
 

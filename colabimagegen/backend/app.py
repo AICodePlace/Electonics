@@ -2502,6 +2502,9 @@ def _agent_context(mode):
     running = next((w for w in WORKFLOWS.values() if w["status"] in ("running", "scheduled")), None)
     return (f"- Time on the server: {time.strftime('%Y-%m-%d %H:%M (%A)')}\n- Mode: {mode}\n"
             f"- GPU: {B.state}{' ' + B.gpu if B.gpu and B.state != 'off' else ''}\n"
+            f"- Image models (use these names exactly): "
+            f"{', '.join(m['name'] + ' [' + family_of(m) + ']' for m in _agent_models(mode, False))}\n"
+            f"- Video models: {', '.join(m['name'] for m in _agent_models(mode, True)) or 'none'}\n"
             f"- Albums: {albums}\n"
             f"- Workflow: {(running['status'] + ' (' + running.get('step', '') + ')') if running else 'none running'}")
 
@@ -2513,6 +2516,113 @@ def _agent_find_model(name, mode):
     return m
 
 
+def _agent_models(mode, video):
+    return [m for m in CATALOG.listing()["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
+            and promptai.model_in_mode(m, mode)]
+
+
+def _agent_close(name, options, key=lambda x: x):
+    """The option that `name` most likely means: exact, case, one inside the other, then the closest spelling."""
+    import difflib
+    n = str(name or "").strip().lower()
+    if not n:
+        return None
+    keys = {key(o).lower(): o for o in options}
+    if n in keys:
+        return keys[n]
+    inside = [o for k, o in keys.items() if n in k or k in n]
+    if inside:
+        return min(inside, key=lambda o: abs(len(key(o)) - len(n)))
+    near = difflib.get_close_matches(n, list(keys), n=1, cutoff=0.72)
+    return keys[near[0]] if near else None
+
+
+def _agent_norm(name):
+    n = re.sub(r"[\s_]+", "-", str(name or "").strip().lower())
+    return re.sub(r"-(il|xl|pony|sd15|wan|sdxl)$", "", n)
+
+
+def _agent_lora_for(word, loras):
+    """(the LoRA the agent meant, suggestions): only a sure match (same name give or take spaces, case and the
+    -il/-xl/-pony ending, or the one LoRA that starts with it). Never a non-consent one picked for it."""
+    import difflib
+    ok = [l for l in loras if not promptai.NONCONSENT_RE.search(l["name"].replace("-", " "))]
+    w = _agent_norm(word)
+    if not w:
+        return None, []
+    same = [l for l in loras if l["name"].lower() == str(word).strip().lower()]  # the exact name always counts
+    if same:
+        return same[0], []
+    same = [l for l in ok if _agent_norm(l["name"]) == w]
+    if len(same) == 1:
+        return same[0], []
+    start = [l for l in ok if _agent_norm(l["name"]).startswith(w + "-")]
+    if len(start) == 1:
+        return start[0], []
+    near = difflib.get_close_matches(w, [_agent_norm(l["name"]) for l in ok], n=1, cutoff=0.88)
+    if near and len([l for l in ok if _agent_norm(l["name"]) == near[0]]) == 1:
+        return next(l for l in ok if _agent_norm(l["name"]) == near[0]), []
+    words = [x for x in re.split(r"[-\s]+", w) if len(x) > 2]
+    sug = [l["name"] for l in ok if any(x in (l["name"] + " " + " ".join(l.get("trigger_words") or [])).lower() for x in words)]
+    return None, sug[:6]
+
+
+def _agent_fix_sets(sets, mode):
+    """Picture/clip sets as the agent wrote them, put right where the meaning is clear (model and LoRA names it
+    guessed or misspelled, a family name for a model, a missing model or album); returns (sets, notes)."""
+    notes, out, missing = [], [], []
+    listing = CATALOG.listing()
+    default = listing.get("default_model")
+    for n, x in enumerate(sets or [], 1):
+        if not isinstance(x, dict):
+            continue
+        x = dict(x)
+        video = x.get("kind") == "video"
+        models = _agent_models(mode, video)
+        all_loras = [l for l in listing["loras"] if promptai.lora_in_mode(l, mode)]
+        m = _agent_close(x.get("model"), models, key=lambda m: m["name"])
+        if not m and x.get("model"):  # a family name ("illustrious", "pony")
+            fam = [mm for mm in models if family_of(mm) == str(x["model"]).strip().lower()]
+            m = next((mm for mm in fam if mm["name"] == default), fam[0] if fam else None)
+        raw = [(l, None) if isinstance(l, str) else (str((l or {}).get("name") or ""), (l or {}).get("weight"))
+               for l in x.get("loras") or []]
+        want = []
+        for name, weight in raw:  # first among the model's LoRAs, then any (the model may still be picked for them)
+            hit, sug = _agent_lora_for(name, [l for l in all_loras if lora_fits(l, m)] if m else all_loras)
+            if hit:
+                if hit["name"] != name:
+                    notes.append(f"set {n}: LoRA {name!r} -> {hit['name']}")
+                want.append((hit, weight))
+            elif name:
+                missing.append(f"set {n}: no LoRA named {name!r}" +
+                             (f" (did you mean one of: {', '.join(sug)}? use list_loras with search)" if sug else ""))
+        if not m:  # none or unknown: one that fits the LoRAs, else the usual one
+            fits = [mm for mm in models if all(lora_fits(l, mm) for l, _ in want)] or models
+            m = next((mm for mm in fits if mm["name"] == default), fits[0] if fits else None)
+        if not m:
+            raise ValueError("There is no video model on the server." if video else "There is no image model.")
+        if m["name"] != x.get("model"):
+            notes.append(f"set {n}: model {x.get('model') or '(none)'!r} -> {m['name']}")
+        loras, seen = [], set()
+        for l, w in want:
+            if l["name"] in seen:
+                continue
+            if not lora_fits(l, m):
+                notes.append(f"set {n}: {l['name']} does not work with {m['name']}, left out")
+                continue
+            seen.add(l["name"])
+            loras.append({"name": l["name"], "weight": w if isinstance(w, (int, float)) else l.get("default_weight", 0.8)})
+        if len(loras) > 4:
+            notes.append(f"set {n}: only 4 LoRAs per set, kept the first 4")
+        x.update(model=m["name"], loras=loras[:4], album=str(x.get("album") or "").strip() or "Agent",
+                 prompt=str(x.get("prompt") or x.get("description") or "").strip())
+        out.append(x)
+    if missing:  # better to ask again than make the pictures without the LoRAs the owner wanted
+        raise ValueError("Nothing started. " + "; ".join(missing) + ". Look the names up with list_loras (model, "
+                         "search) and call again with names from that list, or leave those LoRAs out.")
+    return out, notes
+
+
 def _agent_story_ideas(v):
     if isinstance(v, str):
         v = [v]
@@ -2520,14 +2630,16 @@ def _agent_story_ideas(v):
 
 
 def _agent_workflow_body(args, mode, ctx):
-    return {"stories": _agent_story_ideas(args.get("stories")), "images": list(args.get("sets") or []),
+    sets, notes = _agent_fix_sets(args.get("sets"), mode)
+    ctx["notes"] = notes
+    return {"stories": _agent_story_ideas(args.get("stories")), "images": sets,
             "story_cover": bool(args.get("story_cover")), "story_pictures": bool(args.get("story_pictures")),
             "auto_gpu": True, "gpu": ctx["gpu"], "mode": mode, "length": ctx["length"],
             "at": agent.parse_at(args.get("at"))}
 
 
-def _agent_started(w):
-    return {"started": w["id"], "status": w["status"],
+def _agent_started(w, ctx=None):
+    return {"started": w["id"], **({"put_right": ctx["notes"]} if ctx and ctx.get("notes") else {}), "status": w["status"],
             "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(w["at"])) if w.get("at") else None,
             "stories": len(w["stories"]),
             "sets": [{"album": x["album"], "count": x["count"], "kind": x["kind"],
@@ -2544,19 +2656,31 @@ def _agent_tool(action, args, ctx):
                 for m in listing["models"] if (family_of(m) == "wan5b") == video and m.get("arch") != "sd15"
                 and promptai.model_in_mode(m, mode)]
     if action == "list_loras":
-        m = _agent_find_model(str(args.get("model") or ""), mode)
+        models = _agent_models(mode, False) + _agent_models(mode, True)
+        m = _agent_close(args.get("model"), models, key=lambda m: m["name"])
+        if not m:
+            fam = [mm for mm in models if family_of(mm) == str(args.get("model") or "").strip().lower()]
+            m = fam[0] if fam else None
+        if not m:
+            raise ValueError("Unknown model: give one of " + ", ".join(mm["name"] for mm in models))
         real = set(agent.real_person_loras([l["name"] for l in listing["loras"]]))
+        words = [w.lower() for w in re.findall(r"[\w-]+", str(args.get("search") or "")) if len(w) > 2]
+        fit = [l for l in listing["loras"] if lora_fits(l, m) and promptai.lora_in_mode(l, mode)]
+        if words:
+            fit = [l for l in fit if any(w in (l["name"] + " " + " ".join(l.get("trigger_words") or [])).lower() for w in words)]
         out = [{"name": l["name"], "weight": l.get("default_weight", 0.8), "trigger": (l.get("trigger_words") or [])[:3],
-                **({"real_person": True} if l["name"] in real else {})}
-               for l in listing["loras"] if lora_fits(l, m) and promptai.lora_in_mode(l, mode)]
-        return out[:120] or "No LoRAs work with this model in this mode."
+                **({"real_person": True} if l["name"] in real else {})} for l in fit]
+        head = f"LoRAs for {m['name']}" + (f" matching {' '.join(words)}" if words else "") + ": use these names exactly"
+        return {"model": m["name"], "note": head, "loras": out[:120]} if out else \
+            f"No LoRAs for {m['name']}" + (f" matching {' '.join(words)}" if words else "") + " in this mode."
     if action == "list_albums":
         return [{"name": a["name"], "count": a.get("count", 0)} for a in ALBUMS.listing()]
     if action == "run_workflow":
-        return _agent_started(_start_workflow(_agent_workflow_body(args, mode, ctx), source="agent"))
+        return _agent_started(_start_workflow(_agent_workflow_body(args, mode, ctx), source="agent"), ctx)
     if action == "add_to_draft":
         stories = _agent_story_ideas(args.get("stories"))
-        _, sets = _wf_clean({"images": list(args.get("sets") or [])})
+        fixed, notes = _agent_fix_sets(args.get("sets"), mode)
+        _, sets = _wf_clean({"images": fixed})
         for t in stories:
             agent.check_story(t)
         for it in sets:
@@ -2565,7 +2689,8 @@ def _agent_tool(action, args, ctx):
         d["stories"] = "\n\n".join(x for x in [d.get("stories", "").strip()] + stories if x)
         d["images"] = list(d.get("images") or []) + sets
         save_workflow_draft(d)
-        return {"added": {"stories": len(stories), "sets": len(sets)}, "note": "They are on the Workflow tab."}
+        return {"added": {"stories": len(stories), "sets": len(sets)}, "note": "They are on the Workflow tab.",
+                **({"put_right": notes} if notes else {})}
     if action == "workflow_status":
         w = max(WORKFLOWS.values(), key=lambda w: w["created"], default=None)
         if not w:
@@ -2595,7 +2720,7 @@ def _agent_tool(action, args, ctx):
                 if d.get("stories_on", True) else [],
                 "sets": d.get("images") or [] if d.get("images_on", True) else [],
                 "story_cover": d.get("story_cover"), "story_pictures": d.get("story_pictures"), "at": args.get("at")}
-        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx), source="agent"))
+        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx), source="agent"), ctx)
     if action == "search_gallery":
         aid = ""
         if args.get("album"):
@@ -2678,6 +2803,7 @@ def _run_agent(cid, opts):
                 text += "\n(Tools used: " + ", ".join(f"{s['action']} {'ok' if s.get('ok') else 'failed'}"
                                                       for s in m["steps"]) + ")"
             msgs.append({"role": m["role"], "content": text})
+        failed = set()
         for _ in range(agent.MAX_STEPS):
             if AGENT_RUN[cid]["cancel"]:
                 raise RuntimeError("cancelled")
@@ -2699,6 +2825,11 @@ def _run_agent(cid, opts):
                 result, step["ok"] = {"error": str(e.detail)}, False
             except (promptai.PromptAIError, ValueError, TypeError, LookupError) as e:
                 result, step["ok"] = {"error": str(e)}, False
+            sig = (action, json.dumps(args, sort_keys=True))
+            if not step["ok"]:
+                if sig in failed:
+                    result["error"] += " You already tried exactly this: change it, or reply to the owner and ask."
+                failed.add(sig)
             step["result"] = agent.short(result, 600)
             msgs.append({"role": "assistant", "content": j["text"]})
             msgs.append({"role": "user", "content": f"Result of {action}: {agent.short(result)}"})
