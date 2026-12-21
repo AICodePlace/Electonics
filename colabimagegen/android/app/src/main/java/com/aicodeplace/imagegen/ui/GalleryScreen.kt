@@ -14,6 +14,7 @@ import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FolderDelete
@@ -117,6 +118,8 @@ fun GalleryScreen(vm: AppViewModel) {
                         IconButton({ albumDlg = "delete" }) { Icon(Icons.Outlined.FolderDelete, "Delete album (keeps the pictures)") }
                     }
                     if (!selecting) IconButton({ albumName = ""; albumDlg = "new" }) { Icon(Icons.Outlined.CreateNewFolder, "New album") }
+                    if (!selecting) IconButton({ vm.sortIntoAlbums() }, enabled = vm.autoSort != "busy") {
+                        Icon(Icons.Outlined.AutoAwesome, "Sort into albums (by your auto-album rules)") }
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -186,6 +189,32 @@ fun GalleryScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+    vm.autoSort?.let { r ->
+        AlertDialog(
+            onDismissRequest = { if (r != "busy") vm.autoSort = null },
+            title = { Text("Sort into albums") },
+            confirmButton = { TextButton({ vm.autoSort = null }, enabled = r != "busy") { Text("Done") } },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when (r) {
+                        "busy" -> Text("Sorting the gallery…")
+                        is String -> Text(r, color = MaterialTheme.colorScheme.error)
+                        is Pair<*, *> -> {
+                            @Suppress("UNCHECKED_CAST") val added = r.first as Map<String, Int>
+                            Text("${r.second} pictures checked against your rules.", style = MaterialTheme.typography.bodySmall)
+                            if (added.isEmpty()) Text("No picture matched a rule.")
+                            added.entries.sortedByDescending { it.value }.forEach { (k, n) ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    Text(k, Modifier.weight(1f))
+                                    Text(if (n > 0) "+$n" else "nothing new", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        )
     }
     when (albumDlg) {
         "add" -> {

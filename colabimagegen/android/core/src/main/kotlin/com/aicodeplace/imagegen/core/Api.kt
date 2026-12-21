@@ -1123,6 +1123,12 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun deleteSavedChat(id: String) { request("DELETE", "/api/chats/${enc(id)}") }
     fun albums(): List<Album> = request("GET", "/api/albums").optJSONArray("albums")?.let { a ->
         (0 until a.length()).map { Album.parse(a.getJSONObject(it)) } } ?: emptyList()
+    /** Sorts the whole gallery into the albums of the owner's auto-album rules: (album -> added, pictures checked). */
+    fun autoAlbums(): Pair<Map<String, Int>, Int> {
+        val r = request("POST", "/api/auto-albums/run", JSONObject())
+        val a = r.optJSONObject("added")
+        return (a?.keys()?.asSequence()?.associateWith { a.optInt(it) } ?: emptyMap()) to r.optInt("checked")
+    }
     fun createAlbum(name: String, items: List<String> = emptyList()) =
         Album.parse(request("POST", "/api/albums", JSONObject().put("name", name).put("items", JSONArray(items))))
     fun renameAlbum(id: String, name: String) = Album.parse(request("PATCH", "/api/albums/${enc(id)}", JSONObject().put("name", name)))

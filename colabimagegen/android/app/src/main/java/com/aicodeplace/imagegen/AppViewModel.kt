@@ -1883,6 +1883,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** "" = everything, "none" = not in any album, else an album's id. */
     var galleryAlbum by mutableStateOf(prefs.getString("gallery_album", "") ?: "")
         private set
+    /** null: no sort shown; "busy" while sorting; else the result (album -> added, checked) or an error. */
+    var autoSort by mutableStateOf<Any?>(null)
+    fun sortIntoAlbums() = viewModelScope.launch {
+        autoSort = "busy"
+        autoSort = try { call { it.autoAlbums() }.also { loadAlbums() } } catch (e: Exception) { e.message ?: "Sorting failed" }
+    }
     fun loadAlbums() = viewModelScope.launch { try { albums = call { it.albums() } } catch (_: Exception) {} }
     fun setGalleryAlbumTo(id: String) {
         if (id == galleryAlbum) return
