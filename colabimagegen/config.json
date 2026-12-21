@@ -93,7 +93,7 @@
     "qwen35-9b-prompt": {
       "source": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF:Q4_K_M",
       "role": "prompt",
-      "ctx": 8192,
+      "ctx": 32768,
       "size_gb": 5.6,
       "think": false,
       "title": "Qwen3.5 9B uncensored: writes image and video prompts; runs beside images and videos."
@@ -101,7 +101,7 @@
     "qwen35-4b-prompt": {
       "source": "hf.co/mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF:Q4_K_M",
       "role": "prompt",
-      "ctx": 8192,
+      "ctx": 32768,
       "size_gb": 2.7,
       "think": false,
       "title": "Qwen3.5 4B uncensored: smaller and faster prompt writer."

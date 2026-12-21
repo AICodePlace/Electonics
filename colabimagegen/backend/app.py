@@ -2529,6 +2529,7 @@ def _wf_others_busy(wid):
 # models and LoRAs, runs workflows (stories, picture and clip sets), searches and rates the gallery, fills albums.
 # Its rules are in builtin_agent_rules.py (see agent.py). One turn runs at a time; chats are kept on disk.
 AGENT_CHATS = jsonstore.JsonList(DATA / "agent_chats.json")
+AGENT_CTX = 32768  # tokens: the tool list, history and results of long workflow requests need the room
 AGENT_RUN = {}  # chat id -> {"cancel": bool} while a turn runs
 for _c in AGENT_CHATS.list():  # a turn cut off by a restart
     if _c.get("status") == "thinking":
@@ -2623,7 +2624,7 @@ def _agent_lora_for(word, loras):
     return None, sug[:6]
 
 
-def _agent_fix_sets(sets, mode):
+def _agent_fix_sets(sets, mode, drop_missing=False):
     """Picture/clip sets as the agent wrote them, put right where the meaning is clear (model and LoRA names it
     guessed or misspelled, a family name for a model, a missing model or album); returns (sets, notes)."""
     notes, out, missing = [], [], []
@@ -2649,6 +2650,16 @@ def _agent_fix_sets(sets, mode):
                 if hit["name"] != name:
                     notes.append(f"set {n}: LoRA {name!r} -> {hit['name']}")
                 want.append((hit, weight))
+            elif name and m and (other := _agent_lora_for(name, all_loras)[0]):  # there, but for another kind of model
+                if drop_missing:
+                    notes.append(f"set {n}: {other['name']} is a {family_of(other)} LoRA and does not work with "
+                                 f"{m['name']} ({family_of(m)}), left out")
+                else:
+                    missing.append(f"set {n}: {other['name']} is a {family_of(other)} LoRA and does not work with "
+                                   f"{m['name']} ({family_of(m)}): give this set a {family_of(other)} model, or use "
+                                   f"LoRAs from list_loras for {m['name']}")
+            elif name and drop_missing:
+                notes.append(f"set {n}: no LoRA named {name!r} on the server, left out")
             elif name:
                 missing.append(f"set {n}: no LoRA named {name!r}" +
                              (f" (did you mean one of: {', '.join(sug)}? use list_loras with search)" if sug else ""))
@@ -2688,7 +2699,13 @@ def _agent_story_ideas(v):
 
 
 def _agent_workflow_body(args, mode, ctx):
-    sets, notes = _agent_fix_sets(args.get("sets"), mode)
+    # the first time a LoRA name is unknown the agent is asked to look it up; after that the set runs without it
+    try:
+        sets, notes = _agent_fix_sets(args.get("sets"), mode, drop_missing=ctx.get("lora_misses", 0) >= 1)
+    except ValueError as e:
+        if "no LoRA named" in str(e) or "LoRA and does not work" in str(e):
+            ctx["lora_misses"] = ctx.get("lora_misses", 0) + 1
+        raise
     ctx["notes"] = notes
     return {"stories": _agent_story_ideas(args.get("stories")), "images": sets,
             "story_cover": bool(args.get("story_cover")), "story_pictures": bool(args.get("story_pictures")),
@@ -2880,7 +2897,7 @@ def _run_agent(cid, opts):
             if AGENT_RUN[cid]["cancel"]:
                 raise RuntimeError("cancelled")
             _agent_save(c, progress="thinking")
-            cj = _start_chat(name, msgs, {"temperature": 0.4, "num_predict": 4096}, agent.SCHEMA)["job"]
+            cj = _start_chat(name, msgs, {"temperature": 0.4, "num_predict": 4096, "num_ctx": AGENT_CTX}, agent.SCHEMA)["job"]
             j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
             if j["status"] == "error":
                 raise RuntimeError(j.get("error") or "The chat model failed.")
@@ -2911,7 +2928,8 @@ def _run_agent(cid, opts):
                     result["error"] += " You already tried exactly this: change it, or reply to the owner and ask."
                 failed.add(sig)
             if step["ok"] and sig in done_calls:
-                result = "You already have this result above: use it, do not ask again."
+                result = ("You already have this result above: do not ask again. Use it now: call the tool you need "
+                          "next (for example run_workflow), or reply to the owner.")
             done_calls.add(sig)
             step["result"] = agent.short(result, 4000)
             msgs.append({"role": "assistant", "content": j["text"]})
