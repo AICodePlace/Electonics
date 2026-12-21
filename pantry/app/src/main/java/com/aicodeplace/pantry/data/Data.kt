@@ -63,6 +63,10 @@ class Settings(context: Context) {
     var useSmartList: Boolean
         get() = p.getBoolean("useSmartList", true)
         set(v) = p.edit().putBoolean("useSmartList", v).apply()
+    /** Lets AIDessert use these AI settings (keys included) and read the "At home" list. */
+    var shareWithDessert: Boolean
+        get() = p.getBoolean("shareWithDessert", true)
+        set(v) = p.edit().putBoolean("shareWithDessert", v).apply()
 
     private fun secret(k: String) = p.getString(k, null)?.let { runCatching { decrypt(it) }.getOrNull() } ?: ""
     private fun setSecret(k: String, v: String) = p.edit().putString(k, if (v.isEmpty()) null else encrypt(v)).apply()
@@ -183,5 +187,45 @@ class AddPantryReceiver : android.content.BroadcastReceiver() {
             Item(name = n, category = cat, location = com.aicodeplace.pantry.core.defaultLocationFor(cat), quantity = q, added = today, notes = "from SmartList")
         }
         if (add.isNotEmpty()) store.saveItems(items + add)
+    }
+}
+
+/**
+ * Shares AIChef's AI settings and "At home" list with AIDessert, so the API key is typed only once.
+ *
+ * Only an app signed with AIChef's own key can read it: the provider needs a permission with
+ * protectionLevel "signature", and the caller must also be AIDessert's package. The switch in
+ * AIChef's Settings turns it off (then nothing is returned).
+ *   content://com.aicodeplace.aichef.shared/ai     → one row: provider, keys, models, language, diet
+ *   content://com.aicodeplace.aichef.shared/pantry → name, category, quantity, expires (expired items left out)
+ */
+class SharedAiProvider : android.content.ContentProvider() {
+    override fun onCreate() = true
+
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): android.database.Cursor? {
+        val ctx = context ?: return null
+        if (callingPackage != ALLOWED) return null
+        val s = Settings(ctx)
+        if (!s.shareWithDessert) return null
+        return when (uri.lastPathSegment) {
+            "ai" -> android.database.MatrixCursor(arrayOf("provider", "claude_key", "claude_model", "gemini_key", "gemini_model", "language", "diet")).apply {
+                addRow(arrayOf(s.provider.name, s.claudeKey, s.claudeModel, s.geminiKey, s.geminiModel, s.language, s.diet))
+            }
+            "pantry" -> android.database.MatrixCursor(arrayOf("name", "category", "quantity", "expires")).apply {
+                val today = java.time.LocalDate.now()
+                PantryStore(ctx).items().filter { (it.daysLeft(today) ?: 0) >= 0 }.forEach { addRow(arrayOf(it.name, it.category, it.quantity, it.expires?.toString() ?: "")) }
+            }
+            else -> null
+        }
+    }
+
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: android.content.ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
+    override fun update(uri: Uri, values: android.content.ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
+
+    companion object {
+        const val ALLOWED = "com.aicodeplace.desserts"
+        fun dessertInstalled(context: Context) = runCatching { context.packageManager.getPackageInfo(ALLOWED, 0) }.isSuccess
     }
 }

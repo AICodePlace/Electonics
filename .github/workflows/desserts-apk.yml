@@ -1,0 +1,45 @@
+name: Build AIDessert APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['desserts/**', '.github/workflows/desserts-apk.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desserts-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desserts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # Caches saved by the compromised 6029c97 runs may be poisoned.
+          cache-disabled: true
+      - name: Unit tests
+        run: ./gradlew --no-daemon :core:test
+      - name: Build release APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Publish to the "desserts-latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk AIDessert.apk
+          gh release delete desserts-latest --yes --cleanup-tag || true
+          gh release create desserts-latest AIDessert.apk \
+            --target "$GITHUB_SHA" \
+            --title "AIDessert — latest build" \
+            --notes "Build #${GITHUB_RUN_NUMBER} from ${GITHUB_SHA::7}. On your phone, download AIDessert.apk and open it to install or update."

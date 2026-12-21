@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- a cupcake with a cherry -->
+    <path android:fillColor="#FBCFE8" android:pathData="M36,56 h36 l-5,20 h-26z" />
+    <path android:fillColor="#F9A8D4" android:pathData="M44,56 l2,20 h3 l-1,-20z M58,56 l-1,20 h3 l2,-20z" />
+    <path android:fillColor="#FDF2F8" android:pathData="M33,57 C31,48 38,42 45,44 C46,36 62,36 63,44 C70,42 77,48 75,57z" />
+    <path android:fillColor="#F43F5E" android:pathData="M54,38 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path android:fillColor="#FDF2F8" android:pathData="M55,33 C56,29 59,27 62,27 L62,28.5 C59.5,28.5 57.5,30.5 56.5,33.5z" />
+</vector>
