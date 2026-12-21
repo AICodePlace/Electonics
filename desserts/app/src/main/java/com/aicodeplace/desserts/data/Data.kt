@@ -101,7 +101,7 @@ class Settings(context: Context) {
 /** What AIChef shares, or why it can't. Keys are read fresh each time and never stored here. */
 sealed class AichefState {
     data object NotInstalled : AichefState()
-    /** AIChef is installed but older than 1.0.6 (no sharing yet), or this app isn't signed with its key. */
+    /** AIChef is installed but older than 1.0.17 (no sharing yet), or this app isn't signed with its key. */
     data object NeedsUpdate : AichefState()
     /** "Share with AIDessert" is off in AIChef's Settings. */
     data object Off : AichefState()

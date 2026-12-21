@@ -8,7 +8,7 @@ If AIChef is installed, AIDessert uses **the AI key and model you set in AIChef*
 
 - **AIDessert → Settings → AIChef → *Use AIChef's settings*:** on by default.
 - **AIChef → Settings → *Share with AIDessert*:** on by default. Both switches must be on.
-- **AIChef 1.0.6 or newer is needed.** The top of the Desserts tab says if AIChef needs updating, or if sharing is off.
+- **AIChef 1.0.17 or newer is needed.** The top of the Desserts tab says if AIChef needs updating, or if sharing is off.
 - **How it stays safe:**
   - AIChef shares through a content provider guarded by a **signature** permission, so only an app signed with AIChef's own key can read it.
   - It also checks that the caller is AIDessert's package.

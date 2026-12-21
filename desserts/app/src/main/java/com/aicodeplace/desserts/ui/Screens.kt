@@ -181,7 +181,7 @@ fun LinkCard(vm: DessertViewModel, onSettings: () -> Unit) {
     val (title, text) = when (st) {
         is AichefState.Linked -> "Using AIChef's AI · ${vm.aiLabel()}" to
             (if (from.isNotEmpty()) "Also using ${from.size} things from AIChef's \"At home\" list." else "AIChef's \"At home\" list has nothing for desserts right now.")
-        AichefState.NeedsUpdate -> "Update AIChef" to "Install the latest AIChef (1.0.6 or newer) to share its AI key with AIDessert."
+        AichefState.NeedsUpdate -> "Update AIChef" to "Install the latest AIChef (1.0.17 or newer) to share its AI key with AIDessert."
         AichefState.Off -> "AIChef isn't sharing" to "Turn on \"Share with AIDessert\" in AIChef → Settings, or add a key here in Settings."
         AichefState.NotInstalled -> return
     }
@@ -637,7 +637,7 @@ fun SettingsScreen(vm: DessertViewModel, onBack: () -> Unit) {
                 if (useAichef) Text(
                     when (st) {
                         is AichefState.Linked -> "✓ Linked · ${vm.aiLabel()}"
-                        AichefState.NeedsUpdate -> "AIChef needs updating to 1.0.6 or newer."
+                        AichefState.NeedsUpdate -> "AIChef needs updating to 1.0.17 or newer."
                         AichefState.Off -> "AIChef isn't sharing: turn on \"Share with AIDessert\" in AIChef → Settings."
                         AichefState.NotInstalled -> "AIChef isn't installed. Add a key below instead."
                     },
