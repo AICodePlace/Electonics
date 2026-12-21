@@ -34,6 +34,7 @@ class AgentRules(unittest.TestCase):
         self.assertEqual(agent.parse('```json\n{"message": "m", "action": "rate", "args": {"stars": 3}}\n```'),
                          ("m", "rate", {"stars": 3}))
         self.assertEqual(agent.parse("plain words")[1], "reply")
+        self.assertEqual(agent.parse('{"message": "m", "action": "run_workflow", "args": {"images": [{"al')[1], "_bad")
         self.assertEqual(agent.parse('{"message": "m", "action": "rm_rf", "args": {}}')[1], "reply")
 
     def test_rules_file_loads(self):

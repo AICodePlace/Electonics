@@ -2875,16 +2875,24 @@ def _run_agent(cid, opts):
                 text += "\n(Tools used: " + ", ".join(f"{s['action']} {'ok' if s.get('ok') else 'failed'}"
                                                       for s in m["steps"]) + ")"
             msgs.append({"role": m["role"], "content": text})
-        failed, done_calls, tried = set(), set(), []
+        failed, done_calls, tried, bad = set(), set(), [], 0
         for _ in range(agent.MAX_STEPS):
             if AGENT_RUN[cid]["cancel"]:
                 raise RuntimeError("cancelled")
             _agent_save(c, progress="thinking")
-            cj = _start_chat(name, msgs, {"temperature": 0.4, "num_predict": 1500}, agent.SCHEMA)["job"]
+            cj = _start_chat(name, msgs, {"temperature": 0.4, "num_predict": 4096}, agent.SCHEMA)["job"]
             j = _wait(lambda: CHAT_JOBS.get(cj), lambda j: j["status"] in ("done", "error"), 20 * 60)
             if j["status"] == "error":
                 raise RuntimeError(j.get("error") or "The chat model failed.")
             text, action, args = agent.parse(j["text"])
+            if action == "_bad":  # cut off or broken JSON: ask again instead of showing it
+                bad += 1
+                if bad > 2:
+                    reply["content"] = ("The chat model's answer was too long and got cut off, so nothing was done. "
+                                        "Try asking for fewer sets at a time.")
+                    break
+                msgs.append({"role": "user", "content": agent.BAD_JSON})
+                continue
             if action == "reply":
                 reply["content"] = text or "Done."
                 break

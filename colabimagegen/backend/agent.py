@@ -225,10 +225,17 @@ def parse(text):
         except ValueError:
             o = None
     if not isinstance(o, dict):
+        if t.startswith("{"):  # JSON that was cut off or broken: never show it to the owner
+            return "", "_bad", {}
         return (t[:2000] or "I could not work that out."), "reply", {}
     action = o.get("action") if o.get("action") in TOOL_NAMES else "reply"
     args = o.get("args") if isinstance(o.get("args"), dict) else {}
     return str(o.get("message") or "").strip()[:2000], action, args
+
+
+BAD_JSON = ("Your last answer was cut off or was not valid JSON, so nothing was done. Answer again with one short, "
+            "complete JSON object. If you are starting many sets, start at most 6 sets per run_workflow call and "
+            "use more calls; keep each prompt short.")
 
 
 def short(obj, limit=2500):
