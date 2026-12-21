@@ -41,6 +41,7 @@ import search  # noqa: E402
 import chats  # noqa: E402
 import story  # noqa: E402
 import albums  # noqa: E402
+import autoalbums  # noqa: E402
 import favs  # noqa: E402
 import jsonstore  # noqa: E402
 import rules  # noqa: E402
@@ -2479,6 +2480,22 @@ def _run_workflow(wid):
             B.stop("The workflow is finished.")
         w["step"] = ""
         _save_workflows()
+        try:  # the owner's auto-album rules: this run's new pictures go into their albums
+            if AUTO_ALBUMS.get()["enabled"]:
+                new = set()
+                for x in w["images"]:
+                    if x.get("album_id"):
+                        try:
+                            new |= set(ALBUMS.members(x["album_id"]))
+                        except LookupError:
+                            pass
+                new = [n for n in new if (IMAGES / n).is_file() and (IMAGES / n).stat().st_mtime >= w["created"] - 5]
+                if new:
+                    added = {k: v for k, v in auto_sort(new).items() if v}
+                    if added:
+                        event("info", "job", "Auto albums: " + ", ".join(f"{k} +{v}" for k, v in added.items()))
+        except Exception:
+            traceback.print_exc()
         made = sum(x["done"] for x in w["images"])
         event("info", "job", f"Workflow {w['status']}: {sum(x['status'] == 'done' for x in w['stories'])} stories, "
                              f"{made} pictures")
@@ -3646,6 +3663,47 @@ _meta_cache = {}
 FAVS = favs.Favs(DATA / "favorites.json")
 RATINGS = favs.Ratings(DATA / "ratings.json")
 ALBUMS = albums.Albums(DATA / "albums.json")
+AUTO_ALBUMS = autoalbums.AutoAlbums(DATA / "auto_albums.json")
+
+
+def auto_sort(names, rules=None):
+    """Puts gallery pictures into the albums of the owner's auto-album rules (made when first needed).
+    -> {album: how many were added}."""
+    rules = AUTO_ALBUMS.get()["rules"] if rules is None else rules
+    files = [IMAGES / n for n in names if NAME_RE.match(n) and n.endswith(".png") and (IMAGES / n).is_file()]
+    found = AUTO_ALBUMS.match(rules, [(p.name, image_meta(p)) for p in files])
+    by_name = {a["name"].lower(): a["id"] for a in ALBUMS.listing()}
+    added = {}
+    for album, items in found.items():
+        aid = by_name.get(album.lower())
+        if not aid:
+            aid = by_name[album.lower()] = ALBUMS.create(album)["id"]
+        before = len(ALBUMS.get(aid)["items"])
+        added[album] = len(ALBUMS.change(aid, add=items)["items"]) - before
+    return added
+
+
+@app.get("/api/auto-albums", dependencies=[Depends(auth)])
+def get_auto_albums():
+    """{enabled: sort each workflow's pictures when it ends, rules: [{album, words: [...], not: [...]}]}"""
+    return AUTO_ALBUMS.get()
+
+
+@app.put("/api/auto-albums", dependencies=[Depends(auth)])
+def put_auto_albums(body: dict = Body(...)):
+    """{enabled, rules} -> the saved rules. A picture goes into a rule's album when one of its words starts a word
+    in the prompt or LoRA names (any case) and none of its "not" words does."""
+    try:
+        return AUTO_ALBUMS.put(body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/auto-albums/run", dependencies=[Depends(auth)])
+def run_auto_albums(body: dict = Body(default={})):
+    """Applies the rules to the whole gallery now -> {added: {album: n}, checked: pictures looked at}."""
+    names = [p.name for p in IMAGES.glob("*.png")]
+    return {"added": auto_sort(names), "checked": len(names)}
 
 # Starter prompt templates ({slot}s are filled in the apps; a {character} slot takes one from the Cast).
 _LIGHT = ["golden hour", "soft window light", "neon night", "candlelight", "overcast daylight"]
