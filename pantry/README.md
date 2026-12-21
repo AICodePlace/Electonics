@@ -24,6 +24,14 @@ Add items yourself or from recipes, tick them off in the shop, then tap **Bought
 
 **With SmartList installed** (Settings → Shopping list → *Link with SmartList*, on by default; SmartList has a matching switch and both must be on), running-low and missing recipe items go to SmartList instead. What you buy there comes back into the pantry automatically when you finish shopping.
 
+## AIDessert
+[AIDessert](../desserts/README.md) is a separate app for dessert recipes. **Settings → AIDessert → *Share with AIDessert*** (on by default) lets it use AIChef's AI key and model, diet and language, and your "At home" list, so you don't type the key twice.
+
+Only AIDessert can read these settings:
+- they're shared through a content provider guarded by a signature permission, so only an app signed with AIChef's own key can read them;
+- the provider also checks the caller's package;
+- turning the switch off stops all sharing.
+
 ## Backup & transfer (Settings)
 - **Save to file** or **Share…** writes everything to one file, `aichef-backup-<date>.json`: items at home (with categories, amounts and dates), the shopping list, favourite recipes and preferences. Save it to Downloads, Drive, USB or your NAS, or send it by email, Bluetooth or Nearby Share.
 - **Import from file…** on the other phone shows what's in the backup, then offers:

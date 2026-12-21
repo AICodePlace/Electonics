@@ -791,6 +791,7 @@ fun SettingsScreen(vm: PantryViewModel, onBack: () -> Unit) {
     var diet by remember { mutableStateOf(s.diet) }
     var servings by remember { mutableIntStateOf(s.servings) }
     var useSmart by remember { mutableStateOf(s.useSmartList) }
+    var shareDessert by remember { mutableStateOf(s.shareWithDessert) }
     fun save() {
         s.provider = provider; s.claudeKey = claudeKey.trim(); s.claudeModel = claudeModel.trim().ifEmpty { ClaudeVision.DEFAULT_MODEL }
         s.geminiKey = geminiKey.trim(); s.geminiModel = geminiModel.trim().ifEmpty { GeminiVision.DEFAULT_MODEL }
@@ -815,6 +816,18 @@ fun SettingsScreen(vm: PantryViewModel, onBack: () -> Unit) {
                             else "Install SmartList to share one shopping list with AIChef.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     androidx.compose.material3.Switch(useSmart && installed, { useSmart = it; s.useSmartList = it }, enabled = installed)
+                }
+            }
+            Panel("AIDessert") {
+                val ctx = LocalContext.current
+                val installed = remember { com.aicodeplace.pantry.data.SharedAiProvider.dessertInstalled(ctx) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Share with AIDessert")
+                        Text(if (installed) "On: AIDessert uses the AI key and model set here, plus your diet and language, and can see what you have at home. Only AIDessert can read it. Off: AIDessert needs its own key."
+                            else "AIDessert (the dessert-recipe app) can use the AI key set here, so you don't type it twice.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    androidx.compose.material3.Switch(shareDessert, { shareDessert = it; s.shareWithDessert = it })
                 }
             }
             Panel("Cooking") {

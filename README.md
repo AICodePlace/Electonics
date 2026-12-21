@@ -41,6 +41,11 @@ Keeps your herbs and food with expiry dates (add them by photo), suggests recipe
 Download [AIChef.apk](https://github.com/AICodePlace/electonics/releases/download/aichef-latest/AIChef.apk).
 See [`pantry/README.md`](pantry/README.md).
 
+# AIDessert: dessert recipes from what you have (`desserts/`)
+Keeps a sweet cupboard (flour, sugar, chocolate, eggs…) and suggests desserts from it: cakes, cookies, tarts, no-bake, frozen and more. It uses the AI key you already set in AIChef, and AIChef's "At home" list too.
+Download [AIDessert.apk](https://github.com/AICodePlace/electonics/releases/download/desserts-latest/AIDessert.apk).
+See [`desserts/README.md`](desserts/README.md).
+
 # SmartList: shopping list that learns (`smartlist/`)
 Learns how often you buy each item from past lists and adds things before they run out, with a daily reminder. Keeps every past list so you can shop it again, and has backup and transfer.
 Download [SmartList.apk](https://github.com/AICodePlace/electonics/releases/download/smartlist-latest/SmartList.apk).
@@ -74,12 +79,15 @@ Each app has its own keystore at `<folder>/app/sideload.keystore`. Its passwords
 | Gallery | `gallery/` | `com.aicodeplace.gallery` | `gallery` | `gallery-sideload` | `01:D9:87:E3:73:4E:3E:11:F0:11:76:A0:86:22:83:A8:A4:E8:3E:0E:17:12:6D:DF:7D:42:18:04:ED:FB:2C:47` |
 | Net Tools | `nettools/` | `com.aicodeplace.nettools` | `nettools` | `nettools-sideload` | `AB:F1:DA:D9:6F:F9:D3:30:1E:AA:0A:DC:1F:6C:73:0D:D2:E2:72:BF:B3:9C:39:DD:2D:1A:F9:DD:DB:F3:6D:D2` |
 | AIChef | `pantry/` | `com.aicodeplace.aichef` | `pantry` | `pantry-sideload` | `E1:B4:8D:7F:59:9F:C4:7A:33:F7:01:4B:7B:73:0D:9E:82:AF:CB:75:FF:DD:7F:1C:C5:9F:79:BE:67:4D:E4:E0` |
+| AIDessert | `desserts/` | `com.aicodeplace.desserts` | `pantry` (same key as AIChef) | `pantry-sideload` | `E1:B4:8D:7F:59:9F:C4:7A:33:F7:01:4B:7B:73:0D:9E:82:AF:CB:75:FF:DD:7F:1C:C5:9F:79:BE:67:4D:E4:E0` |
 | PhotoWise | `photowise/` | `com.aicodeplace.photowise` | `photowise` | `photowise-sideload` | `99:13:10:94:3D:34:29:86:75:A8:62:F4:01:6B:FF:E9:17:0C:66:D2:42:F5:62:11:7B:BA:6A:7C:05:50:32:63` |
 | SmartList | `smartlist/` | `com.aicodeplace.smartlist` | `smartlist` | `smartlist-sideload` | `08:3C:F8:24:60:66:9C:A8:CA:5F:C9:5A:D1:BF:BA:50:F9:B1:ED:05:C1:65:E0:87:5C:42:FA:FF:80:AA:09:5C` |
 | Router Monitor | `routermon/` | `com.aicodeplace.routermon` | `routermon` | `routermon-sideload` | `2C:F9:F1:17:6B:89:93:38:FF:3E:86:F9:F7:12:EB:AC:A1:EA:88:8D:6E:98:F8:58:DD:69:16:FF:8B:1B:D8:B9` |
 
 To check a keystore: `keytool -list -v -keystore smartlist/app/sideload.keystore -storepass smartlist-sideload`.
 To check which key signed an APK: `apksigner verify --print-certs SmartList.apk`.
+
+**AIDessert uses the same key as AIChef on purpose.** `desserts/app/sideload.keystore` is a copy of `pantry/app/sideload.keystore`. AIChef shares its AI key only with apps signed by its own key, so if the two keys ever differ, the link between them stops working.
 
 **Important:** don't change or regenerate these keystores. An APK signed with a different key won't install over the existing app. Android then makes you uninstall it first, which deletes the app's data. Export a backup first if the app has one.
 
