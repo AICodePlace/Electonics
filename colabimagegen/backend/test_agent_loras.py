@@ -35,6 +35,16 @@ class AgentLoras(unittest.TestCase):
         self.assertEqual(body["images"][0]["loras"], [])
         self.assertTrue(any("left out" in n for n in ctx["notes"]))
 
+    def test_stories_only_when_asked(self):
+        ctx = {"gpu": "L4", "length": "short", "owner_text": "make 9 photo sets of the beach"}
+        with self.assertRaises(ValueError) as e:
+            app._agent_workflow_body({"stories": ["a day at the beach"]}, "sex", ctx)
+        self.assertIn("did not ask for stories", str(e.exception))
+        ctx["owner_text"] = "write 2 stories about the beach"
+        self.assertEqual(len(app._agent_workflow_body({"stories": ["a"]}, "sex", ctx)["stories"]), 1)
+        ctx["owner_text"] = "run my saved list"
+        self.assertEqual(len(app._agent_workflow_body({"stories": ["a"]}, "sex", ctx, saved=True)["stories"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2529,6 +2529,8 @@ def _wf_others_busy(wid):
 # models and LoRAs, runs workflows (stories, picture and clip sets), searches and rates the gallery, fills albums.
 # Its rules are in builtin_agent_rules.py (see agent.py). One turn runs at a time; chats are kept on disk.
 AGENT_CHATS = jsonstore.JsonList(DATA / "agent_chats.json")
+ONCE_TOOLS = {"run_workflow", "run_saved_workflow", "add_to_draft", "cancel_workflow", "add_to_album", "rate",
+              "stop_gpu"}  # tools that change something: an identical call is not run again
 AGENT_CTX = 32768  # tokens: the tool list, history and results of long workflow requests need the room
 AGENT_RUN = {}  # chat id -> {"cancel": bool} while a turn runs
 for _c in AGENT_CHATS.list():  # a turn cut off by a restart
@@ -2698,7 +2700,14 @@ def _agent_story_ideas(v):
     return [str(t).strip() for t in (v or []) if str(t).strip()]
 
 
-def _agent_workflow_body(args, mode, ctx):
+STORY_WORDS = re.compile(r"\bstor(?:y|ies)\b|ιστορ", re.I)
+
+
+def _agent_workflow_body(args, mode, ctx, saved=False):
+    if not saved and _agent_story_ideas(args.get("stories")) and not STORY_WORDS.search(ctx.get("owner_text") or ""):
+        raise ValueError("Nothing started. The owner did not ask for stories: \"stories\" writes text stories, not "
+                         "pictures. Put each picture set in \"sets\" (album, model, loras, count, prompt) and leave "
+                         "\"stories\" out.")
     # the first time a LoRA name is unknown the agent is asked to look it up; after that the set runs without it
     try:
         sets, notes = _agent_fix_sets(args.get("sets"), mode, drop_missing=ctx.get("lora_misses", 0) >= 1)
@@ -2809,7 +2818,7 @@ def _agent_tool(action, args, ctx):
                 "sets": d.get("images") or [] if d.get("images_on", True) else [],
                 "story_cover": d.get("story_cover"), "story_pictures": d.get("story_pictures"),
                 "at": args.get("at")}  # read by _agent_workflow_body (owner's time zone)
-        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx), source="agent"), ctx)
+        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx, saved=True), source="agent"), ctx)
     if action == "search_gallery":
         aid = ""
         if args.get("album"):
@@ -2879,7 +2888,8 @@ def _agent_save(c, **kw):
 def _run_agent(cid, opts):
     c = AGENT_CHATS.get(cid)
     reply = c["messages"][-1]
-    ctx = {"mode": opts["mode"], "gpu": opts["gpu"], "length": opts["length"], "stop_gpu": False, "tz": opts.get("tz")}
+    ctx = {"mode": opts["mode"], "gpu": opts["gpu"], "length": opts["length"], "stop_gpu": False, "tz": opts.get("tz"),
+           "owner_text": next((m.get("content") or "" for m in reversed(c["messages"]) if m["role"] == "user"), "")}
     try:
         _agent_gpu(c, opts)
         name = _agent_model(c.get("model"))
@@ -2916,13 +2926,19 @@ def _run_agent(cid, opts):
             step = {"action": action, "args": args, "message": text, "ok": True}
             reply["steps"].append(step)
             _agent_save(c, progress=text or action.replace("_", " "))
+            sig = (action, json.dumps(args, sort_keys=True))
+            if sig in done_calls and sig not in failed and action in ONCE_TOOLS:  # never start the same thing twice
+                step["result"] = "Already done above: not done again."
+                msgs.append({"role": "assistant", "content": j["text"]})
+                msgs.append({"role": "user", "content": f"Result of {action}: you already did exactly this above and it "
+                                                        "was not done again. Reply to the owner now."})
+                continue
             try:
                 result = _agent_tool(action, args, ctx)
             except HTTPException as e:
                 result, step["ok"] = {"error": str(e.detail)}, False
             except (promptai.PromptAIError, ValueError, TypeError, LookupError) as e:
                 result, step["ok"] = {"error": str(e)}, False
-            sig = (action, json.dumps(args, sort_keys=True))
             if not step["ok"]:
                 if sig in failed:
                     result["error"] += " You already tried exactly this: change it, or reply to the owner and ask."
