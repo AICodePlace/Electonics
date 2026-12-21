@@ -66,7 +66,7 @@ export function GalleryScreen() {
             {album && album !== "none" && !current && <option value={album}>…</option>}
           </select>
         </label>
-        <label className="field" style={{ margin: 0 }}>
+        <label className="field" style={{ margin: 0, width: "auto", flex: "none" }}>
           <select value={sort} onChange={(e) => A.setGallerySort(e.target.value)} aria-label="Order">
             <option value="new">Newest</option>
             <option value="best">Best rated</option>
