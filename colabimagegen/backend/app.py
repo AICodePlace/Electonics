@@ -158,6 +158,8 @@ class Backend:
         print(f"[{self.state}] {self.message}", flush=True)
         if changed:
             event(level or ("error" if self.state == "error" else "info"), "state", f"{self.state}: {self.message}")
+        if state == "ready" and before[0] != "ready":
+            push_tokens_to_vm()
 
     def start(self, gpu, join=False):
         with self.lock:
@@ -3738,6 +3740,16 @@ if not os.environ.get("IMGGEN_NO_WATCHDOG"):
 
 
 # ------------------------------------------------------------ catalog (models + LoRAs)
+def push_tokens_to_vm():
+    """Give a GPU that has just become ready the download tokens. A GPU gets them in its environment only when
+    this backend starts it; one it joins or resumes (after a restart, or started elsewhere) has none, and every
+    Civitai download then fails with 403."""
+    tokens = {k: SECRETS.get(k) for k in Secrets.KEYS}
+    if any(tokens.values()):
+        background(lambda: send_to_vm("POST", "/secrets", {k: v for k, v in tokens.items() if v},
+                                      "Giving the GPU the download tokens"), "Download tokens")
+
+
 def push_to_vm(path, body):
     """Apply a catalog change to the running GPU too (best effort)."""
     if B.state == "ready":
