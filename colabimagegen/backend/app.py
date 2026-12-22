@@ -327,6 +327,8 @@ class Backend:
             note = lambda t: job.update(progress=t)  # noqa: E731
             with TURNS.use("pictures", note=note):  # waits for a story or chat on the big chat model
                 _unload_chat_model(note)
+                if video:
+                    _make_room_for_video(note)
                 LINK.wait_ready(job)
                 params["client_id"] = jid  # the VM ignores a resend of the same job
                 r = send_to_vm("POST", "/generate", params, "Sending the job")
@@ -1174,17 +1176,66 @@ def _llm_state(name):
 TURNS = gpu_turns.Turns()
 
 
+def _llm_cfg():
+    return json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text())
+
+
+def _gpu_vram():
+    """The GPU's memory in GB: as the VM measured it, else the size of the GPU asked for (a little less)."""
+    vm = (B.remote.get("llm") or {}).get("vram_gb")
+    if vm:
+        return float(vm)
+    g = next((g for g in GPU_OPTIONS if g["id"] == B.gpu), None)
+    return (g["vram_gb"] if g else 24) - 1.5
+
+
+def _chat_gb(m, rule):
+    return float(m.get("size_gb") or 0) + float(m.get("extra_gb", rule.get("chat_extra_gb", 2)))
+
+
+ON_GPU = ("starting", "downloading", "loading", "ready")
+
+
+def _needs_whole_gpu(name, states=None, reserve="image_gb", cfg=None):
+    """A big ("exclusive") chat model needs the whole GPU only when it does not fit beside the image model
+    (`reserve`: image_gb, or video_gb for a video) and the other chat models on the GPU. On an L4 a 24B model
+    does not fit; on an A100 it stays loaded beside the agent model and the pictures."""
+    cfg = cfg or _llm_cfg()
+    llms, rule = cfg.get("llms", {}), cfg.get("gpu_memory") or {}
+    m = llms.get(name)
+    if not m or not m.get("exclusive"):
+        return False
+    states = states if states is not None else ((B.remote.get("llm") or {}).get("models") or {})
+    used = sum(_chat_gb(x, rule) for n, x in llms.items()
+               if n != name and (states.get(n) or {}).get("state") in ON_GPU)
+    need = {"image_gb": 12, "video_gb": 30}[reserve]
+    return used + _chat_gb(m, rule) + float(rule.get(reserve, need)) > _gpu_vram()
+
+
 def _is_big(name):
-    """An "exclusive" chat model: it needs the whole GPU (no image model, no other chat model beside it)."""
-    return any(m["name"] == name and m["exclusive"] for m in llm_view({}))
+    """Work on this chat model takes the GPU's chat turn (pictures wait) because it needs the whole GPU."""
+    return _needs_whole_gpu(name)
 
 
 def _big_loaded():
-    """The big chat model on the GPU (loaded or loading), if any."""
+    """The chat model holding the whole GPU (loaded or loading), if any."""
     excl = (B.remote.get("llm") or {}).get("exclusive")
     if excl:
         return excl
-    return next((m["name"] for m in llm_view() if m["exclusive"] and m["state"] not in ("off", "error")), None)
+    states = (B.remote.get("llm") or {}).get("models") or {}
+    return next((n for n, st in states.items() if (st or {}).get("state") in ON_GPU and _needs_whole_gpu(n)), None)
+
+
+def _make_room_for_video(note=None):
+    """A video needs much more memory than a picture: stop big chat models that do not fit beside it."""
+    cfg = _llm_cfg()
+    while True:
+        states = (B.remote.get("llm") or {}).get("models") or {}
+        on = [n for n, st in states.items() if (st or {}).get("state") in ON_GPU
+              and (cfg["llms"].get(n) or {}).get("exclusive")]
+        if not on or not any(_needs_whole_gpu(n, states, "video_gb", cfg) for n in on):
+            return
+        _stop_llm(on[-1], note)
 
 
 def _stop_llm(name, note=None):
@@ -1213,6 +1264,8 @@ def _load_chat_model(name, note=None, cancelled=None):
     other = _big_loaded()
     if other and other != name:
         _stop_llm(other, note)
+    elif _needs_whole_gpu(name):
+        _stop_others_for(name, note)
     if note:
         note(f"starting {name}")
     _llm_mark(name, "starting")
@@ -1236,6 +1289,15 @@ def _load_chat_model(name, note=None, cancelled=None):
     raise RuntimeError(f"{name} did not start in 30 minutes.")
 
 
+def _stop_others_for(name, note=None):
+    """`name` needs the whole GPU: stop the other big chat models it would not fit beside."""
+    cfg = _llm_cfg()
+    states = (B.remote.get("llm") or {}).get("models") or {}
+    for n, st in list(states.items()):
+        if n != name and (st or {}).get("state") in ON_GPU and (cfg["llms"].get(n) or {}).get("exclusive"):
+            _stop_llm(n, note)
+
+
 def _run_story(sid, more=None):
     """Writes a new story, or with `more` ({words, notes}) continues one from where its text stops."""
     s = STORIES[sid]
@@ -1243,11 +1305,15 @@ def _run_story(sid, more=None):
     try:
         name = s["model"]
         # The story keeps the GPU's chat turn from its first part to its last: pictures asked meanwhile wait.
-        turn.enter_context(TURNS.use("chat", note=lambda t: s.update(progress=t), cancelled=lambda: s["cancel"]))
+        # When the writer fits beside the pictures (a big GPU) the story shares the GPU with them instead.
+        turn.enter_context(TURNS.use("chat" if _is_big(name) else "pictures", note=lambda t: s.update(progress=t),
+                                     cancelled=lambda: s["cancel"]))
         if _llm_state(name) != "ready":
             other = _big_loaded()
             if other and other != name:
                 _stop_llm(other, lambda t: s.update(progress=t))
+            elif _needs_whole_gpu(name):
+                _stop_others_for(name, lambda t: s.update(progress=t))
             s.update(status="starting", progress=f"starting {name}")
             _llm_mark(name, "starting")
             r = send_to_vm("POST", "/llm/start", {"name": name}, "Starting the chat model")
@@ -1567,12 +1633,14 @@ def llm_view(vm=None):
     """The chat models from the config with their state on the GPU (off when no session runs)."""
     vm = vm if vm is not None else (B.remote.get("llm") or {})
     states = vm.get("models") or {}
-    llms = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text()).get("llms", {})
+    cfg = _llm_cfg()
+    llms = cfg.get("llms", {})
     out = []
     for name, m in llms.items():
         st = (states.get(name) or {}) if B.state == "ready" else {}
+        # exclusive: on this GPU, with what is loaded now, it needs the whole GPU (pictures wait while it runs)
         out.append({"name": name, "role": m.get("role", "chat"), "title": m.get("title", ""),
-                    "exclusive": bool(m.get("exclusive")), "size_gb": m.get("size_gb"),
+                    "exclusive": _needs_whole_gpu(name, states, cfg=cfg), "size_gb": m.get("size_gb"),
                     "state": st.get("state", "off"), "progress": st.get("progress") or "",
                     "error": st.get("error")})
     return out

@@ -319,8 +319,15 @@ illustrations, LoRA trainings, the GPU getting ready, chat models loaded and dow
 
 Chat models are listed in `config.json` → `llms`:
 - `role`: `chat` or `prompt`;
-- `exclusive`: needs the whole GPU;
-- `ctx` and `size_gb`.
+- `exclusive`: a big model, which may need the whole GPU (see below);
+- `ctx`, `size_gb` and optionally `extra_gb` (memory besides the file, default `gpu_memory.chat_extra_gb`).
+
+Whether a big model really needs the whole GPU depends on the GPU (`config.json` → `gpu_memory`): it stays loaded
+beside the pictures when its size + extra + `image_gb` (14), plus the other chat models loaded, fit in the GPU's memory.
+On an L4 (22.5 GB) a 12B or 24B model does not fit, so it takes the whole GPU as below. On an A100 (40 GB) the agent
+model (Qwen 9B), one 24B roleplay model and the pictures all stay loaded together; two 24B models, or the 27B agent with
+a 24B model, need an A100 80GB. A video needs `video_gb` (30): big chat models that do not fit beside it are stopped.
+The agent's model menu says, for the GPU now running, which models run beside pictures and which take the whole GPU.
 
 An exclusive model (Cydonia, Forgotten-Safeword, Rocinante) unloads the image model, and images and videos wait until it is
 stopped (Settings → AI models → **Stop and unload**, or by itself when pictures need the GPU). Prompt models run next to the image model.

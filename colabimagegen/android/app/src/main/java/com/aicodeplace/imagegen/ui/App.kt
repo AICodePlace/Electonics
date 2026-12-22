@@ -1,5 +1,7 @@
 package com.aicodeplace.imagegen.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.activity.compose.BackHandler
@@ -230,16 +232,10 @@ fun stateLabel(s: ServerState?): String = when (s?.state) {
 fun StatusPill(s: ServerState?, offline: Boolean) {
     val stuck = !offline && s?.stuck == true
     val color = if (offline) Color(0xFFEF4444) else if (stuck) Busy else stateColor(s)
-    Row(
-        Modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
-        Spacer(Modifier.width(6.dp))
-        Text(
-            if (offline) "No server" else if (stuck) "Stuck" else
-                stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" && s.state != "ready" }?.let { " · $it" } ?: ""),
-            style = MaterialTheme.typography.labelMedium, color = color,
-        )
-    }
+    // Only the dot (the words are on the GPU tab); a screen reader still reads them.
+    val words = if (offline) "No server" else if (stuck) "Stuck" else
+        stateLabel(s) + (s?.gpu?.takeIf { s.state != "off" && s.state != "ready" }?.let { " · $it" } ?: "")
+    Box(
+        Modifier.size(12.dp).clip(CircleShape).background(color).semantics { contentDescription = words },
+    )
 }

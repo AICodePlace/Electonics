@@ -65,6 +65,12 @@
       "negative_prompt": "blurry, low quality, worst quality, static, still image, jpeg artifacts, deformed, disfigured, extra limbs, bad hands, watermark, text, subtitles"
     }
   },
+  "gpu_memory": {
+    "image_gb": 14,
+    "video_gb": 30,
+    "chat_extra_gb": 2,
+    "about": "A big chat model stays loaded beside the pictures when its size + extra + image_gb (video_gb for a video) and the other loaded chat models fit in the GPU; otherwise it takes the whole GPU."
+  },
   "llms": {
     "cydonia-24b": {
       "source": "hf.co/TheDrummer/Cydonia-24B-v4.3-GGUF:Q4_K_M",
@@ -130,6 +136,14 @@
       "size_gb": 7.5,
       "title": "Mag-Mell 12B R1: popular fast roleplay model with lively writing; also fits a T4."
     },
+    "skyfall-31b": {
+      "source": "hf.co/mradermacher/Skyfall-31B-v4-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 19.0,
+      "title": "Skyfall 31B v4 (TheDrummer): bigger, smarter roleplay and stories. Whole GPU on an L4; stays beside pictures on an A100."
+    },
     "qwen35-9b-prompt": {
       "source": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF:Q4_K_M",
       "role": "prompt",
@@ -145,6 +159,24 @@
       "size_gb": 2.7,
       "think": false,
       "title": "Qwen3.5 4B uncensored: smaller and faster prompt writer."
+    },
+    "qwen35-27b-agent": {
+      "source": "hf.co/mradermacher/Huihui-Qwen3.5-27B-abliterated-GGUF:Q4_K_M",
+      "role": "prompt",
+      "exclusive": true,
+      "ctx": 32768,
+      "size_gb": 16.5,
+      "extra_gb": 4,
+      "title": "Qwen3.5 27B (abliterated): a much smarter agent and Prompt AI. Needs the whole L4; beside pictures on an A100."
+    },
+    "qwen35-35b-agent": {
+      "source": "hf.co/mradermacher/Huihui-Qwen3.5-35B-A3B-abliterated-GGUF:Q4_K_M",
+      "role": "prompt",
+      "exclusive": true,
+      "ctx": 32768,
+      "size_gb": 21.2,
+      "extra_gb": 3,
+      "title": "Qwen3.5 35B-A3B (abliterated): about as smart as the 27B and faster. A100 only (too big for an L4)."
     }
   }
 }

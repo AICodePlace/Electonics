@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 7
+SERVER_VERSION = 8
 
 
 class Engine:
@@ -847,9 +847,21 @@ OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_TGZ = "https://ollama.com/download/ollama-linux-amd64.tar.zst"
 
 
+def gpu_memory_rule():
+    """config.json "gpu_memory": what pictures and each chat model need besides the model file (GB)."""
+    g = CFG.get("gpu_memory") or {}
+    return float(g.get("image_gb", 12)), float(g.get("video_gb", 30)), float(g.get("chat_extra_gb", 2))
+
+
+def chat_model_gb(m):
+    return float(m.get("size_gb") or 0) + float(m.get("extra_gb", gpu_memory_rule()[2]))
+
+
 class ChatModels:
-    """Chat models run by Ollama beside the image server. An "exclusive" model (the big roleplay one) gets
-    the GPU to itself: the image/video model is unloaded and other chat models are stopped while it runs."""
+    """Chat models run by Ollama beside the image server. A big ("exclusive") model gets the GPU to itself
+    only when it does not fit beside the image model and the chat models already loaded (an L4); on a big
+    GPU (an A100) it stays loaded beside them. When it takes the whole GPU, the image/video model is unloaded
+    and other chat models are stopped while it runs."""
 
     def __init__(self):
         self.lock = threading.Lock()
@@ -869,7 +881,25 @@ class ChatModels:
         return self.models.setdefault(name, {"state": "off", "progress": "", "error": None})
 
     def view(self):
-        return {"models": {n: self.state(n) for n in CFG.get("llms", {})}, "exclusive": self.exclusive}
+        return {"models": {n: self.state(n) for n in CFG.get("llms", {})}, "exclusive": self.exclusive,
+                "vram_gb": self.vram()}
+
+    @staticmethod
+    def vram():
+        try:
+            return round(torch.cuda.get_device_properties(0).total_memory / 1024 ** 3, 1)
+        except Exception:
+            return 0.0
+
+    def fits(self, name):
+        """True when `name` fits beside the image model and the other chat models that are loaded."""
+        llms = CFG.get("llms", {})
+        m = llms.get(name) or {}
+        if not m.get("exclusive"):
+            return True
+        used = sum(chat_model_gb(x) for n, x in llms.items() if n != name and
+                   self.state(n)["state"] in ("starting", "downloading", "loading", "ready"))
+        return used + chat_model_gb(m) + gpu_memory_rule()[0] <= self.vram()
 
     def _req(self, method, path, body=None, stream=False, timeout=60):
         r = requests.request(method, OLLAMA_URL + path, json=body, stream=stream, timeout=timeout)
@@ -896,8 +926,9 @@ class ChatModels:
         for name, m in CFG.get("llms", {}).items():
             if m["source"] in running:
                 self.state(name).update(state="ready", progress="", error=None)
-                if m.get("exclusive"):
-                    self.exclusive = name
+        for name, m in CFG.get("llms", {}).items():
+            if m["source"] in running and not self.fits(name):
+                self.exclusive = name
 
     def ensure_server(self, st):
         with self.lock:
@@ -945,7 +976,7 @@ class ChatModels:
         st = self.state(name)
         try:
             self.ensure_server(st)
-            if m.get("exclusive"):
+            if not self.fits(name):
                 self.exclusive = name
                 st["progress"] = "freeing the GPU"
                 for n in others:
@@ -999,7 +1030,7 @@ class ChatModels:
             j = self.jobs[job]
             try:
                 if self.state(name)["state"] != "ready":
-                    if m.get("exclusive"):
+                    if not self.fits(name):
                         raise RuntimeError(f"Start {name} first.")
                     j["status"] = "loading model"
                     self.start(name, wait=True)

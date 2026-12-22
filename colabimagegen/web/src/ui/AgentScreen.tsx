@@ -79,7 +79,7 @@ export function AgentScreen() {
       <div className="col" style={{ padding: "6px 12px" }}>
         <div className="row nowrap">
           <div className="grow"><Picker label="Agent model" value={brain} options={names} disabled={thinking}
-            text={(n) => { const m = llms.find((x) => x.name === n); return m ? `${n}${m.role === "prompt" ? " (runs beside pictures)" : " (whole GPU)"}` : n; }}
+            text={(n) => { const m = llms.find((x) => x.name === n); return m ? `${n}${m.exclusive ? " (whole GPU)" : " (runs beside pictures)"}` : n; }}
             onPick={(n) => { setModel(n); localStorage.setItem(MODEL_KEY, n); }} /></div>
           <IconBtn icon={FolderOpen} label="Agent chats" onClick={showList} />
           <IconBtn icon={MessageSquarePlus} label="New chat" disabled={thinking || !chat} onClick={fresh} />

@@ -101,7 +101,7 @@ fun AgentScreen(vm: AppViewModel) {
                 Box(Modifier.weight(1f)) {
                     Picker("Agent model", brain ?: "", llms.map { it.name }, enabled = !thinking, text = { n ->
                         val m = llms.firstOrNull { it.name == n }
-                        if (m == null) n else n + if (m.role == "prompt") " (beside pictures)" else " (whole GPU)"
+                        if (m == null) n else n + if (m.exclusive) " (whole GPU)" else " (beside pictures)"
                     }) { vm.setAgentModelTo(it) }
                 }
                 IconButton({ open = true; vm.loadAgentChats() }) { Icon(Icons.Outlined.FolderOpen, "Agent chats") }
