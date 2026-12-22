@@ -2529,7 +2529,7 @@ def _wf_others_busy(wid):
 # models and LoRAs, runs workflows (stories, picture and clip sets), searches and rates the gallery, fills albums.
 # Its rules are in builtin_agent_rules.py (see agent.py). One turn runs at a time; chats are kept on disk.
 AGENT_CHATS = jsonstore.JsonList(DATA / "agent_chats.json")
-ONCE_TOOLS = {"run_workflow", "run_saved_workflow", "add_to_draft", "cancel_workflow", "add_to_album", "rate",
+ONCE_TOOLS = {"run_workflow", "run_saved_workflow", "start_now", "add_to_draft", "cancel_workflow", "add_to_album", "rate",
               "stop_gpu"}  # tools that change something: an identical call is not run again
 AGENT_CTX = 32768  # tokens: the tool list, history and results of long workflow requests need the room
 AGENT_RUN = {}  # chat id -> {"cancel": bool} while a turn runs
@@ -2703,6 +2703,21 @@ def _agent_story_ideas(v):
 STORY_WORDS = re.compile(r"\bstor(?:y|ies)\b|ιστορ", re.I)
 
 
+def _wf_print(stories, images):
+    """What a run will make: its story ideas and sets (prompt, model, album, count), to spot the same run twice."""
+    return json.dumps([[str(t.get("text") if isinstance(t, dict) else t) for t in stories or []],
+                       [[x.get("prompt"), x.get("model"), x.get("album"), x.get("count")] for x in images or []]])
+
+
+def _wf_not_twice(body):
+    p = _wf_print(body.get("stories"), body.get("images"))
+    for w in WORKFLOWS.values():
+        if w["status"] in WF_ACTIVE and _wf_print(w.get("stories"), w.get("images")) == p:
+            raise ValueError(f"Nothing started: run {w['id']} ({w['status']}) already has exactly these stories and "
+                             "sets. To start it now if it is set for later, call start_now {id}; otherwise reply "
+                             "to the owner.")
+
+
 def _agent_workflow_body(args, mode, ctx, saved=False):
     if not saved and _agent_story_ideas(args.get("stories")) and not STORY_WORDS.search(ctx.get("owner_text") or ""):
         raise ValueError("Nothing started. The owner did not ask for stories: \"stories\" writes text stories, not "
@@ -2772,7 +2787,22 @@ def _agent_tool(action, args, ctx):
     if action == "list_albums":
         return [{"name": a["name"], "count": a.get("count", 0)} for a in ALBUMS.listing()]
     if action == "run_workflow":
-        return _agent_started(_start_workflow(_agent_workflow_body(args, mode, ctx), source="agent"), ctx)
+        if args.get("id"):
+            raise ValueError(f"Nothing started: run_workflow always makes a NEW run and cannot change run "
+                             f"{args['id']}. To start a run set for later now, call start_now {{id}}; to stop one, "
+                             "cancel_workflow {id}.")
+        body = _agent_workflow_body(args, mode, ctx)
+        _wf_not_twice(body)
+        return _agent_started(_start_workflow(body, source="agent"), ctx)
+    if action == "start_now":
+        w = WORKFLOWS.get(str(args.get("id") or ""))
+        if not w:
+            raise LookupError("No run with that id: see workflow_status.")
+        if w["status"] != "scheduled":
+            return {"id": w["id"], "status": w["status"], "note": "It is not set for later, so nothing changed."}
+        w["at"] = time.time()  # its waiting loop starts it within a few seconds
+        _save_workflows()
+        return {"id": w["id"], "status": "starting now (it waits its turn if another run is going)"}
     if action == "add_to_draft":
         stories = _agent_story_ideas(args.get("stories"))
         fixed, notes = _agent_fix_sets(args.get("sets"), mode)

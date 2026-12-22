@@ -46,5 +46,35 @@ class AgentLoras(unittest.TestCase):
         self.assertEqual(len(app._agent_workflow_body({"stories": ["a"]}, "sex", ctx, saved=True)["stories"]), 1)
 
 
+class AgentRunsOnce(unittest.TestCase):
+    def setUp(self):
+        self.saved = dict(app.WORKFLOWS)
+        app.WORKFLOWS.clear()
+        app.WORKFLOWS["w1"] = {"id": "w1", "status": "scheduled", "at": 9e12, "stories": [{"text": "two friends"}],
+                               "images": [{"prompt": "p", "model": "m", "album": "A", "count": 2}]}
+        p = mock.patch.object(app, "_save_workflows")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        app.WORKFLOWS.clear()
+        app.WORKFLOWS.update(self.saved)
+
+    def test_same_run_refused(self):
+        with self.assertRaises(ValueError) as e:
+            app._wf_not_twice({"stories": ["two friends"], "images": [{"prompt": "p", "model": "m", "album": "A", "count": 2}]})
+        self.assertIn("w1", str(e.exception))
+        app._wf_not_twice({"stories": ["two friends"], "images": []})  # different: fine
+
+    def test_id_refused_and_start_now(self):
+        ctx = {"gpu": "L4", "length": "short", "mode": "sex"}
+        with self.assertRaises(ValueError) as e:
+            app._agent_tool("run_workflow", {"id": "w1", "sets": []}, ctx)
+        self.assertIn("start_now", str(e.exception))
+        r = app._agent_tool("start_now", {"id": "w1"}, ctx)
+        self.assertIn("starting now", r["status"])
+        self.assertLess(app.WORKFLOWS["w1"]["at"], 9e12)
+
+
 if __name__ == "__main__":
     unittest.main()
