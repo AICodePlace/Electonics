@@ -90,6 +90,38 @@
       "size_gb": 7.5,
       "title": "Rocinante-X 12B: lighter and faster roleplay model."
     },
+    "broken-tutu-24b": {
+      "source": "hf.co/mradermacher/Broken-Tutu-24B-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 14.3,
+      "title": "Broken Tutu 24B (ReadyArt): explicit dark roleplay, a blend of Forgotten-Safeword, Omega, BlackSheep and Cydonia. Uses the whole GPU."
+    },
+    "forgotten-abomination-24b": {
+      "source": "hf.co/mradermacher/Forgotten-Abomination-24B-v4.0-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 14.3,
+      "title": "Forgotten Abomination 24B v4.0 (ReadyArt): darker relative of Forgotten-Safeword. Uses the whole GPU."
+    },
+    "omega-directive-24b": {
+      "source": "hf.co/mradermacher/MS3.2-The-Omega-Directive-24B-Unslop-v2.0-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 14.3,
+      "title": "The Omega Directive 24B Unslop v2.0 (ReadyArt): explicit roleplay with fewer stock phrases. Uses the whole GPU."
+    },
+    "wayfarer-12b": {
+      "source": "hf.co/LatitudeGames/Wayfarer-12B-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 7.5,
+      "title": "Wayfarer 12B (Latitude): adventure roleplay with real danger and consequences; also fits a T4."
+    },
     "qwen35-9b-prompt": {
       "source": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF:Q4_K_M",
       "role": "prompt",
