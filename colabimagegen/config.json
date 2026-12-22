@@ -122,6 +122,14 @@
       "size_gb": 7.5,
       "title": "Wayfarer 12B (Latitude): adventure roleplay with real danger and consequences; also fits a T4."
     },
+    "mag-mell-12b": {
+      "source": "hf.co/inflatebot/MN-12B-Mag-Mell-R1-GGUF:Q4_K_M",
+      "role": "chat",
+      "exclusive": true,
+      "ctx": 16384,
+      "size_gb": 7.5,
+      "title": "Mag-Mell 12B R1: popular fast roleplay model with lively writing; also fits a T4."
+    },
     "qwen35-9b-prompt": {
       "source": "hf.co/mradermacher/Huihui-Qwen3.5-9B-abliterated-GGUF:Q4_K_M",
       "role": "prompt",
