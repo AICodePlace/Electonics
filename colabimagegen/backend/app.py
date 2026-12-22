@@ -2755,13 +2755,20 @@ def _agent_model(want):
     return next((n for n, m in llms.items() if m["role"] == "prompt"), None) or next(iter(llms), None)
 
 
+AGENT_MODE_NOTES = {  # what a mode means, for the agent (its own rules are in builtin_agent_rules.py)
+    "hentai": " (adult anime and manga art: only the hentai models and LoRAs listed are used; describe the sets in "
+              "anime terms; every character is an adult with an adult body, never young-looking; the server adds "
+              "adult tags and youth terms in the negative prompt to every picture)",
+}
+
+
 def _agent_context(mode, tz=None):
     albums = ", ".join(f"{a['name']} ({a.get('count', 0)})" for a in ALBUMS.listing()[:40]) or "none"
     active = sorted((w for w in WORKFLOWS.values() if w["status"] in WF_ACTIVE), key=lambda w: w["created"])
     running = active[0] if active else None
     return (f"- The owner's time now: {agent.owner_time(None, tz, '%Y-%m-%d %H:%M (%A)')}"
             f"{' (' + tz + ')' if agent.zone(tz) else ''}. Work starts now unless the owner asks for a later time.\n"
-            f"- Mode: {mode}\n"
+            f"- Mode: {mode}{AGENT_MODE_NOTES.get(mode, '')}\n"
             f"- GPU: {B.state}{' ' + B.gpu if B.gpu and B.state != 'off' else ''}\n"
             f"- Image models (use these names exactly): "
             f"{', '.join(m['name'] + ' [' + family_of(m) + ']' for m in _agent_models(mode, False))}\n"
