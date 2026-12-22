@@ -6,13 +6,14 @@ export class ApiError extends Error {
   constructor(public code: number, message: string) { super(message); }
 }
 
-export const MODES = ["sex", "bdsm", "horror", "god"] as const;
-export const CATEGORIES = ["sex", "bdsm", "horror", "any"];
+export const MODES = ["sex", "bdsm", "hentai", "god"] as const;
+export const CATEGORIES = ["sex", "bdsm", "hentai", "horror", "any"];
 export function modeLabel(m: string) {
-  return m === "bdsm" ? "BDSM" : m === "horror" ? "Horror" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
+  return m === "bdsm" ? "BDSM" : m === "hentai" ? "Hentai" : m === "horror" ? "Horror" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
 }
-/** Whether something of [category] shows in [mode]. */
+/** Whether something of [category] shows in [mode]. Hentai mode shows only hentai models and LoRAs. */
 export function inMode(category: string, mode: string | null) {
+  if (mode === "hentai") return category === "hentai";
   return mode == null || mode === "god" || category === "any" || category === mode;
 }
 export function familyLabel(f?: string | null) {

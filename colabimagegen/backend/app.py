@@ -549,6 +549,9 @@ def check_generate(params):
              for x in params.get("loras") or []]
     promptai.refuse_minors(str(params.get("prompt")))
     promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
+    model = next((m for m in CATALOG.listing()["models"] if m["name"] == params.get("model")), {})
+    if model.get("category") == "hentai" or any(loras[n].get("category") == "hentai" for n in names if n in loras):
+        params["prompt"], params["negative_prompt"] = promptai.hentai_guard(params.get("prompt"), params.get("negative_prompt"))
 
 
 # ------------------------------------------------------------ rules the owner can tune
@@ -4092,7 +4095,7 @@ def _clean_template(t):
     slots = {k: [str(v)[:200] for v in ((t.get("slots") or {}).get(k) or [])][:30] for k in story.slots_of(prompt)}
     out = {"name": name, "prompt": prompt, "slots": slots,
            "kind": t.get("kind") if t.get("kind") in ("image", "video") else "image",
-           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "horror", "god", "any") else "any"}
+           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "hentai", "horror", "god", "any") else "any"}
     for k in ("negative", "model", "size", "shape"):
         if t.get(k):
             out[k] = str(t[k])[:1000]

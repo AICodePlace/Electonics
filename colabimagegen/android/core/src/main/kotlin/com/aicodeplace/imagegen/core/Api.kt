@@ -27,13 +27,14 @@ fun loraMatches(name: String, keywords: List<String>, query: String): Boolean =
         .all { w -> name.lowercase().contains(w) || keywords.any { it.lowercase().contains(w) } }
 
 /** The app's modes: each shows its own LoRAs (plus the "any" ones) and has its own colours. */
-val MODES = listOf("sex", "bdsm", "horror", "god")
+val MODES = listOf("sex", "bdsm", "hentai", "god")
 /** The categories a model or LoRA can have: a mode, or "any" (every mode). God mode shows everything. */
-val CATEGORIES = listOf("sex", "bdsm", "horror", "any")
-fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "horror" -> "Horror"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
+val CATEGORIES = listOf("sex", "bdsm", "hentai", "horror", "any")
+fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "hentai" -> "Hentai"; "horror" -> "Horror"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
 
-/** Whether something of [category] shows in [mode]. */
-fun inMode(category: String, mode: String?) = mode == null || mode == "god" || category == "any" || category == mode
+/** Whether something of [category] shows in [mode]. Hentai mode shows only hentai models and LoRAs. */
+fun inMode(category: String, mode: String?) = if (mode == "hentai") category == "hentai" else
+    mode == null || mode == "god" || category == "any" || category == mode
 
 /** A model or LoRA being put on the GPU VM's disk: queued, downloading, done or error. */
 data class DownloadInfo(val state: String, val doneMb: Int = 0, val totalMb: Int? = null, val error: String? = null) {

@@ -39,6 +39,16 @@ private fun modeScheme(mode: String) = when (mode) {
         surfaceContainerHighest = Color(0xFF212125),
         outline = Color(0xFF36363B), outlineVariant = Color(0xFF27272B),
     )
+    "hentai" -> Dark.copy(
+        primary = Color(0xFFC58AF9), onPrimary = Color(0xFF1D0630),
+        primaryContainer = Color(0x29C58AF9), onPrimaryContainer = Color(0xFFF1E2FF),
+        background = Color(0xFF0D0A10), surface = Color(0xFF0D0A10),
+        surfaceVariant = Color(0xFF211B27), onSurfaceVariant = Color(0xFFABA1B5),
+        surfaceContainerLowest = Color(0xFF0D0A10), surfaceContainerLow = Color(0xFF15111A),
+        surfaceContainer = Color(0xFF15111A), surfaceContainerHigh = Color(0xFF1B1620),
+        surfaceContainerHighest = Color(0xFF231D2A),
+        outline = Color(0xFF3A3142), outlineVariant = Color(0xFF2A2330),
+    )
     "horror" -> Dark.copy(
         primary = Color(0xFFF5904A), onPrimary = Color(0xFF2A0D00),
         primaryContainer = Color(0x29F5904A), onPrimaryContainer = Color(0xFFFFE8D6),

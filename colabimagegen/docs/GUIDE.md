@@ -48,12 +48,20 @@ The server talks to the VM only through `colab exec` calls. The VM never needs a
 
 Everything here is the same in the Android app and the web app (`https://<your server>/app/`).
 
-The **mode switch** at the top (Sex · BDSM · Horror · God) decides several things:
+The **mode switch** at the top (Sex · BDSM · Hentai · God) decides several things:
 - which models and LoRAs are listed: each has a `category`;
 - what Prompt AI writes;
 - the colours: purple, black, dark red, black and gold.
 
 God mode lists everything, and adds Multi to Create's switch.
+
+**Hentai** mode is adult anime art. It lists only models and LoRAs of category `hentai` (not the `any` ones, which are
+made for photo-real models), and it has the same refusals as Sex mode plus the minors list and the adults rule. Its
+rules are in `backend/builtin_hentai_rules.py` (the owner may edit it on the server; it is re-read when saved):
+Prompt AI's instructions for the mode, and the `PREFIX`, `POSITIVE` and `NEGATIVE` texts that every picture made in
+Hentai mode, or with a hentai model or LoRA, gets: the final prompt is PREFIX, the prompt, POSITIVE (adult tags), and
+the final negative prompt is the negative prompt, NEGATIVE (youth terms and quality faults). Horror is no longer in
+the switch; horror models and LoRAs stay in the catalog.
 
 | tab | what it does |
 |---|---|
@@ -82,7 +90,7 @@ Each catalog entry has:
 - a **source**: a Hugging Face repo, a link, `civitai:<version id>` or a civitai.red link;
 - an **arch**: `sdxl`, `sd15` or `wan5b`;
 - a **family**: `sdxl`, `pony`, `illustrious`, `sd15`, `wan5b` or `any`;
-- a **category**: `sex`, `bdsm`, `horror` or `any`;
+- a **category**: `sex`, `bdsm`, `hentai`, `horror` or `any`;
 - for LoRAs, a **weight** and **keywords** (trigger words).
 
 The app only offers a LoRA with a model of the same family. Family `any` fits every image model.

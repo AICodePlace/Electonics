@@ -63,7 +63,7 @@ import kotlinx.coroutines.delay
 /** Seconds per training step at 1024 px, by GPU (rough). */
 private val SEC_PER_STEP = mapOf("T4" to 3.0, "L4" to 1.3, "A100" to 0.7, "A100-80" to 0.7)
 private val STRENGTHS = listOf("quick" to "Quick", "normal" to "Normal", "strong" to "Strong")
-private val CATEGORIES = listOf("sex" to "Sex", "bdsm" to "BDSM", "horror" to "Horror", "any" to "Any")
+private val CATEGORIES = listOf("sex" to "Sex", "bdsm" to "BDSM", "hentai" to "Hentai", "any" to "Any")
 
 private fun sdxlModels(s: ServerState?) = s?.models?.filterValues { it == "sdxl" }?.keys?.toList().orEmpty()
 

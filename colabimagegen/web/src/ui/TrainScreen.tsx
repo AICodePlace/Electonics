@@ -7,7 +7,7 @@ import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Picker, Progress, Spinn
 /** Seconds per training step at 1024 px, by GPU (rough, measured on similar setups). */
 const SEC_PER_STEP: Record<string, number> = { T4: 3.0, L4: 1.3, A100: 0.7, "A100-80": 0.7 };
 const STRENGTHS: [string, string][] = [["quick", "Quick"], ["normal", "Normal"], ["strong", "Strong"]];
-const CATEGORIES: [string, string][] = [["sex", "Sex"], ["bdsm", "BDSM"], ["horror", "Horror"], ["any", "Any"]];
+const CATEGORIES: [string, string][] = [["sex", "Sex"], ["bdsm", "BDSM"], ["hentai", "Hentai"], ["any", "Any"]];
 
 const sdxlModels = (s: ServerState | null) => (s ? Object.keys(s.models).filter((m) => s.models[m] === "sdxl") : []);
 

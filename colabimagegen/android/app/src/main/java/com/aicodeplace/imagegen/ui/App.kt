@@ -176,7 +176,7 @@ fun App(vm: AppViewModel) {
     vm.viewer?.let { (names, index) -> Viewer(vm, names, index) }
 }
 
-private val MODE_HINT = mapOf("sex" to "Adult content", "bdsm" to "Kink and bondage", "horror" to "Horror (no stories)", "god" to "Everything, plus Multi")
+private val MODE_HINT = mapOf("sex" to "Adult content", "bdsm" to "Kink and bondage", "hentai" to "Adult anime art", "god" to "Everything, plus Multi")
 
 /** The content mode, as a small menu in the header: it tints the app and picks the LoRAs and checks. */
 @Composable

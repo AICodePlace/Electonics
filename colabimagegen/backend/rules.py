@@ -34,7 +34,8 @@ LISTS = {
                                 "(real people, characters, school themes...)."),
 }
 TEXTS = {
-    "sex": "Prompt AI · Sex mode", "bdsm": "Prompt AI · BDSM mode", "horror": "Prompt AI · Horror mode",
+    "sex": "Prompt AI · Sex mode", "bdsm": "Prompt AI · BDSM mode", "hentai": "Prompt AI · Hentai mode",
+    "horror": "Prompt AI · Horror mode",
     "god": "Prompt AI · God mode", "story": "Story writer",
 }
 
@@ -126,7 +127,49 @@ def prompt_ai_text(mode):
     """Prompt AI's built-in instructions for a mode, then the owner's extra ones, then the adults rule."""
     ns = builtin()
     extra = text(mode)
-    return ns["PROMPT_AI"][mode] + (" " + extra if extra else "") + " " + ns["PROMPT_AI_ADULTS"]
+    base = hentai()["PROMPT_AI"] if mode == "hentai" else ns["PROMPT_AI"][mode]
+    return base + (" " + extra if extra else "") + " " + ns["PROMPT_AI_ADULTS"]
+
+
+# ---- Hentai mode: builtin_hentai_rules.py (next to this file), re-read when it changes like builtin_rules.py
+HENTAI_FILE = Path(__file__).with_name("builtin_hentai_rules.py")
+HENTAI_DEFAULT = {
+    "PROMPT_AI": "Hentai mode: explicit adult anime art, consenting adults only, every character an adult with an "
+                 "adult body. No violence, gore or non-consent.",
+    "PREFIX": "masterpiece, best quality",
+    "POSITIVE": "adult, mature female, mature male, adult proportions",
+    "NEGATIVE": "loli, shota, child, young, teen, underage, school uniform",
+}
+_hen = {"mtime": None, "checked": 0.0, "ns": None, "error": None}
+
+
+def hentai():
+    """{PROMPT_AI, PREFIX, POSITIVE, NEGATIVE} for Hentai mode; the last good version stays if the file has an error."""
+    with _bi_lock:
+        now = time.monotonic()
+        if _hen["ns"] is not None and now - _hen["checked"] < CHECK_EVERY:
+            return _hen["ns"]
+        _hen["checked"] = now
+        try:
+            mtime = HENTAI_FILE.stat().st_mtime
+        except OSError:
+            mtime = None
+        if mtime != _hen["mtime"] or _hen["ns"] is None:
+            _hen["mtime"] = mtime
+            try:
+                ns = {"__name__": "builtin_hentai_rules"}
+                if mtime is not None:
+                    exec(compile(HENTAI_FILE.read_text(), str(HENTAI_FILE), "exec"), ns)
+                out = {k: ns.get(k, v) for k, v in HENTAI_DEFAULT.items()}
+                if not all(isinstance(v, str) and v.strip() for v in out.values()):
+                    raise ValueError("PROMPT_AI, PREFIX, POSITIVE and NEGATIVE must be texts")
+                _hen.update(ns=out, error=None)
+            except Exception as e:
+                _hen["error"] = f"{type(e).__name__}: {e}"
+                log.error("builtin_hentai_rules.py not loaded: %s", _hen["error"])
+                if _hen["ns"] is None:
+                    _hen["ns"] = dict(HENTAI_DEFAULT)
+        return _hen["ns"]
 
 
 def story_text():
