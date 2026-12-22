@@ -22,6 +22,7 @@ class QueueTest(unittest.TestCase):
         app.B.stop = lambda msg="": self.stops.append(msg)
 
         def images(w, x):
+            x["status"] = "making"  # as _wf_images does
             self.order.append(x["album"])
             self.gate.wait(5)
             x["done"] = x["count"]
@@ -55,6 +56,45 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(app.WORKFLOWS[a["id"]]["status"], "done")
         self.assertEqual(self.order, ["A", "B"])
         self.assertEqual(len(self.stops), 1)  # only the last run stops the GPU, as the first started it
+
+
+    def test_pause_then_start_goes_on_with_the_rest(self):
+        a = app._start_workflow({"albums": ["A", "B"], "auto_gpu": False})
+        self.wait(lambda: self.order == ["A"])
+        app.pause_workflow(a["id"])
+        self.gate.set()
+        self.wait(lambda: app.WORKFLOWS[a["id"]]["status"] == "paused")
+        self.assertEqual([x["status"] for x in app.WORKFLOWS[a["id"]]["images"]], ["done", "waiting"])
+        self.assertEqual(self.stops, [])  # a pause leaves the GPU on
+        app.resume_workflow(a["id"])
+        self.wait(lambda: app.WORKFLOWS[a["id"]]["status"] == "done")
+        self.assertEqual(self.order, ["A", "B"])
+
+    def test_paused_waiting_run_keeps_its_place_and_sets_can_change(self):
+        a = app._start_workflow({"albums": ["A"], "auto_gpu": False})
+        b = app._start_workflow({"albums": ["B"], "auto_gpu": False})
+        app.pause_workflow(b["id"])
+        self.assertEqual(app.WORKFLOWS[b["id"]]["status"], "paused")
+        app._wf_clean = lambda body: ([], [dict(album=x["albums"][0], kind="image", count=1, prompt="p", loras=[], model="m")
+                                           for x in body["images"]])
+        app.edit_workflow_set(b["id"], 0, {"albums": ["B2"]})
+        self.assertEqual(app.WORKFLOWS[b["id"]]["images"][0]["album"], "B2")
+        with self.assertRaises(app.HTTPException):  # A has started: it can't change
+            app.edit_workflow_set(a["id"], 0, {"albums": ["X"]})
+        app.resume_workflow(b["id"])
+        self.gate.set()
+        self.wait(lambda: app.WORKFLOWS[b["id"]]["status"] == "done")
+        self.assertEqual(self.order, ["A", "B2"])
+
+    def test_rerun_makes_a_new_run(self):
+        self.gate.set()
+        a = app._start_workflow({"albums": ["A"], "auto_gpu": False})
+        self.wait(lambda: app.WORKFLOWS[a["id"]]["status"] == "done")
+        app._wf_clean = lambda body: ([], [dict(x, status=None) for x in body["images"]])
+        r = app.rerun_workflow(a["id"])
+        self.assertNotEqual(r["id"], a["id"])
+        self.wait(lambda: app.WORKFLOWS[r["id"]]["status"] == "done")
+        self.assertEqual(self.order, ["A", "A"])
 
 
 if __name__ == "__main__":

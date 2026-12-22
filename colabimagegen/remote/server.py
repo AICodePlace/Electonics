@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 8
+SERVER_VERSION = 9
 
 
 class Engine:
@@ -955,7 +955,11 @@ class ChatModels:
             raise RuntimeError("The chat runtime did not start (see ollama.log on the VM).")
 
     def _options(self, m, extra=None):
-        return {"num_ctx": int(m.get("ctx", 8192)), **(extra or {})}
+        o = {"num_ctx": int(m.get("ctx", 8192)), **(extra or {})}
+        vram = self.vram()
+        if m.get("role") == "prompt" and 0 < vram < 20:  # a T4: a long context does not fit beside the pictures
+            o["num_ctx"] = min(int(o["num_ctx"]), 8192)
+        return o
 
     def start(self, name, wait=False):
         m = self.spec(name)

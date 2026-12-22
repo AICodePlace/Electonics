@@ -1823,6 +1823,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshWorkflows()
     }
 
+    private fun wfAct(done: String?, f: (com.aicodeplace.imagegen.core.ApiClient) -> Unit) = viewModelScope.launch {
+        try { call { f(it) }; done?.let { say(it) } } catch (e: Exception) { say(errorText(e)) }
+        refreshWorkflows()
+    }
+    fun pauseWorkflow(r: com.aicodeplace.imagegen.core.WfRun) =
+        wfAct(if (r.running) "It pauses when the set it is on is done." else "Paused.") { it.pauseWorkflow(r.id) }
+    fun resumeWorkflow(id: String) = wfAct("Started.") { it.resumeWorkflow(id) }
+    fun rerunWorkflow(id: String) = wfAct("Added again as a new run.") { it.rerunWorkflow(id) }
+    fun editWorkflowSet(id: String, n: Int, set: com.aicodeplace.imagegen.core.WfImage, done: () -> Unit) =
+        wfAct("Set changed.") { it.editWorkflowSet(id, n, set); done() }
+
+    /** A run's sets (and story ideas) go into the Workflow list, to change and run as a new workflow. */
+    fun copyRunToNew(r: com.aicodeplace.imagegen.core.WfRun) {
+        val d = wfDraft ?: return
+        val st = r.storyTexts.filter { it.isNotBlank() }.joinToString("\n\n")
+        updateWorkflow(d.copy(images = d.images + r.sets, imagesOn = d.imagesOn || r.sets.isNotEmpty(),
+            stories = if (st.isEmpty()) d.stories else listOf(d.stories.trim(), st).filter { it.isNotEmpty() }.joinToString("\n\n"),
+            storiesOn = d.storiesOn || st.isNotEmpty()))
+        openWfView("build")
+        say("Copied ${r.sets.size} set${if (r.sets.size == 1) "" else "s"} into the Workflow list: change them, then Run.")
+    }
+
     // ------------------------------------------------------------ agent
     var agentChat by mutableStateOf<com.aicodeplace.imagegen.core.AgentChat?>(null)
         private set

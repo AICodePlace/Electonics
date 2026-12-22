@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, ListChecks, Pencil, Play, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
+import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, ListChecks, Pause, Pencil, Play, RotateCcw, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
 import { WfDraft, WfImage, WfRun, WfSaved, familyLabel, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
 import { A, call, errorText, say, useApp } from "../store";
 import { currentChatModel, currentPromptModel } from "../store";
@@ -102,6 +102,19 @@ export function WorkflowScreen() {
   };
 
   const cancel = (r: WfRun) => call((c) => c.cancelWorkflow(r.id)).then(() => loadRuns()).catch((e) => say(errorText(e)));
+  const act = (f: (c: NonNullable<typeof client>) => Promise<unknown>, done?: string) =>
+    call(f).then(() => { if (done) say(done); loadRuns(); }).catch((e) => say(errorText(e)));
+  const [runSet, setRunSet] = useState<{ run: WfRun; index: number } | null>(null);
+  /** Copy a run's sets (and stories) into the Workflow list, to change and run as a new workflow. */
+  const copyToNew = (r: WfRun) => {
+    if (!d) return;
+    const sets: WfImage[] = r.images.map((x) => ({ album: x.album, model: x.model, loras: x.loras, count: x.count, shape: x.shape, prompt: x.prompt, kind: x.kind, seconds: x.seconds || 3 }));
+    const st = r.stories.map((x) => x.text).join("\n\n");
+    update({ ...d, images: [...d.images, ...sets], images_on: d.images_on || sets.length > 0,
+             stories: st ? [d.stories.trim(), st].filter(Boolean).join("\n\n") : d.stories, stories_on: d.stories_on || !!st });
+    setView("build");
+    say(`Copied ${sets.length} set${sets.length === 1 ? "" : "s"} into the Workflow list: change them, then Run.`);
+  };
   const active = runs.filter(running);
   const tabs = (
     <div className="segmented" role="tablist">
@@ -114,7 +127,18 @@ export function WorkflowScreen() {
     <div className="page">
       {tabs}
       {!runs.length && <p className="body muted">Nothing has run yet. Make a list on the Workflow tab and press Run.</p>}
-      {runs.map((r) => <RunCard key={r.id} r={r} onCancel={() => cancel(r)} />)}
+      {runs.map((r) => <RunCard key={r.id} r={r} onCancel={() => cancel(r)}
+        onPause={() => act((c) => c.pauseWorkflow(r.id), r.status === "running" ? "It pauses when the set it is on is done." : "Paused.")}
+        onStart={() => act((c) => c.resumeWorkflow(r.id), "Started.")}
+        onRerun={() => act((c) => c.rerunWorkflow(r.id), "Added again as a new run.")}
+        onCopy={() => copyToNew(r)} onSet={(index) => setRunSet({ run: r, index })} />)}
+      {runSet && (() => {
+        const x = runSet.run.images[runSet.index];
+        const editable = x.status === "waiting" && ["running", "queued", "scheduled", "paused"].includes(runSet.run.status);
+        return <SetDialog item={{ album: x.album, model: x.model, loras: x.loras, count: x.count, shape: x.shape, prompt: x.prompt, kind: x.kind, seconds: x.seconds || 3 }}
+          readOnly={!editable} onClose={() => setRunSet(null)}
+          onSave={(n) => call((c) => c.editWorkflowSet(runSet.run.id, runSet.index, n)).then(() => { setRunSet(null); say("Set changed."); loadRuns(); }).catch((e) => say(errorText(e)))} />;
+      })()}
     </div>
   );
 
@@ -185,7 +209,7 @@ export function WorkflowScreen() {
   );
 }
 
-const STATUS: Record<string, string> = { scheduled: "Set for later", queued: "Waiting its turn", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
+const STATUS: Record<string, string> = { paused: "Paused", scheduled: "Set for later", queued: "Waiting its turn", waiting: "Waiting", planning: "Planning", writing: "Writing", making: "Making", done: "Done", error: "Failed", cancelled: "Cancelled" };
 
 /** All the sets together, e.g. "4/17 pictures · 0/2 clips · 5 sets". */
 function total(r: WfRun): string {
@@ -194,10 +218,17 @@ function total(r: WfRun): string {
   return [pc ? `${pd}/${pc} pictures` : "", vc ? `${vd}/${vc} clips` : "", `${r.images.length} sets`].filter(Boolean).join(" · ");
 }
 
-function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
-  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : r.status === "queued" ? "Waiting its turn (starts when the run before it ends)" : `${r.status === "done" ? "Done" : r.status === "cancelled" ? "Cancelled" : "Failed"} · ${new Date(r.created * 1000).toLocaleString()}`;
+function RunCard({ r, onCancel, onPause, onStart, onRerun, onCopy, onSet }: { r: WfRun; onCancel: () => void; onPause: () => void; onStart: () => void; onRerun: () => void; onCopy: () => void; onSet: (index: number) => void }) {
+  const title = r.status === "scheduled" ? `Starts ${r.at ? new Date(r.at * 1000).toLocaleString() : "later"}` : r.status === "running" ? "Running" : r.status === "queued" ? "Waiting its turn (starts when the run before it ends)" : r.status === "paused" ? "Paused" : `${r.status === "done" ? "Done" : r.status === "cancelled" ? "Cancelled" : "Failed"} · ${new Date(r.created * 1000).toLocaleString()}`;
+  const live = running(r) || r.status === "paused";
   return (
-    <Card title={title} icon={Workflow} action={running(r) ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
+    <Card title={title} icon={Workflow} action={live ? <Btn kind="text" icon={Square} onClick={onCancel}>Cancel</Btn> : undefined}>
+      <div className="row" style={{ flexWrap: "wrap", gap: 4 }}>
+        {running(r) && <Btn kind="text" icon={Pause} onClick={onPause}>Pause</Btn>}
+        {(r.status === "paused" || r.status === "scheduled") && <Btn kind="text" icon={Play} onClick={onStart}>{r.status === "scheduled" ? "Start now" : "Start"}</Btn>}
+        <Btn kind="text" icon={RotateCcw} onClick={onRerun}>Rerun</Btn>
+        <Btn kind="text" icon={Copy} onClick={onCopy}>Copy to new</Btn>
+      </div>
       {r.images.length > 1 && <p className="small"><b>{total(r)}</b></p>}
       {r.step && <p className="small muted">{r.step}</p>}
       {r.error && <p className="small error-text">{r.error}</p>}
@@ -210,7 +241,8 @@ function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
         </div>
       ))}
       {r.images.map((x, i) => (
-        <div key={"i" + i} className="wf-step">
+        <div key={"i" + i} className="wf-step" style={{ cursor: "pointer" }} role="button" tabIndex={0} title="See or change this set"
+          onClick={() => onSet(i)} onKeyDown={(e) => { if (e.key === "Enter") onSet(i); }}>
           <span className={"dot " + x.status} /><span className="grow ellipsis">{x.album}</span>
           <span className="small muted">{x.done}/{x.count} · {STATUS[x.status] ?? x.status}</span>
           {x.error && <span className="small error-text block">{x.error}</span>}
@@ -221,13 +253,13 @@ function RunCard({ r, onCancel }: { r: WfRun; onCancel: () => void }) {
 }
 
 /** Add or edit a picture set: album (one you have or a new one), model, LoRAs, how many, shape and what they show. */
-function SetDialog({ item, copy, onClose, onSave }: { item: WfImage; copy?: boolean; onClose: () => void; onSave: (x: WfImage) => void }) {
+function SetDialog({ item, copy, readOnly, onClose, onSave }: { item: WfImage; copy?: boolean; readOnly?: boolean; onClose: () => void; onSave: (x: WfImage) => void }) {
   const s = useApp((x) => x.state);
   const mode = useApp((x) => x.mode);
   const albums = useApp((x) => x.albums);
   const [x, setX] = useState<WfImage>(() => {
     const ms = s ? (item.kind === "video" ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
-    return { ...item, model: ms.includes(item.model) ? item.model : ms[0] || "" };
+    return { ...item, model: ms.includes(item.model) || readOnly ? item.model : ms[0] || "" };
   });
   const video = x.kind === "video";
   const models = s ? (video ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
@@ -245,7 +277,7 @@ function SetDialog({ item, copy, onClose, onSave }: { item: WfImage; copy?: bool
   const ok = x.album.trim() && x.model && x.prompt.trim() && x.count >= 1;
   const NEW = "\u0000new";
   return (
-    <Dialog title={copy ? "Copy of set: change it, then Save" : item.prompt ? "Edit set" : "Add set"} wide onClose={onClose} actions={<>
+    <Dialog title={readOnly ? "Set (it has started, so it can't be changed)" : copy ? "Copy of set: change it, then Save" : item.prompt ? "Edit set" : "Add set"} wide onClose={onClose} actions={readOnly ? <Btn kind="text" onClick={onClose}>Close</Btn> : <>
       <Btn kind="text" onClick={onClose}>Cancel</Btn>
       <Btn disabled={!ok} onClick={() => onSave({ ...x, album: x.album.trim(), prompt: x.prompt.trim(), loras: x.loras.filter((l) => loras.some((k) => k.name === l.name)) })}>{copy ? "Add as new set" : "Save"}</Btn>
     </>}>

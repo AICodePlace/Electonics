@@ -2350,7 +2350,7 @@ def _start_workflow(body, source=None):
     if not at:
         _wf_take_turn(w)
     for old in sorted(WORKFLOWS, key=lambda k: WORKFLOWS[k]["created"])[:-10]:
-        if WORKFLOWS[old]["status"] not in WF_ACTIVE:
+        if WORKFLOWS[old]["status"] not in WF_ACTIVE + ("paused",):
             WORKFLOWS.pop(old, None)
     _save_workflows()
     threading.Thread(target=_run_workflow, args=(wid,), daemon=True).start()
@@ -2384,6 +2384,8 @@ def cancel_workflow(wid: str):
     if not w:
         raise HTTPException(404, "Unknown workflow.")
     w["cancel"] = True
+    if w["status"] == "paused":
+        w["status"] = "queued"  # cancelled just below, with its sets
     for s in STORIES.values():  # the story or picture set it is on stops too
         if s["id"] in {x["story_id"] for x in w["stories"]} and s["status"] in ("waiting", "starting", "writing"):
             s["cancel"] = True
@@ -2395,6 +2397,92 @@ def cancel_workflow(wid: str):
         for x in w["stories"] + w["images"]:
             x["status"] = "cancelled"
         _save_workflows()
+    return _wf_view(w)
+
+
+@app.post("/api/workflow/{wid}/pause", dependencies=[Depends(auth)])
+def pause_workflow(wid: str):
+    """A running run stops after the set it is on (that set finishes); a waiting run steps out of the queue.
+    POST /start goes on with the sets not done, in the same place in the queue."""
+    w = WORKFLOWS.get(wid)
+    if not w:
+        raise HTTPException(404, "Unknown workflow.")
+    if w["status"] in ("queued", "scheduled"):
+        w.update(status="paused", step="paused")
+        _save_workflows()
+    elif w["status"] == "running":
+        w["pause"] = True
+        w["step"] = (w.get("step") or "") + " · pausing after this set"
+    else:
+        raise HTTPException(409, "Only a running or waiting workflow can be paused.")
+    return _wf_view(w)
+
+
+@app.post("/api/workflow/{wid}/start", dependencies=[Depends(auth)])
+def resume_workflow(wid: str):
+    """Goes on with a paused run (its sets not done yet), or starts a run set for later now."""
+    w = WORKFLOWS.get(wid)
+    if not w:
+        raise HTTPException(404, "Unknown workflow.")
+    if w["status"] == "scheduled":
+        w["at"] = time.time()
+    elif w["status"] == "paused":
+        w["pause"] = False
+        if not any(x["status"] == "waiting" for x in w["stories"] + w["images"]):
+            raise HTTPException(409, "Nothing is left to make in this workflow: use Rerun.")
+        w.update(status="queued", step="", cancel=False, queued_at=w.get("queued_at") or w["created"])
+        _save_workflows()
+        threading.Thread(target=_run_workflow, args=(wid,), daemon=True).start()
+    elif w["status"] == "running" and w.get("pause"):
+        w["pause"] = False  # changed its mind before the set ended
+        w["step"] = (w.get("step") or "").replace(" · pausing after this set", "")
+    else:
+        raise HTTPException(409, "This workflow is not paused or set for later.")
+    return _wf_view(w)
+
+
+@app.post("/api/workflow/{wid}/rerun", dependencies=[Depends(auth)])
+def rerun_workflow(wid: str):
+    """The same stories and sets again, as a new run (it waits its turn)."""
+    w = WORKFLOWS.get(wid)
+    if not w:
+        raise HTTPException(404, "Unknown workflow.")
+    keys = ("album", "model", "loras", "count", "shape", "prompt", "kind", "seconds")
+    body = {"stories": [x["text"] for x in w["stories"]],
+            "images": [{k: x.get(k) for k in keys} for x in w["images"]],
+            **{k: w.get(k) for k in ("auto_gpu", "gpu", "mode", "length", "story_model", "prompt_model",
+                                     "story_cover", "story_pictures")}}
+    if not body["auto_gpu"] and B.state != "ready":
+        body["auto_gpu"] = True
+    return _start_workflow(body, source=w.get("source"))
+
+
+@app.put("/api/workflow/{wid}/sets/{n}", dependencies=[Depends(auth)])
+def edit_workflow_set(wid: str, n: int, body: dict = Body(...)):
+    """{album, model, loras, count, shape, prompt, kind, seconds}: changes a picture set that has not started yet."""
+    w = WORKFLOWS.get(wid)
+    if not w:
+        raise HTTPException(404, "Unknown workflow.")
+    if not 0 <= n < len(w["images"]):
+        raise HTTPException(404, "Unknown set.")
+    x = w["images"][n]
+    if x["status"] != "waiting" or w["status"] not in WF_ACTIVE + ("paused",):
+        raise HTTPException(409, "Only a set that has not started yet can be changed.")
+    _, images = _wf_clean({"images": [body]})
+    it = images[0]
+    if w.get("source") == "agent":
+        try:
+            it["real_person"] = agent.check_set(it["prompt"] + " " + it["album"], [l["name"] for l in it["loras"]])
+        except promptai.PromptAIError as e:
+            raise HTTPException(400, str(e))
+    try:
+        promptai.candidates(_wf_ideas(it)[0], it["kind"], CATALOG.listing(), w["mode"])
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    if x["status"] != "waiting":
+        raise HTTPException(409, "This set has just started.")
+    x.update(it)
+    _save_workflows()
     return _wf_view(w)
 
 
@@ -2512,12 +2600,18 @@ def _run_workflow(wid):
         return
     saver = threading.Thread(target=_wf_autosave, args=(w,), daemon=True)
     saver.start()
+    paused = False
     try:
         for kind, run in (("stories", _wf_story), ("images", _wf_images)):
             for n, x in enumerate(w[kind], 1):
+                if x["status"] != "waiting":  # done before a pause
+                    continue
                 if w["cancel"]:
                     x["status"] = "cancelled"
                     continue
+                if w.get("pause"):
+                    paused = True
+                    break
                 w["step"] = f"{'story' if kind == 'stories' else 'picture set'} {n} of {len(w[kind])}"
                 try:
                     _wf_gpu(w)
@@ -2530,43 +2624,54 @@ def _run_workflow(wid):
                     x.update(status="cancelled" if w["cancel"] else "error",
                              error=None if w["cancel"] else str(e)[:300])
                 B.last_activity = time.time()
-        w["status"] = "cancelled" if w["cancel"] else "done"
+            if paused:
+                break
+        w["status"] = "cancelled" if w["cancel"] else "paused" if paused else "done"
     except Exception as e:
         traceback.print_exc()
         w.update(status="error", error=str(e)[:300])
     finally:
-        # The agent's workflows stop only a GPU they started themselves (the owner may have started it for more).
-        mine = w.get("source") != "agent" or w.get("started_gpu")
-        nxt = min((x for x in WORKFLOWS.values() if x["status"] == "queued" and x is not w),
-                  key=lambda x: x.get("queued_at") or x["created"], default=None)
-        if nxt is not None:  # the next run goes on on this GPU, and stops it at its end if this run would have
-            if w["auto_gpu"] and mine:
-                nxt["started_gpu"] = True
-                nxt["auto_gpu"] = True
-        elif w["auto_gpu"] and mine and B.state in ("ready", "starting") and not _wf_others_busy(wid):
-            w["step"] = "stopping the GPU"
-            B.stop("The workflow is finished.")
-        w["step"] = ""
-        _save_workflows()
-        try:  # the owner's auto-album rules: this run's new pictures go into their albums
-            if AUTO_ALBUMS.get()["enabled"]:
-                new = set()
-                for x in w["images"]:
-                    if x.get("album_id"):
-                        try:
-                            new |= set(ALBUMS.members(x["album_id"]))
-                        except LookupError:
-                            pass
-                new = [n for n in new if (IMAGES / n).is_file() and (IMAGES / n).stat().st_mtime >= w["created"] - 5]
-                if new:
-                    added = {k: v for k, v in auto_sort(new).items() if v}
-                    if added:
-                        event("info", "job", "Auto albums: " + ", ".join(f"{k} +{v}" for k, v in added.items()))
-        except Exception:
-            traceback.print_exc()
-        made = sum(x["done"] for x in w["images"])
-        event("info", "job", f"Workflow {w['status']}: {sum(x['status'] == 'done' for x in w['stories'])} stories, "
-                             f"{made} pictures")
+        if w["status"] == "paused":  # the GPU stays on (auto-stop still applies); the next run may go on
+            w.update(pause=False, step="paused")
+            _save_workflows()
+            event("info", "job", "Workflow paused")
+        else:
+            _wf_finish(w, wid)
+
+
+def _wf_finish(w, wid):
+    # The agent's workflows stop only a GPU they started themselves (the owner may have started it for more).
+    mine = w.get("source") != "agent" or w.get("started_gpu")
+    nxt = min((x for x in WORKFLOWS.values() if x["status"] == "queued" and x is not w),
+              key=lambda x: x.get("queued_at") or x["created"], default=None)
+    if nxt is not None:  # the next run goes on on this GPU, and stops it at its end if this run would have
+        if w["auto_gpu"] and mine:
+            nxt["started_gpu"] = True
+            nxt["auto_gpu"] = True
+    elif w["auto_gpu"] and mine and B.state in ("ready", "starting") and not _wf_others_busy(wid):
+        w["step"] = "stopping the GPU"
+        B.stop("The workflow is finished.")
+    w["step"] = ""
+    _save_workflows()
+    try:  # the owner's auto-album rules: this run's new pictures go into their albums
+        if AUTO_ALBUMS.get()["enabled"]:
+            new = set()
+            for x in w["images"]:
+                if x.get("album_id"):
+                    try:
+                        new |= set(ALBUMS.members(x["album_id"]))
+                    except LookupError:
+                        pass
+            new = [n for n in new if (IMAGES / n).is_file() and (IMAGES / n).stat().st_mtime >= w["created"] - 5]
+            if new:
+                added = {k: v for k, v in auto_sort(new).items() if v}
+                if added:
+                    event("info", "job", "Auto albums: " + ", ".join(f"{k} +{v}" for k, v in added.items()))
+    except Exception:
+        traceback.print_exc()
+    made = sum(x["done"] for x in w["images"])
+    event("info", "job", f"Workflow {w['status']}: {sum(x['status'] == 'done' for x in w['stories'])} stories, "
+                         f"{made} pictures")
 
 
 def _wf_autosave(w):

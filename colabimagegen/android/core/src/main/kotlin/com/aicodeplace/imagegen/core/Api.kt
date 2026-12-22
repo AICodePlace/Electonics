@@ -1097,6 +1097,10 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun agentCancel(id: String) { request("POST", "/api/agent/${enc(id)}/cancel", JSONObject()) }
     fun agentDelete(id: String) { request("DELETE", "/api/agent/${enc(id)}") }
     fun cancelWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/cancel") }
+    fun pauseWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/pause") }
+    fun resumeWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/start") }
+    fun rerunWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/rerun") }
+    fun editWorkflowSet(id: String, n: Int, set: WfImage) { request("PUT", "/api/workflow/${enc(id)}/sets/$n", set.toJson()) }
 
     /** Role-play characters for the Chat tab, shared with the web app: {id, name, persona, scenario, greeting, userName}. */
     fun roleplayList(): List<JSONObject> = request("GET", "/api/roleplay").optJSONArray("roleplay")?.let { a ->
@@ -1306,12 +1310,17 @@ data class WfRun(val id: String, val status: String, val step: String, val error
                  /** For a run set for later: when it starts (seconds since 1970). */
                  val at: Double? = null,
                  /** When it was made (seconds since 1970). */
-                 val created: Double = 0.0) {
+                 val created: Double = 0.0,
+                 /** The picture sets in full (album, model, LoRAs, what they show), to see, change or copy. */
+                 val sets: List<WfImage> = emptyList(),
+                 /** The story ideas as written. */
+                 val storyTexts: List<String> = emptyList()) {
     val running get() = status == "running"
     val scheduled get() = status == "scheduled"
     /** Waiting its turn: it starts by itself when the run before it ends. */
     val queued get() = status == "queued"
     val active get() = running || queued || scheduled
+    val paused get() = status == "paused"
 
     companion object {
         private fun JSONObject.err() = optString("error").takeIf { it.isNotBlank() && it != "null" }
@@ -1323,7 +1332,9 @@ data class WfRun(val id: String, val status: String, val step: String, val error
                 WfStep(it.optString("album"), it.optString("status"), it.err(), it.optInt("done"), it.optInt("count"),
                     video = it.optString("kind") == "video") } } ?: emptyList(),
             if (o.isNull("at")) null else o.optDouble("at").takeIf { !it.isNaN() },
-            o.optDouble("created", 0.0).takeIf { !it.isNaN() } ?: 0.0)
+            o.optDouble("created", 0.0).takeIf { !it.isNaN() } ?: 0.0,
+            o.optJSONArray("images")?.let { a -> (0 until a.length()).map { WfImage.parse(a.getJSONObject(it)) } } ?: emptyList(),
+            o.optJSONArray("stories")?.let { a -> (0 until a.length()).map { a.getJSONObject(it).optString("text") } } ?: emptyList())
     }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AccountTree
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Replay
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -105,6 +108,7 @@ fun WorkflowScreen(vm: AppViewModel) {
         return
     }
     var editing by remember { mutableStateOf<Pair<Int, WfImage>?>(null) }
+    var runSet by remember { mutableStateOf<Pair<WfRun, Int>?>(null) }
     var copying by remember { mutableStateOf(false) }
     var lists by remember { mutableStateOf(false) }
     var later by remember { mutableStateOf(false) }
@@ -148,7 +152,8 @@ fun WorkflowScreen(vm: AppViewModel) {
         ) {
             if (vm.wfRuns.isEmpty()) Text("No workflow has run yet. Build one in the Workflow tab, then Run.",
                 Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            vm.wfRuns.forEach { r -> RunCard(r) { vm.cancelWorkflow(r.id) } }
+            vm.wfRuns.forEach { r -> RunCard(r, { vm.cancelWorkflow(r.id) }, { vm.pauseWorkflow(r) }, { vm.resumeWorkflow(r.id) },
+                { vm.rerunWorkflow(r.id) }, { vm.copyRunToNew(r) }) { i -> runSet = r to i } }
         }
     } else
     Column(
@@ -251,6 +256,13 @@ fun WorkflowScreen(vm: AppViewModel) {
     }
     }
 
+    runSet?.let { (r, i) ->
+        val item = r.sets.getOrNull(i)
+        val editable = r.images.getOrNull(i)?.status == "waiting" && (r.active || r.paused)
+        if (item != null) SetDialog(vm, item, false, { runSet = null }, readOnly = !editable) { n ->
+            vm.editWorkflowSet(r.id, i, n) { runSet = null }
+        }
+    }
     if (lists) SavedDialog(vm, { lists = false }) { x -> vm.updateWorkflow(x); lists = false; vm.say("Loaded: change it as you like, then Run.") }
     editing?.let { (index, item) ->
         SetDialog(vm, item, copying, { editing = null }) { it2 ->
@@ -264,16 +276,25 @@ fun WorkflowScreen(vm: AppViewModel) {
     }
 }
 
-private val STATUS = mapOf("scheduled" to "Set for later", "queued" to "Waiting its turn", "waiting" to "Waiting", "planning" to "Planning", "writing" to "Writing", "making" to "Making",
+private val STATUS = mapOf("paused" to "Paused", "scheduled" to "Set for later", "queued" to "Waiting its turn", "waiting" to "Waiting", "planning" to "Planning", "writing" to "Writing", "making" to "Making",
     "done" to "Done", "error" to "Failed", "cancelled" to "Cancelled")
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun RunCard(r: WfRun, onCancel: () -> Unit) {
+private fun RunCard(r: WfRun, onCancel: () -> Unit, onPause: () -> Unit, onStart: () -> Unit, onRerun: () -> Unit, onCopy: () -> Unit,
+                    onSet: (Int) -> Unit) {
     val title = when (r.status) { "scheduled" -> "Starts " + (r.at?.let { whenText((it * 1000).toLong()) } ?: "later"); "running" -> "Running"; "queued" -> "Waiting its turn"
+        "paused" -> "Paused"
         else -> (when (r.status) { "done" -> "Done"; "cancelled" -> "Cancelled"; else -> "Failed" }) +
             if (r.created > 0) " · " + whenText((r.created * 1000).toLong()) else "" }
     SectionCard(title, icon = Icons.Outlined.AccountTree,
-        action = { if (r.active) TextButton(onCancel) { IconLabel(Icons.Outlined.Stop, "Cancel") } }) {
+        action = { if (r.active || r.paused) TextButton(onCancel) { IconLabel(Icons.Outlined.Stop, "Cancel") } }) {
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (r.active) TextButton(onPause) { IconLabel(Icons.Outlined.Pause, "Pause") }
+            if (r.paused || r.scheduled) TextButton(onStart) { IconLabel(Icons.Outlined.PlayArrow, if (r.scheduled) "Start now" else "Start") }
+            TextButton(onRerun) { IconLabel(Icons.Outlined.Replay, "Rerun") }
+            TextButton(onCopy) { IconLabel(Icons.Outlined.ContentCopy, "Copy to new") }
+        }
         if (r.images.size > 1) {
             fun sum(v: Boolean) = r.images.filter { it.video == v }.let { l -> l.sumOf { it.done } to l.sumOf { it.count } }
             val (pd, pc) = sum(false); val (vd, vc) = sum(true)
@@ -283,7 +304,9 @@ private fun RunCard(r: WfRun, onCancel: () -> Unit) {
         if (r.step.isNotBlank()) Text(r.step, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         r.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         r.stories.forEach { StepRow(it, STATUS[it.status] ?: it.status) }
-        r.images.forEach { StepRow(it, "${it.done}/${it.count} · ${STATUS[it.status] ?: it.status}") }
+        r.images.forEachIndexed { i, it ->
+            Box(Modifier.clickable { onSet(i) }) { StepRow(it, "${it.done}/${it.count} · ${STATUS[it.status] ?: it.status}") }
+        }
     }
 }
 
@@ -304,10 +327,10 @@ private fun StepRow(x: WfStep, right: String) {
 
 /** Add or edit a picture set: album (one you have or a new one), model, LoRAs, how many, shape and what they show. */
 @Composable
-private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: () -> Unit, onSave: (WfImage) -> Unit) {
+private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: () -> Unit, readOnly: Boolean = false, onSave: (WfImage) -> Unit) {
     val s = vm.state
     fun modelsFor(video: Boolean) = (if (video) s?.videoModelsIn(vm.mode) else s?.imageModelsIn(vm.mode)).orEmpty()
-    var x by remember { mutableStateOf(modelsFor(item.video).let { ms -> item.copy(model = if (item.model in ms) item.model else ms.firstOrNull() ?: "") }) }
+    var x by remember { mutableStateOf(modelsFor(item.video).let { ms -> item.copy(model = if (item.model in ms || readOnly) item.model else ms.firstOrNull() ?: "") }) }
     val models = modelsFor(x.video)
     val names = vm.albums.map { it.name }
     var fresh by remember { mutableStateOf(item.album !in names) }
@@ -317,14 +340,18 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
     val newLabel = "New album…"
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (copy) "Copy of set" else if (item.prompt.isBlank()) "Add set" else "Edit set") },
+        title = { Text(if (readOnly) "Set (started: it can't be changed)" else if (copy) "Copy of set" else if (item.prompt.isBlank()) "Add set" else "Edit set") },
         confirmButton = {
-            Button({ onSave(x.copy(album = x.album.trim(), prompt = x.prompt.trim(), loras = x.loras.filter { l -> loras.any { it.name == l.name } })) },
+            if (readOnly) TextButton(onClose) { Text("Close") } else Button({ onSave(x.copy(album = x.album.trim(), prompt = x.prompt.trim(), loras = x.loras.filter { l -> loras.any { it.name == l.name } })) },
                 enabled = ok) { Text(if (copy) "Add as new set" else "Save") }
         },
-        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+        dismissButton = { if (!readOnly) TextButton(onClose) { Text("Cancel") } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (readOnly) Text("${item.model} · ${item.count} · ${item.shape}" +
+                    (if (item.loras.isEmpty()) "" else "\nLoRAs: " + item.loras.joinToString(", ") { "${it.name} ${"%.2f".format(it.weight)}" }) +
+                    "\nAlbum: ${item.album}\n\n${item.prompt}", style = MaterialTheme.typography.bodyMedium)
+                else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(false to "Pictures", true to "Video clips").forEach { (v, l) ->
                         FilterChip(x.video == v, {
@@ -383,6 +410,7 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
                     label = { Text(if (x.video) "What the clips show" else "What the pictures show") }, placeholder = { Text("summer dresses on a beach at sunset, candid") })
                 Text("Prompt AI writes a different prompt for each ${if (x.video) "clip" else "picture"} from this, with your model and LoRAs.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         },
     )

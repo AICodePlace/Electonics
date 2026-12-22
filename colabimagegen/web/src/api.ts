@@ -587,6 +587,11 @@ export class ApiClient {
   agentCancel = async (id: string): Promise<void> => { await this.request("POST", `/api/agent/${enc(id)}/cancel`, {}); };
   agentDelete = async (id: string): Promise<void> => { await this.request("DELETE", `/api/agent/${enc(id)}`); };
   cancelWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/cancel`);
+  pauseWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/pause`);
+  resumeWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/start`);
+  rerunWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/rerun`);
+  editWorkflowSet = async (id: string, n: number, set: WfImage): Promise<WfRun> =>
+    this.request("PUT", `/api/workflow/${enc(id)}/sets/${n}`, set);
   roleplayList = async (): Promise<Character[]> => ((await this.request("GET", "/api/roleplay")).roleplay ?? []).map((c: Character) =>
     ({ id: c.id, name: c.name, persona: c.persona ?? "", scenario: c.scenario ?? "", greeting: c.greeting ?? "", userName: c.userName || "You" }));
   saveRoleplay = async (c: Character): Promise<void> => { await this.request("POST", "/api/roleplay", c); };
