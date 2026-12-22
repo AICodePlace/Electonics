@@ -97,5 +97,23 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.order, ["A", "A"])
 
 
+    def test_copy_waits_for_start_and_sets_can_be_deleted(self):
+        self.gate.set()
+        a = app._start_workflow({"albums": ["A", "B"], "auto_gpu": False})
+        self.wait(lambda: app.WORKFLOWS[a["id"]]["status"] == "done")
+        app._wf_clean = lambda body: ([], [dict(x, status=None) for x in body["images"]])
+        c = app.copy_workflow(a["id"])
+        time.sleep(0.3)
+        self.assertEqual(app.WORKFLOWS[c["id"]]["status"], "paused")  # never starts by itself
+        self.assertEqual(self.order, ["A", "B"])
+        app.delete_workflow_set(c["id"], 0)
+        self.assertEqual([x["album"] for x in app.WORKFLOWS[c["id"]]["images"]], ["B"])
+        with self.assertRaises(app.HTTPException):  # A is done: its sets stay
+            app.delete_workflow_set(a["id"], 0)
+        app.resume_workflow(c["id"])
+        self.wait(lambda: app.WORKFLOWS[c["id"]]["status"] == "done")
+        self.assertEqual(self.order, ["A", "B", "B"])
+
+
 if __name__ == "__main__":
     unittest.main()

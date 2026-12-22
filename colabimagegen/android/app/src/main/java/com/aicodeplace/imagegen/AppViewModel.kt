@@ -1834,16 +1834,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun editWorkflowSet(id: String, n: Int, set: com.aicodeplace.imagegen.core.WfImage, done: () -> Unit) =
         wfAct("Set changed.") { it.editWorkflowSet(id, n, set); done() }
 
-    /** A run's sets (and story ideas) go into the Workflow list, to change and run as a new workflow. */
-    fun copyRunToNew(r: com.aicodeplace.imagegen.core.WfRun) {
-        val d = wfDraft ?: return
-        val st = r.storyTexts.filter { it.isNotBlank() }.joinToString("\n\n")
-        updateWorkflow(d.copy(images = d.images + r.sets, imagesOn = d.imagesOn || r.sets.isNotEmpty(),
-            stories = if (st.isEmpty()) d.stories else listOf(d.stories.trim(), st).filter { it.isNotEmpty() }.joinToString("\n\n"),
-            storiesOn = d.storiesOn || st.isNotEmpty()))
-        openWfView("build")
-        say("Copied ${r.sets.size} set${if (r.sets.size == 1) "" else "s"} into the Workflow list: change them, then Run.")
-    }
+    /** A copy of a run that waits (paused) until Start: its sets can be changed or deleted first. */
+    fun copyRunToNew(r: com.aicodeplace.imagegen.core.WfRun) =
+        wfAct("Copied as a new run: it waits until you press Start. Tap a set to change or delete it.") { it.copyWorkflow(r.id) }
+    fun deleteWorkflowSet(id: String, n: Int, done: () -> Unit) = wfAct("Set deleted.") { it.deleteWorkflowSet(id, n); done() }
 
     // ------------------------------------------------------------ agent
     var agentChat by mutableStateOf<com.aicodeplace.imagegen.core.AgentChat?>(null)

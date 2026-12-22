@@ -105,16 +105,6 @@ export function WorkflowScreen() {
   const act = (f: (c: NonNullable<typeof client>) => Promise<unknown>, done?: string) =>
     call(f).then(() => { if (done) say(done); loadRuns(); }).catch((e) => say(errorText(e)));
   const [runSet, setRunSet] = useState<{ run: WfRun; index: number } | null>(null);
-  /** Copy a run's sets (and stories) into the Workflow list, to change and run as a new workflow. */
-  const copyToNew = (r: WfRun) => {
-    if (!d) return;
-    const sets: WfImage[] = r.images.map((x) => ({ album: x.album, model: x.model, loras: x.loras, count: x.count, shape: x.shape, prompt: x.prompt, kind: x.kind, seconds: x.seconds || 3 }));
-    const st = r.stories.map((x) => x.text).join("\n\n");
-    update({ ...d, images: [...d.images, ...sets], images_on: d.images_on || sets.length > 0,
-             stories: st ? [d.stories.trim(), st].filter(Boolean).join("\n\n") : d.stories, stories_on: d.stories_on || !!st });
-    setView("build");
-    say(`Copied ${sets.length} set${sets.length === 1 ? "" : "s"} into the Workflow list: change them, then Run.`);
-  };
   const active = runs.filter(running);
   const tabs = (
     <div className="segmented" role="tablist">
@@ -131,13 +121,14 @@ export function WorkflowScreen() {
         onPause={() => act((c) => c.pauseWorkflow(r.id), r.status === "running" ? "It pauses when the set it is on is done." : "Paused.")}
         onStart={() => act((c) => c.resumeWorkflow(r.id), "Started.")}
         onRerun={() => act((c) => c.rerunWorkflow(r.id), "Added again as a new run.")}
-        onCopy={() => copyToNew(r)} onSet={(index) => setRunSet({ run: r, index })} />)}
+        onCopy={() => act((c) => c.copyWorkflow(r.id), "Copied as a new run: it waits until you press Start. Tap a set to change or delete it.")} onSet={(index) => setRunSet({ run: r, index })} />)}
       {runSet && (() => {
         const x = runSet.run.images[runSet.index];
         const editable = x.status === "waiting" && ["running", "queued", "scheduled", "paused"].includes(runSet.run.status);
         return <SetDialog item={{ album: x.album, model: x.model, loras: x.loras, count: x.count, shape: x.shape, prompt: x.prompt, kind: x.kind, seconds: x.seconds || 3 }}
           readOnly={!editable} onClose={() => setRunSet(null)}
-          onSave={(n) => call((c) => c.editWorkflowSet(runSet.run.id, runSet.index, n)).then(() => { setRunSet(null); say("Set changed."); loadRuns(); }).catch((e) => say(errorText(e)))} />;
+          onSave={(n) => call((c) => c.editWorkflowSet(runSet.run.id, runSet.index, n)).then(() => { setRunSet(null); say("Set changed."); loadRuns(); }).catch((e) => say(errorText(e)))}
+          onDelete={editable ? () => call((c) => c.deleteWorkflowSet(runSet.run.id, runSet.index)).then(() => { setRunSet(null); say("Set deleted."); loadRuns(); }).catch((e) => say(errorText(e))) : undefined} />;
       })()}
     </div>
   );
@@ -253,7 +244,7 @@ function RunCard({ r, onCancel, onPause, onStart, onRerun, onCopy, onSet }: { r:
 }
 
 /** Add or edit a picture set: album (one you have or a new one), model, LoRAs, how many, shape and what they show. */
-function SetDialog({ item, copy, readOnly, onClose, onSave }: { item: WfImage; copy?: boolean; readOnly?: boolean; onClose: () => void; onSave: (x: WfImage) => void }) {
+function SetDialog({ item, copy, readOnly, onClose, onSave, onDelete }: { item: WfImage; copy?: boolean; readOnly?: boolean; onClose: () => void; onSave: (x: WfImage) => void; onDelete?: () => void }) {
   const s = useApp((x) => x.state);
   const mode = useApp((x) => x.mode);
   const albums = useApp((x) => x.albums);
@@ -278,6 +269,7 @@ function SetDialog({ item, copy, readOnly, onClose, onSave }: { item: WfImage; c
   const NEW = "\u0000new";
   return (
     <Dialog title={readOnly ? "Set (it has started, so it can't be changed)" : copy ? "Copy of set: change it, then Save" : item.prompt ? "Edit set" : "Add set"} wide onClose={onClose} actions={readOnly ? <Btn kind="text" onClick={onClose}>Close</Btn> : <>
+      {onDelete && <Btn kind="text" icon={Trash2} onClick={() => { if (confirm("Delete this set from the workflow?")) onDelete(); }}>Delete set</Btn>}
       <Btn kind="text" onClick={onClose}>Cancel</Btn>
       <Btn disabled={!ok} onClick={() => onSave({ ...x, album: x.album.trim(), prompt: x.prompt.trim(), loras: x.loras.filter((l) => loras.some((k) => k.name === l.name)) })}>{copy ? "Add as new set" : "Save"}</Btn>
     </>}>

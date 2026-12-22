@@ -259,7 +259,8 @@ fun WorkflowScreen(vm: AppViewModel) {
     runSet?.let { (r, i) ->
         val item = r.sets.getOrNull(i)
         val editable = r.images.getOrNull(i)?.status == "waiting" && (r.active || r.paused)
-        if (item != null) SetDialog(vm, item, false, { runSet = null }, readOnly = !editable) { n ->
+        if (item != null) SetDialog(vm, item, false, { runSet = null }, readOnly = !editable,
+            onDelete = if (editable) ({ vm.deleteWorkflowSet(r.id, i) { runSet = null } }) else null) { n ->
             vm.editWorkflowSet(r.id, i, n) { runSet = null }
         }
     }
@@ -327,7 +328,13 @@ private fun StepRow(x: WfStep, right: String) {
 
 /** Add or edit a picture set: album (one you have or a new one), model, LoRAs, how many, shape and what they show. */
 @Composable
-private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: () -> Unit, readOnly: Boolean = false, onSave: (WfImage) -> Unit) {
+private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: () -> Unit, readOnly: Boolean = false,
+                      onDelete: (() -> Unit)? = null, onSave: (WfImage) -> Unit) {
+    var askDelete by remember { mutableStateOf(false) }
+    if (askDelete && onDelete != null) AlertDialog(onDismissRequest = { askDelete = false },
+        title = { Text("Delete this set from the workflow?") },
+        confirmButton = { Button({ askDelete = false; onDelete() }) { Text("Delete") } },
+        dismissButton = { TextButton({ askDelete = false }) { Text("Cancel") } })
     val s = vm.state
     fun modelsFor(video: Boolean) = (if (video) s?.videoModelsIn(vm.mode) else s?.imageModelsIn(vm.mode)).orEmpty()
     var x by remember { mutableStateOf(modelsFor(item.video).let { ms -> item.copy(model = if (item.model in ms || readOnly) item.model else ms.firstOrNull() ?: "") }) }
@@ -345,7 +352,12 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
             if (readOnly) TextButton(onClose) { Text("Close") } else Button({ onSave(x.copy(album = x.album.trim(), prompt = x.prompt.trim(), loras = x.loras.filter { l -> loras.any { it.name == l.name } })) },
                 enabled = ok) { Text(if (copy) "Add as new set" else "Save") }
         },
-        dismissButton = { if (!readOnly) TextButton(onClose) { Text("Cancel") } },
+        dismissButton = {
+            if (!readOnly) Row {
+                if (onDelete != null) TextButton({ askDelete = true }) { Text("Delete set", color = MaterialTheme.colorScheme.error) }
+                TextButton(onClose) { Text("Cancel") }
+            }
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (readOnly) Text("${item.model} · ${item.count} · ${item.shape}" +

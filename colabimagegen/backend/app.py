@@ -2298,7 +2298,7 @@ def start_workflow(body: dict = Body(...)):
     return _start_workflow(body)
 
 
-def _start_workflow(body, source=None):
+def _start_workflow(body, source=None, paused=False):
     """{stories: [idea, ...], images: [picture sets], auto_gpu?: start the GPU if it is off and stop it at the end,
     gpu?: T4|L4|..., mode?, length?: short|medium|long, story_model?, prompt_model?} -> the workflow.
     Follow it with GET /api/workflow; POST /api/workflow/{id}/cancel stops it after the step it is on."""
@@ -2332,12 +2332,13 @@ def _start_workflow(body, source=None):
             raise HTTPException(400, "Pick a time within the next 7 days.")
         if not auto:
             raise HTTPException(400, "A run at a set time needs \"Start the GPU if needed\" on.")
-    elif not auto:
+    elif not auto and not paused:
         _need_gpu()
     gpu = str(body.get("gpu") or B.gpu or "L4").upper()
     wid = uuid.uuid4().hex[:10]
     w = WORKFLOWS[wid] = {
-        "id": wid, "created": time.time(), "status": "scheduled" if at else "queued", "at": at, "source": source,
+        "id": wid, "created": time.time(), "status": "paused" if paused else "scheduled" if at else "queued",
+        "at": None if paused else at, "source": source, "queued_at": None if paused or at else time.time(),
         "step": "", "error": None, "cancel": False,
         "story_cover": bool(body.get("story_cover")), "story_pictures": bool(body.get("story_pictures")),
         "auto_gpu": auto, "gpu": gpu if gpu in GPUS else "L4", "mode": mode,
@@ -2347,6 +2348,11 @@ def _start_workflow(body, source=None):
                     for t in stories],
         "images": [dict(it, status="waiting", done=0, batch_id=None, album_id=None, error=None) for it in images],
     }
+    if paused:  # a copy: it waits for Start
+        w["step"] = "waiting for you to press Start"
+        _save_workflows()
+        event("info", "job", f"Workflow copied: {len(stories)} stories, {len(images)} sets (waits for Start)")
+        return _wf_view(w)
     if not at:
         _wf_take_turn(w)
     for old in sorted(WORKFLOWS, key=lambda k: WORKFLOWS[k]["created"])[:-10]:
@@ -2430,7 +2436,7 @@ def resume_workflow(wid: str):
         w["pause"] = False
         if not any(x["status"] == "waiting" for x in w["stories"] + w["images"]):
             raise HTTPException(409, "Nothing is left to make in this workflow: use Rerun.")
-        w.update(status="queued", step="", cancel=False, queued_at=w.get("queued_at") or w["created"])
+        w.update(status="queued", step="", cancel=False, queued_at=w.get("queued_at") or time.time())
         _save_workflows()
         threading.Thread(target=_run_workflow, args=(wid,), daemon=True).start()
     elif w["status"] == "running" and w.get("pause"):
@@ -2441,8 +2447,29 @@ def resume_workflow(wid: str):
     return _wf_view(w)
 
 
+@app.post("/api/workflow/{wid}/copy", dependencies=[Depends(auth)])
+def copy_workflow(wid: str):
+    """The same stories and sets as a new run that waits (paused) until POST /start: change or delete its sets first."""
+    return rerun_workflow(wid, paused=True)
+
+
+@app.delete("/api/workflow/{wid}/sets/{n}", dependencies=[Depends(auth)])
+def delete_workflow_set(wid: str, n: int):
+    """Takes out a picture set that has not started yet."""
+    w = WORKFLOWS.get(wid)
+    if not w:
+        raise HTTPException(404, "Unknown workflow.")
+    if not 0 <= n < len(w["images"]):
+        raise HTTPException(404, "Unknown set.")
+    if w["images"][n]["status"] != "waiting" or w["status"] not in WF_ACTIVE + ("paused",):
+        raise HTTPException(409, "Only a set that has not started yet can be deleted.")
+    w["images"].pop(n)
+    _save_workflows()
+    return _wf_view(w)
+
+
 @app.post("/api/workflow/{wid}/rerun", dependencies=[Depends(auth)])
-def rerun_workflow(wid: str):
+def rerun_workflow(wid: str, paused: bool = False):
     """The same stories and sets again, as a new run (it waits its turn)."""
     w = WORKFLOWS.get(wid)
     if not w:
@@ -2454,7 +2481,7 @@ def rerun_workflow(wid: str):
                                      "story_cover", "story_pictures")}}
     if not body["auto_gpu"] and B.state != "ready":
         body["auto_gpu"] = True
-    return _start_workflow(body, source=w.get("source"))
+    return _start_workflow(body, source=w.get("source"), paused=paused)
 
 
 @app.put("/api/workflow/{wid}/sets/{n}", dependencies=[Depends(auth)])

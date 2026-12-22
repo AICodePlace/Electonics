@@ -590,6 +590,8 @@ export class ApiClient {
   pauseWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/pause`);
   resumeWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/start`);
   rerunWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/rerun`);
+  copyWorkflow = async (id: string): Promise<WfRun> => this.request("POST", `/api/workflow/${enc(id)}/copy`);
+  deleteWorkflowSet = async (id: string, n: number): Promise<WfRun> => this.request("DELETE", `/api/workflow/${enc(id)}/sets/${n}`);
   editWorkflowSet = async (id: string, n: number, set: WfImage): Promise<WfRun> =>
     this.request("PUT", `/api/workflow/${enc(id)}/sets/${n}`, set);
   roleplayList = async (): Promise<Character[]> => ((await this.request("GET", "/api/roleplay")).roleplay ?? []).map((c: Character) =>

@@ -1100,6 +1100,8 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun pauseWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/pause") }
     fun resumeWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/start") }
     fun rerunWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/rerun") }
+    fun copyWorkflow(id: String) { request("POST", "/api/workflow/${enc(id)}/copy") }
+    fun deleteWorkflowSet(id: String, n: Int) { request("DELETE", "/api/workflow/${enc(id)}/sets/$n") }
     fun editWorkflowSet(id: String, n: Int, set: WfImage) { request("PUT", "/api/workflow/${enc(id)}/sets/$n", set.toJson()) }
 
     /** Role-play characters for the Chat tab, shared with the web app: {id, name, persona, scenario, greeting, userName}. */
