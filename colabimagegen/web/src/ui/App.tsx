@@ -106,12 +106,10 @@ const stateLabel = (s: ServerState | null) =>
 function StatusPill({ s, offline }: { s: ServerState | null; offline: boolean }) {
   const stuck = !offline && s?.stuck;
   const color = offline ? "#ef4444" : stuck ? "var(--busy)" : stateColor(s);
-  return (
-    <span className="status-pill" style={{ color, background: `color-mix(in srgb, ${color} 15%, transparent)` }}>
-      <span className="dot" style={{ background: color, width: 8, height: 8 }} />
-      {offline ? "No server" : stuck ? "Stuck" : stateLabel(s) + (s?.gpu && s.state !== "off" ? ` · ${s.gpu}` : "")}
-    </span>
-  );
+  // Only the dot, as on the phone; the words show on hover and are read by screen readers.
+  const words = offline ? "No server" : stuck ? "Stuck" : stateLabel(s) + (s?.gpu && s.state !== "off" ? ` · ${s.gpu}` : "");
+  return <span className="dot" role="img" aria-label={words} title={words}
+    style={{ background: color, width: 12, height: 12, display: "inline-block", flex: "none" }} />;
 }
 
 const MODE_HINT: Record<string, string> = { sex: "Adult content", bdsm: "Kink and bondage", hentai: "Adult anime art", god: "Everything, plus Multi" };

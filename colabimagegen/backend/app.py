@@ -2670,8 +2670,8 @@ def _run_workflow(wid):
 
 
 def _wf_finish(w, wid):
-    # The agent's workflows stop only a GPU they started themselves (the owner may have started it for more).
-    mine = w.get("source") != "agent" or w.get("started_gpu")
+    # A workflow stops only a GPU it started itself: a GPU the owner started stays on (the idle auto-stop still applies).
+    mine = bool(w.get("started_gpu"))
     nxt = min((x for x in WORKFLOWS.values() if x["status"] == "queued" and x is not w),
               key=lambda x: x.get("queued_at") or x["created"], default=None)
     if nxt is not None:  # the next run goes on on this GPU, and stops it at its end if this run would have

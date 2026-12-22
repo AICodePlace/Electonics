@@ -115,5 +115,15 @@ class QueueTest(unittest.TestCase):
         self.assertEqual(self.order, ["A", "B", "B"])
 
 
+    def test_a_gpu_the_owner_started_stays_on(self):
+        self.gate.set()
+        a = app._start_workflow({"albums": ["A"], "auto_gpu": True})  # GPU already on: the run did not start it
+        self.wait(lambda: app.WORKFLOWS[a["id"]]["status"] == "done")
+        c = app._start_workflow({"albums": ["C"], "auto_gpu": True})
+        app.cancel_workflow(c["id"])
+        time.sleep(0.3)
+        self.assertEqual(self.stops, [])
+
+
 if __name__ == "__main__":
     unittest.main()
