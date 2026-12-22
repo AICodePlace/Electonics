@@ -120,3 +120,6 @@ If Cloudflare is blocked, set `"tunnel": "gradio"` in `config.json` to use a `gr
 - **Something failed**: menu option 7 shows the install and server logs.
 - **Black images with SDXL**: this is handled by the fp16 VAE fix (`sdxl_fp16_vae_fix`). Keep that setting `true`.
 - **Prompts longer than about 75 tokens** are cut off by the CLIP text encoder. Put the important words first.
+
+The content rules (word lists, modes, where each check runs, Hentai mode's guard, the agent's rules) are described in
+[docs/RULES.md](docs/RULES.md).
