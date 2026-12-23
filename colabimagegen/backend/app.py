@@ -67,6 +67,15 @@ GPU_OPTIONS = [
      "note": "A100 with high RAM (80 GB). The most room, about 4–5× the cost of L4."},
 ]
 GPUS = [g["id"] for g in GPU_OPTIONS]
+
+
+def gpu_from_name(name):
+    """The GPU id from the VM's own report ("Tesla T4, 1.2/15.0 GB used"), for a VM this backend did not start."""
+    card = str(name or "").split(",")[0].upper()
+    total = re.search(r"/\s*([\d.]+)\s*GB", str(name or ""))
+    if "A100" in card:
+        return "A100-80" if total and float(total.group(1)) > 50 else "A100"
+    return next((g for g in ("T4", "L4") if g in card), None)
 GPU_ARGS = {g["id"]: g["args"] for g in GPU_OPTIONS}
 SCHEDULERS = ["dpmpp_2m_karras", "dpmpp_2m_sde_karras", "euler_a", "euler", "unipc"]
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.(png|mp4)$")  # images and videos in the gallery
@@ -371,6 +380,7 @@ class Backend:
                 # Any answer counts (also "generating" or "loading"): the VM is up and ours.
                 if not st.get("offline") and st.get("status") not in (None, "error"):
                     self.remote, self.started_at = st, time.time()
+                    self.gpu = self.gpu or gpu_from_name(st.get("gpu"))
                     self.last_activity = time.time()
                     self.set("ready", f"Ready · {st.get('model')} (resumed)")
         except Exception as e:
@@ -2771,7 +2781,8 @@ def _agent_context(mode, tz=None):
     return (f"- The owner's time now: {agent.owner_time(None, tz, '%Y-%m-%d %H:%M (%A)')}"
             f"{' (' + tz + ')' if agent.zone(tz) else ''}. Work starts now unless the owner asks for a later time.\n"
             f"- Mode: {mode}{AGENT_MODE_NOTES.get(mode, '')}\n"
-            f"- GPU: {B.state}{' ' + B.gpu if B.gpu and B.state != 'off' else ''}\n"
+            f"- GPU: {B.state}{' ' + B.gpu if B.gpu and B.state != 'off' else ''}"
+            f"{' (runs you make wait paused until the owner presses Start)' if agent_holds_runs() else ''}\n"
             f"- Image models (use these names exactly): "
             f"{', '.join(m['name'] + ' [' + family_of(m) + ']' for m in _agent_models(mode, False))}\n"
             f"- Video models: {', '.join(m['name'] for m in _agent_models(mode, True)) or 'none'}\n"
@@ -2924,7 +2935,7 @@ def _wf_print(stories, images):
 def _wf_not_twice(body):
     p = _wf_print(body.get("stories"), body.get("images"))
     for w in WORKFLOWS.values():
-        if w["status"] in WF_ACTIVE and _wf_print(w.get("stories"), w.get("images")) == p:
+        if w["status"] in WF_ACTIVE + ("paused",) and _wf_print(w.get("stories"), w.get("images")) == p:
             raise ValueError(f"Nothing started: run {w['id']} ({w['status']}) already has exactly these stories and "
                              "sets. To start it now if it is set for later, call start_now {id}; otherwise reply "
                              "to the owner.")
@@ -2949,7 +2960,20 @@ def _agent_workflow_body(args, mode, ctx, saved=False):
             "at": agent.parse_at(args.get("at"), ctx.get("tz"))}
 
 
+def agent_holds_runs():
+    """On a T4 the agent's chat model and the picture models don't fit together: its runs wait paused for Start."""
+    return B.state != "off" and str(B.gpu or "").upper() == "T4"
+
+
 def _agent_started(w, ctx=None):
+    if w["status"] == "paused":
+        return {"made": w["id"], "status": "paused: waits for the owner to press Start",
+                **({"put_right": ctx["notes"]} if ctx and ctx.get("notes") else {}),
+                "note": "We are on a T4, so runs are not started: tell the owner it is on the Workflow tab, paused, and "
+                        "that they unload the chat model and press Start when all runs are made.",
+                "stories": len(w["stories"]),
+                "sets": [{"album": x["album"], "count": x["count"], "kind": x["kind"],
+                          "real_person_rule": bool(x.get("real_person"))} for x in w["images"]]}
     return {"started": w["id"], **({"put_right": ctx["notes"]} if ctx and ctx.get("notes") else {}), "status": w["status"],
             "at": agent.owner_time(w["at"], (ctx or {}).get("tz")) if w.get("at") else "started now",
             "stories": len(w["stories"]),
@@ -3005,7 +3029,7 @@ def _agent_tool(action, args, ctx):
                              "cancel_workflow {id}.")
         body = _agent_workflow_body(args, mode, ctx)
         _wf_not_twice(body)
-        return _agent_started(_start_workflow(body, source="agent"), ctx)
+        return _agent_started(_start_workflow(body, source="agent", paused=agent_holds_runs()), ctx)
     if action == "start_now":
         w = WORKFLOWS.get(str(args.get("id") or ""))
         if not w:
@@ -3060,7 +3084,8 @@ def _agent_tool(action, args, ctx):
                 "sets": d.get("images") or [] if d.get("images_on", True) else [],
                 "story_cover": d.get("story_cover"), "story_pictures": d.get("story_pictures"),
                 "at": args.get("at")}  # read by _agent_workflow_body (owner's time zone)
-        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx, saved=True), source="agent"), ctx)
+        return _agent_started(_start_workflow(_agent_workflow_body(body, mode, ctx, saved=True), source="agent",
+                                              paused=agent_holds_runs()), ctx)
     if action == "search_gallery":
         aid = ""
         if args.get("album"):
@@ -3199,9 +3224,11 @@ def _run_agent(cid, opts):
                 f"\n\n(I stopped after {agent.MAX_STEPS} steps.)"
         if tried:  # what really happened, whatever the model says
             ok = [r for good, r in tried if good]
-            reply["content"] += ("\n\n✔ Server: started " + ", ".join(
+            held = any(r.get("made") for r in ok)
+            reply["content"] += (("\n\n✔ Server: made (paused, press Start on the Workflow tab after you unload "
+                                  "the chat model) " if held else "\n\n✔ Server: started ") + ", ".join(
                 f"{sum(x['count'] for x in r['sets'])} pictures/clips in {', '.join(sorted({x['album'] for x in r['sets']}))}"
-                if r.get("sets") else f"{r.get('stories', 0)} stories" for r in ok) + " (see the Workflow tab)." if ok else
+                if r.get("sets") else f"{r.get('stories', 0)} stories" for r in ok) + ("." if held else " (see the Workflow tab).") if ok else
                 "\n\n✘ Server: nothing was started. Last error: " + str(tried[-1][1].get("error", ""))[:300])
         _agent_save(c, status="idle", progress="", error=None)
     except Exception as e:
