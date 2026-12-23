@@ -37,6 +37,15 @@ class Gore(unittest.TestCase):
         with self.assertRaises(promptai.PromptAIError):
             promptai.check_mix("a scene", ["gore", "sex"])
 
+    def test_gore_model_in_create(self):
+        import app
+        from unittest import mock
+        listing = {"models": [{"name": "g", "category": "gore"}], "loras": [{"name": "s", "category": "sex"}]}
+        with mock.patch.object(app.CATALOG, "listing", return_value=listing):
+            with self.assertRaises(promptai.PromptAIError):
+                app.check_generate({"prompt": "a scene", "model": "g", "loras": [{"name": "s"}]})
+            app.check_generate({"prompt": "a scene", "model": "g", "loras": []})
+
 
 if __name__ == "__main__":
     unittest.main()

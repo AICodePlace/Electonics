@@ -565,8 +565,9 @@ def check_generate(params):
     names = [x.get("name") if isinstance(x, dict) else (x[0] if isinstance(x, (list, tuple)) and x else x)
              for x in params.get("loras") or []]
     promptai.refuse_minors(str(params.get("prompt")))
-    promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras])
     model = next((m for m in CATALOG.listing()["models"] if m["name"] == params.get("model")), {})
+    promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras] +
+                       ([model["category"]] if model.get("category") == "gore" else []))  # a gore model counts too
     if model.get("category") == "hentai" or any(loras[n].get("category") == "hentai" for n in names if n in loras):
         params["prompt"], params["negative_prompt"] = promptai.hentai_guard(params.get("prompt"), params.get("negative_prompt"))
 
