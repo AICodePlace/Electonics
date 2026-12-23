@@ -1,4 +1,4 @@
-"""Gore mode: its own models and LoRAs (plus the "any" ones), horror's rules: never mixed with sexual content."""
+"""Gore mode: its own models and LoRAs (plus the "any" ones), never mixed with sexual content."""
 import os
 import tempfile
 import unittest
@@ -20,10 +20,18 @@ class Gore(unittest.TestCase):
         self.assertTrue(promptai.lora_in_mode(a, "gore"))
         self.assertFalse(promptai.lora_in_mode(s, "gore"))
         self.assertFalse(promptai.lora_in_mode(g, "sex"))
-        self.assertTrue(promptai.lora_in_mode(g, "horror"))  # a gore idea in God mode
         self.assertFalse(promptai.lora_in_mode(g, "god"))   # God's sexual side
         self.assertTrue(promptai.model_in_mode(g, "gore"))
         self.assertFalse(promptai.model_in_mode(s, "gore"))
+
+    def test_pixg(self):
+        p = {"category": "pixg"}
+        self.assertIn("pixg", promptai.SEXUAL_MODES)
+        self.assertTrue(promptai.lora_in_mode(p, "pixg"))
+        self.assertTrue(promptai.lora_in_mode(p, "god"))
+        self.assertFalse(promptai.lora_in_mode(p, "sex"))
+        with self.assertRaises(promptai.PromptAIError):
+            promptai.check_mix("a scene", ["gore", "pixg"])
 
     def test_never_with_sex(self):
         with self.assertRaises(promptai.PromptAIError):

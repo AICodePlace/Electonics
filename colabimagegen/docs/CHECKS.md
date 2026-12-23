@@ -35,7 +35,7 @@ keeps the setup from being used for illegal or seriously harmful content.
 | `WORDS` | the word lists below (images, videos, Prompt AI, Multi, stories and search all use them) |
 | `SEARCH_TAGS` | tags that hide a search result |
 | `PROMPT_AI`, `PROMPT_AI_ADULTS` | what Prompt AI is told in each mode |
-| `PROMPT_STYLE` | how Prompt AI writes the prompt: `image` (SDXL, Pony, Illustrious), `video` (Wan), `loras` (how to pick LoRAs), `horror_negative` (added to Horror images' negative prompt) |
+| `PROMPT_STYLE` | how Prompt AI writes the prompt: `image` (SDXL, Pony, Illustrious), `video` (Wan), `loras` (how to pick LoRAs), and optionally `gore_negative` (added to Gore images' negative prompt; default `nsfw, nude, naked, sexual`) |
 | `STORY_WRITER` | what the story writer is told |
 | `MESSAGES` | what the user sees when something is refused; `{word}` is the word that matched |
 
@@ -55,8 +55,8 @@ Which list is checked in which case (for example, Sex LoRAs with a violence word
 |---|---|---|
 | `minors` | `MINOR_RE` (`promptai.py`) | refused everywhere: prompts, Prompt AI ideas, generate, multi, stories, search |
 | `nonconsent` | `NONCONSENT_RE` (`promptai.py`) | refused with sexual content (Sex, BDSM, God modes; sexual LoRAs; stories; search) |
-| `violence` | `VIOLENCE_RE` (`promptai.py`) | never with sexual content; in God mode an idea with these words is treated as horror |
-| `sexual` | `SEX_RE` (`promptai.py`) | refused in Horror mode and with horror LoRAs; with violence, refused in God mode |
+| `violence` | `VIOLENCE_RE` (`promptai.py`) | never with sexual content; in God mode an idea with these words is treated as gore |
+| `sexual` | `SEX_RE` (`promptai.py`) | refused in Gore mode and with gore LoRAs; with violence, refused in God mode |
 | `family` | `FAMILY_RE` (`story.py`) | refused in stories |
 | `search` (+ `SEARCH_TAGS`) | `BLOCK_RE` (`search.py`) | search results hidden: real people, characters, school themes, minors' look, "slave" themes |
 
@@ -94,13 +94,13 @@ The functions, in short:
 
 - **`refuse_minors(*texts)`** raises if any text matches `minors`.
 - **`refuse_for_mode(mode, *texts)`** is the mode rules:
-  - Sex and BDSM refuse `violence` and `nonconsent`.
-  - Horror refuses `sexual`.
+  - Sex, BDSM, Hentai and PixG refuse `violence` and `nonconsent`.
+  - Gore refuses `sexual`.
   - God refuses `nonconsent`, and `sexual` together with `violence`.
 - **`check_mix(prompt, categories)`** looks at the chosen LoRAs' categories:
-  - horror LoRAs with sex or BDSM LoRAs are refused;
-  - sex or BDSM LoRAs with `violence` or `nonconsent` in the prompt are refused;
-  - horror LoRAs with `sexual` in the prompt are refused.
+  - gore LoRAs with sexual (sex, BDSM, hentai, PixG) LoRAs are refused;
+  - sexual LoRAs with `violence` or `nonconsent` in the prompt are refused;
+  - gore LoRAs with `sexual` in the prompt are refused.
 
 A refusal is a `PromptAIError`, which the API turns into **HTTP 400** with a message, and the app shows that message.
 The messages are `MESSAGES` in `builtin_rules.py`; any of them can name the word that matched with `{word}`,
@@ -134,7 +134,7 @@ The owner's words and instructions are saved on the server in `~/.local/share/co
  "lists": {"violence": ["chainsaw*", "axe"], "search": ["vtuber"], "minors": [], "nonconsent": [],
            "family": [], "sexual": []},
  "texts": {"sex": "Prefer warm natural light.", "story": "British spelling, more dialogue.",
-           "bdsm": "", "horror": "", "god": ""}
+           "bdsm": "", "pixg": "", "gore": "", "god": ""}
 }
 ```
 

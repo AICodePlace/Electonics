@@ -48,7 +48,7 @@ The server talks to the VM only through `colab exec` calls. The VM never needs a
 
 Everything here is the same in the Android app and the web app (`https://<your server>/app/`).
 
-The **mode switch** at the top (Sex · BDSM · Hentai · Gore · God) decides several things:
+The **mode switch** at the top (Sex · BDSM · Hentai · PixG · Gore · God) decides several things:
 - which models and LoRAs are listed: each has a `category`;
 - what Prompt AI writes;
 - the colours: purple, black, dark red, black and gold.
@@ -60,8 +60,10 @@ made for photo-real models), and it has the same refusals as Sex mode plus the m
 rules are in `backend/builtin_hentai_rules.py` (the owner may edit it on the server; it is re-read when saved):
 Prompt AI's instructions for the mode, and the `PREFIX`, `POSITIVE` and `NEGATIVE` texts that every picture made in
 Hentai mode, or with a hentai model or LoRA, gets: the final prompt is PREFIX, the prompt, POSITIVE (adult tags), and
-the final negative prompt is the negative prompt, NEGATIVE (youth terms and quality faults). Horror is no longer in
-the switch; horror models and LoRAs stay in the catalog.
+the final negative prompt is the negative prompt, NEGATIVE (youth terms and quality faults).
+
+**PixG** (Pixel Gorgeous) holds your hi-res NSFW models and LoRAs (category `pixg`, Sex mode's rules). **Gore** holds
+your gore models and LoRAs (category `gore`): never sexual, and no stories. Both start empty.
 
 | tab | what it does |
 |---|---|
@@ -70,7 +72,7 @@ the switch; horror models and LoRAs stay in the catalog.
 | Create → **Video** | Wan 2.2 clips of 2–5 s, from the prompt or from a gallery image (Animate) |
 | **AI** → **Prompt AI** | (the AI icon holds Prompt AI and the Agent, one switch apart; it opens the last one you used) write an idea, and it picks the model and LoRAs and writes the prompt, then sends it to Create or Video. **Simple** / **Complex** / **Story** tabs: Complex plans up to 30 different prompts from one idea and makes them all; Story turns your own words into a story plan |
 | **Multi** (God, under Create) | up to 150 ideas, one per paragraph; each goes through Prompt AI, then is made on the server with the app closed; **Photos / Videos** switch: pictures (1–4 per idea, optional label with the model and LoRAs) or one Wan 2.2 clip per idea (Auto or 2–5 s) |
-| **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); horror mode shows only Gallery |
+| **Files** | two views: **Gallery** (photos and videos: All / Photos / Videos, select and delete) and **Stories** (the ones you kept: read, rename, edit, export .txt or .md, bookmark, Continue); Gore mode shows only Gallery |
 | **Story** | woman or women, man or men, plot, extra instructions, Short / Medium / Long; written on the server, read in the app, saved as .txt |
 | **Chat** | two parts at the top. **Role play**: your own characters on a chat model (kept on the server, so the web and the phone share them; the first time, each device uploads the ones it had); save the chat as .txt; **Make story** asks for a title and turns the whole roleplay into a story (Story tab). **Chat**: a plain chat with the same model, only your messages and its replies are sent (no character, names, first message or instructions); its history is kept apart from the roleplays. **Save** keeps the conversation on the server; from then on it saves itself after every message. **Saved chats** lists them (here and on the phone): open one to go on where you left off, rename or delete it. **New chat** starts afresh; the saved one stays. **Import .txt** (in Saved chats) turns a chat you saved with **Save .txt** into a saved chat and opens it; a role play gets its character back (name, scenario, first message; add the persona with Edit if it is a new character) |
 | **Auto albums** | rules kept on the server (`GET/PUT /api/auto-albums`): each names one album and its words (plus words that keep a picture out). When a workflow ends, its new pictures go into the albums whose words start a word in their prompt or LoRA names, any case; `POST /api/auto-albums/run` sorts the whole gallery. Only albums named in a rule are made. Ask the assistant to change the rules |
@@ -99,7 +101,7 @@ Each catalog entry has:
 - a **source**: a Hugging Face repo, a link, `civitai:<version id>` or a civitai.red link;
 - an **arch**: `sdxl`, `sd15` or `wan5b`;
 - a **family**: `sdxl`, `pony`, `illustrious`, `sd15`, `wan5b` or `any`;
-- a **category**: `sex`, `bdsm`, `hentai`, `horror` or `any`;
+- a **category**: `sex`, `bdsm`, `hentai`, `pixg`, `gore` or `any`;
 - for LoRAs, a **weight** and **keywords** (trigger words).
 
 The app only offers a LoRA with a model of the same family. Family `any` fits every image model.
@@ -167,7 +169,7 @@ to Create, be copied or removed. **Make all** runs them through Multi on the ser
 clip each for videos), so the app can be closed. The same refusals and checks apply to every variation and prompt.
 The bigger prompt model (9B) writes noticeably better prompts than the 4B one.
 
-**Story** (the third tab, not in Horror mode) sets up a story for you: write in your own words who the characters
+**Story** (the third tab, not in Gore mode) sets up a story for you: write in your own words who the characters
 are and what should happen, pick how many parts (or Auto), and tap **Plan the story**. The prompt model fills in
 the Story creator's form: a title, the women and the men, the plot as numbered parts (the story then follows them
 part by part), the style and the length. Edit anything, then **Write the story** starts it with that title, or

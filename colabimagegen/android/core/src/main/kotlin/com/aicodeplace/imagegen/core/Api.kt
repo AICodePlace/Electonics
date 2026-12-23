@@ -13,7 +13,7 @@ data class LoraInfo(
     val name: String, val arch: String, val defaultWeight: Double, val triggerWords: List<String> = emptyList(),
     /** sdxl, pony, illustrious, sd15, wan5b or any; null from servers that don't say (then arch decides). */
     val family: String? = null,
-    /** sex, bdsm, horror or any: the app mode it shows in ("any" shows in every mode). */
+    /** sex, bdsm, hentai, pixg, gore or any: the app mode it shows in ("any" shows in every mode). */
     val category: String = "sex",
 )
 
@@ -27,12 +27,12 @@ fun loraMatches(name: String, keywords: List<String>, query: String): Boolean =
         .all { w -> name.lowercase().contains(w) || keywords.any { it.lowercase().contains(w) } }
 
 /** The app's modes: each shows its own LoRAs (plus the "any" ones) and has its own colours. */
-val MODES = listOf("sex", "bdsm", "hentai", "gore", "god")
+val MODES = listOf("sex", "bdsm", "hentai", "pixg", "gore", "god")
 /** Modes with violence and no sexual content: no sex stories there. */
-fun noStories(mode: String?) = mode == "horror" || mode == "gore"
+fun noStories(mode: String?) = mode == "gore"
 /** The categories a model or LoRA can have: a mode, or "any" (every mode). God mode shows everything. */
-val CATEGORIES = listOf("sex", "bdsm", "hentai", "horror", "gore", "any")
-fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "hentai" -> "Hentai"; "horror" -> "Horror"; "gore" -> "Gore"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
+val CATEGORIES = listOf("sex", "bdsm", "hentai", "pixg", "gore", "any")
+fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "hentai" -> "Hentai"; "pixg" -> "PixG"; "gore" -> "Gore"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
 
 /** Whether something of [category] shows in [mode]. Hentai mode shows only hentai models and LoRAs. */
 fun inMode(category: String, mode: String?) = if (mode == "hentai") category == "hentai" else
@@ -561,7 +561,7 @@ data class ServerState(
     val llms: List<LlmModel> = emptyList(),
     /** The VM types to start, with their GPU memory and compute-unit cost. */
     val gpuOptions: List<GpuOption> = GpuOption.DEFAULTS,
-    /** Model name -> category (sex, bdsm, horror or any). */
+    /** Model name -> category (sex, bdsm, hentai, pixg, gore or any). */
     val modelCategories: Map<String, String> = emptyMap(),
     /** "models/name" or "loras/name" -> download size in MB, where known. */
     val sizes: Map<String, Int> = emptyMap(),

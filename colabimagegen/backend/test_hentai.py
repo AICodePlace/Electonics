@@ -26,7 +26,7 @@ class Hentai(unittest.TestCase):
 
     def test_mix_counts_as_sexual(self):
         with self.assertRaises(promptai.PromptAIError):
-            promptai.check_mix("x", ["hentai", "horror"])
+            promptai.check_mix("x", ["hentai", "gore"])
 
 
 if __name__ == "__main__":

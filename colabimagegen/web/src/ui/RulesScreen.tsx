@@ -42,7 +42,7 @@ export function RulesScreen() {
 }
 
 const placeholderFor = (id: string) => id === "story" ? "e.g. British spelling, more dialogue, always a happy ending"
-  : id === "horror" || id === "gore" ? "e.g. prefer fog and candlelight, 1970s film look" : "e.g. prefer warm natural light and real skin texture";
+  : id === "gore" ? "e.g. prefer fog and candlelight, 1970s film look" : "e.g. prefer warm natural light and real skin texture";
 
 function WordRule({ l, words, onChange }: { l: RuleList; words: string[]; onChange: (w: string[]) => void }) {
   const [input, setInput] = useState("");

@@ -10,7 +10,7 @@ export function FilesScreen() {
   const tab = useApp((x) => x.tab);
   const mode = useApp((x) => x.mode);
   const reading = useApp((x) => x.libraryStory != null);
-  const stories = !noStories(mode);  // no sex stories in horror mode
+  const stories = !noStories(mode);  // no sex stories in gore mode
   const view = tab === "CAST" ? "CAST" : tab === "LORAS" ? "LORAS" : stories && tab === "LIBRARY" ? "LIBRARY" : "GALLERY";
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>

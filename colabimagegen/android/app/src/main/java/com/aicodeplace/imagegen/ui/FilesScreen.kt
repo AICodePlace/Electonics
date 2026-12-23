@@ -19,7 +19,7 @@ import com.aicodeplace.imagegen.Tab
 /** Files: what you have made and kept. Gallery (photos and videos), Stories (the kept ones), Cast, and the LoRA explorer, one switch apart. */
 @Composable
 fun FilesScreen(vm: AppViewModel) {
-    val stories = !noStories(vm.mode)  // no sex stories in horror mode
+    val stories = !noStories(vm.mode)  // no sex stories in gore mode
     val view = if (vm.tab == Tab.CAST) Tab.CAST else if (vm.tab == Tab.LORAS) Tab.LORAS else if (stories && vm.tab == Tab.LIBRARY) Tab.LIBRARY else Tab.GALLERY
     Column(Modifier.fillMaxSize()) {
         if (!(view == Tab.LIBRARY && vm.libraryStory != null)) {

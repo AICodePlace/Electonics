@@ -5,7 +5,7 @@ Approved by the user 2026-12-17 ("build all of them").
 - **Cast** (`characters.json`): {id, name, gender woman|man, age ≥ 21, looks, personality, style}. Checked like
   story inputs (minors, relatives, non-consent, violence). Files gets a third view: Gallery | Stories | Cast.
   Story tab: "From Cast" on Woman / Man fills in descriptions. Create/Video templates: `{character}` slot picks one.
-- **Prompt templates** (`templates.json`): {id, name, kind image|video, mode sex|bdsm|horror|any, prompt with
+- **Prompt templates** (`templates.json`): {id, name, kind image|video, mode sex|bdsm|hentai|pixg|gore|any, prompt with
   `{slot}`s, slots {name: [options]}, negative?, model?, loras?, size?}. Starter set per mode. "Templates" on
   Create, Video and Multi (Multi adds the filled prompt as an idea). Viewer: "Save as template".
   Prompts are checked for minors on save, and again by the normal checks when used.

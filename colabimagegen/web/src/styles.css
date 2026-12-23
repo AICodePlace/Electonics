@@ -12,7 +12,7 @@
 }
 .mode-bdsm { --primary: #f0546f; --on-primary: #1d0208; --primary-container: rgba(240,84,111,.16); --on-primary-container: #ffe1e6;
   --bg: #0b0b0c; --surface-variant: #1f1f22; --on-surface-variant: #a3a3ab; --container: #141416; --container-high: #19191c; --container-highest: #212125; --outline: #36363b; --outline-variant: #27272b; }
-.mode-horror { --primary: #f5904a; --on-primary: #2a0d00; --primary-container: rgba(245,144,74,.16); --on-primary-container: #ffe8d6;
+.mode-pixg { --primary: #22d3ee; --on-primary: #00262c; --primary-container: rgba(34,211,238,.16); --on-primary-container: #d6f8ff;
   --bg: #100b0a; --surface-variant: #241b19; --on-surface-variant: #b2a39f; --container: #171211; --container-high: #1d1715; --container-highest: #261e1b; --outline: #3d322e; --outline-variant: #2c2421; }
 .mode-gore { --primary: #e5484d; --on-primary: #2a0306; --primary-container: rgba(229,72,77,.16); --on-primary-container: #ffdcdc;
   --bg: #100b0a; --surface-variant: #241b19; --on-surface-variant: #b2a39f; --container: #171211; --container-high: #1d1715; --container-highest: #261e1b; --outline: #3d322e; --outline-variant: #2c2421; }

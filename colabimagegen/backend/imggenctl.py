@@ -8,8 +8,8 @@
     imggenctl.py civitai <link> [--name N] [--weight W] [--category C] [--dry-run]
     imggenctl.py add-model <name> <source> [--arch sdxl|sd15|wan5b]   (wan5b: Wan 2.2 TI2V-5B video repo)
     imggenctl.py add-lora <name> <source> [--arch sdxl|sd15|wan5b] [--weight W] [--trigger "a, b"]
-    imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--family F] [--category sex|bdsm|hentai|horror|gore|any]
-    imggenctl.py set-model <name> [--family F] [--category sex|bdsm|hentai|horror|gore|any]   F: sdxl|pony|illustrious|sd15|wan5b|any|auto
+    imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--family F] [--category sex|bdsm|hentai|pixg|gore|any]
+    imggenctl.py set-model <name> [--family F] [--category sex|bdsm|hentai|pixg|gore|any]   F: sdxl|pony|illustrious|sd15|wan5b|any|auto
                                                (which LoRAs the app lists for a model; auto = from Civitai)
     imggenctl.py rm <model|lora> <name>
     imggenctl.py default <model>
@@ -77,7 +77,7 @@ def main():
     c.add_argument("--weight", type=float, default=1.0)
     c.add_argument("--dry-run", action="store_true")
     c.add_argument("--replace", action="store_true")
-    c.add_argument("--category", choices=["sex", "bdsm", "hentai", "horror", "gore", "any"])
+    c.add_argument("--category", choices=["sex", "bdsm", "hentai", "pixg", "gore", "any"])
     m = sub.add_parser("add-model")
     m.add_argument("name"); m.add_argument("source"); m.add_argument("--arch", default="sdxl")
     m.add_argument("--replace", action="store_true")
@@ -88,10 +88,10 @@ def main():
     sl = sub.add_parser("set-lora")
     sl.add_argument("name"); sl.add_argument("--weight", type=float); sl.add_argument("--trigger")
     sl.add_argument("--family")
-    sl.add_argument("--category", choices=["sex", "bdsm", "hentai", "horror", "gore", "any"])
+    sl.add_argument("--category", choices=["sex", "bdsm", "hentai", "pixg", "gore", "any"])
     sm = sub.add_parser("set-model")
     sm.add_argument("name"); sm.add_argument("--family")
-    sm.add_argument("--category", choices=["sex", "bdsm", "hentai", "horror", "gore", "any"])
+    sm.add_argument("--category", choices=["sex", "bdsm", "hentai", "pixg", "gore", "any"])
     r = sub.add_parser("rm")
     r.add_argument("kind", choices=["model", "lora"]); r.add_argument("name")
     d = sub.add_parser("default")

@@ -244,7 +244,7 @@ private fun KeywordsDialog(name: String, initial: String, onSave: (String) -> Un
 /** Where something added in [mode] goes: that mode; in God mode, Sex. */
 fun defaultCategory(mode: String) = if (mode == "god") "sex" else mode
 
-/** Which mode a LoRA shows in: Sex, BDSM, Horror, or every mode (helpers such as hands or detail). */
+/** Which mode a LoRA shows in: Sex, BDSM, Hentai, PixG, Gore, or every mode (helpers such as hands or detail). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryChips(selected: String, onSelect: (String) -> Unit) {

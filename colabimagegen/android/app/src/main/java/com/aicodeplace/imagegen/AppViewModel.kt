@@ -152,7 +152,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var gpu by mutableStateOf(prefs.getString("gpu", "L4") ?: "L4")
 
-    /** Sex, BDSM or Horror: which LoRAs the tabs show, what Prompt AI may write, and the app's colours. */
+    /** The mode (Sex, BDSM, Hentai, PixG, Gore, God): which LoRAs the tabs show, what Prompt AI may write, and the app's colours. */
     var mode by mutableStateOf((prefs.getString("mode", "sex") ?: "sex").takeIf { it in MODES } ?: "sex")
         private set
     fun selectMode(m: String) {
@@ -160,7 +160,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mode = m
         prefs.edit().putString("mode", m).apply()
         if (m != "god" && tab == Tab.MULTI) tab = Tab.CREATE  // the multi generator is a God mode tab
-        if (noStories(m) && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
+        if (noStories(m) && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in gore mode
         if (noStories(m) && tab == Tab.LIBRARY) tab = Tab.GALLERY
     }
 

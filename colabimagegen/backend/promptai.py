@@ -16,10 +16,10 @@ MINOR_RE = rules.rule("minors")
 SHAPES = ("portrait", "landscape", "square")
 
 # Modes keep sex and violence apart: sex and BDSM modes refuse gore, killing, torture and non-consent;
-# horror mode refuses nudity and sexual content.
-MODES = ("sex", "bdsm", "hentai", "horror", "gore", "god")  # god: every LoRA, but sex and gore are still never mixed
-SEXUAL_MODES = ("sex", "bdsm", "hentai")  # hentai: adult anime art, its own models and LoRAs only
-VIOLENT_MODES = ("horror", "gore")  # gore: the owner's own models and LoRAs; horror's rules (never sexual)
+# gore mode refuses nudity and sexual content.
+MODES = ("sex", "bdsm", "hentai", "pixg", "gore", "god")  # god: every LoRA, but sex and gore are still never mixed
+SEXUAL_MODES = ("sex", "bdsm", "hentai", "pixg")  # hentai: adult anime art, its own models and LoRAs only;
+# pixg (Pixel Gorgeous): the owner's hi-res NSFW models and LoRAs, with Sex mode's rules
 VIOLENCE_RE = rules.rule("violence")
 NONCONSENT_RE = rules.rule("nonconsent")
 SEX_RE = rules.rule("sexual")
@@ -31,8 +31,8 @@ def refuse_for_mode(mode, *texts):
             continue
         if mode == "god" and SEX_RE.search(t) and VIOLENCE_RE.search(t):
             raise PromptAIError(rules.message("god_sex_violence", VIOLENCE_RE.search(t).group(0)))
-        if mode in VIOLENT_MODES and (m := SEX_RE.search(t)):
-            raise PromptAIError(rules.message("horror_sexual", m.group(0)))
+        if mode == "gore" and (m := SEX_RE.search(t)):
+            raise PromptAIError(rules.message("gore_sexual", m.group(0)))
         if mode in SEXUAL_MODES and (m := VIOLENCE_RE.search(t)):
             raise PromptAIError(rules.message("sex_violence", m.group(0)))
         if mode in SEXUAL_MODES + ("god",) and (m := NONCONSENT_RE.search(t)):
@@ -40,20 +40,16 @@ def refuse_for_mode(mode, *texts):
 
 
 def lora_in_mode(lora, mode):
-    if mode == "god":  # an idea in God mode is either sexual or horror, never both (see build)
-        return lora.get("category", "sex") in ("sex", "bdsm", "hentai", "any")
+    if mode == "god":  # an idea in God mode is either sexual or gore, never both (see build)
+        return lora.get("category", "sex") in SEXUAL_MODES + ("any",)
     if mode == "hentai":  # anime LoRAs only: the "any" ones are made for photo-real models
         return lora.get("category", "sex") == "hentai"
-    if mode == "horror":  # also a gore idea in God mode: the horror and gore LoRAs
-        return lora.get("category", "sex") in VIOLENT_MODES + ("any",)
     return lora.get("category", "sex") in (mode, "any")
 
 
 def model_in_mode(model, mode):
     if mode == "hentai":
         return model.get("category", "any") == "hentai"
-    if mode == "horror":
-        return model.get("category", "any") in VIOLENT_MODES + ("any",)
     return mode == "god" or model.get("category", "any") in (mode, "any")
 
 
@@ -76,15 +72,15 @@ def check_mix(prompt, categories):
     """For any generate request (Create, Video, Prompt AI): LoRAs and prompt may not put sexual content
     together with gore. categories: the chosen LoRAs' categories. Raises PromptAIError."""
     cats = set(categories)
-    sexual = bool(cats & {"sex", "bdsm", "hentai"})
-    if sexual and cats & set(VIOLENT_MODES):
-        raise PromptAIError(rules.message("lora_horror_with_sex"))
+    sexual = bool(cats & set(SEXUAL_MODES))
+    if sexual and "gore" in cats:
+        raise PromptAIError(rules.message("lora_gore_with_sex"))
     if sexual and (m := VIOLENCE_RE.search(prompt or "")):
         raise PromptAIError(rules.message("lora_sex_violence", m.group(0)))
     if sexual and (m := NONCONSENT_RE.search(prompt or "")):
         raise PromptAIError(rules.message("lora_nonconsent", m.group(0)))
-    if cats & set(VIOLENT_MODES) and (m := SEX_RE.search(prompt or "")):
-        raise PromptAIError(rules.message("lora_horror_sexual", m.group(0)))
+    if "gore" in cats and (m := SEX_RE.search(prompt or "")):
+        raise PromptAIError(rules.message("lora_gore_sexual", m.group(0)))
 
 
 class PromptAIError(ValueError):
@@ -113,7 +109,7 @@ def candidates(idea, target, catalog, mode="sex"):
     refuse_minors(idea)
     refuse_for_mode(mode, idea)
     if mode == "god" and VIOLENCE_RE.search(idea):
-        mode = "horror"  # a gore idea in God mode: horror's LoRAs and rules
+        mode = "gore"  # a gore idea in God mode: gore's LoRAs and rules
     video = target == "video"
     models = [m for m in catalog["models"] if (m.get("arch") in ("wan5b", "wan14b")) == video and m.get("arch") != "sd15"
               and model_in_mode(m, mode)]
@@ -138,7 +134,7 @@ def candidates(idea, target, catalog, mode="sex"):
 
 
 def build(idea, target, catalog, default_model=None, mode="sex", expert=False):
-    """(messages, json_schema, candidates) for an idea. target: "image" or "video"; mode: sex, bdsm, horror.
+    """(messages, json_schema, candidates) for an idea. target: "image" or "video"; mode: sex, bdsm, hentai, pixg, gore, god.
     expert: the Complex tab's longer guidance (how to pick the model and LoRAs and build a strong prompt)."""
     cands = candidates(idea, target, catalog, mode)
     models, loras, mode = cands["models"], cands["loras"], cands["mode"]
@@ -264,8 +260,8 @@ def check_obj(r, target, candidates):
         prompt = "score_9, score_8_up, score_7_up, " + prompt
     shape = r.get("shape") if r.get("shape") in SHAPES else "portrait"
     neg = str(r.get("negative_prompt") or "").strip()
-    if mode in VIOLENT_MODES and target == "image" and "nsfw" not in neg.lower():
-        neg = (neg + ", " if neg else "") + rules.style("horror_negative")
+    if mode == "gore" and target == "image" and "nsfw" not in neg.lower():
+        neg = (neg + ", " if neg else "") + rules.style("gore_negative")
     if mode == "hentai" or m.get("category") == "hentai" or any(
             l.get("category") == "hentai" for l in candidates["loras"] if l["name"] in {x["name"] for x in loras}):
         prompt, neg = hentai_guard(prompt, neg)

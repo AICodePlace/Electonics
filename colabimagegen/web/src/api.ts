@@ -6,12 +6,12 @@ export class ApiError extends Error {
   constructor(public code: number, message: string) { super(message); }
 }
 
-export const MODES = ["sex", "bdsm", "hentai", "gore", "god"] as const;
+export const MODES = ["sex", "bdsm", "hentai", "pixg", "gore", "god"] as const;
 /** Modes with violence and no sexual content: no sex stories there. */
-export const noStories = (m: string) => m === "horror" || m === "gore";
-export const CATEGORIES = ["sex", "bdsm", "hentai", "horror", "gore", "any"];
+export const noStories = (m: string) => m === "gore";
+export const CATEGORIES = ["sex", "bdsm", "hentai", "pixg", "gore", "any"];
 export function modeLabel(m: string) {
-  return m === "bdsm" ? "BDSM" : m === "hentai" ? "Hentai" : m === "horror" ? "Horror" : m === "gore" ? "Gore" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
+  return m === "bdsm" ? "BDSM" : m === "hentai" ? "Hentai" : m === "pixg" ? "PixG" : m === "gore" ? "Gore" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
 }
 /** Whether something of [category] shows in [mode]. Hentai mode shows only hentai models and LoRAs. */
 export function inMode(category: string, mode: string | null) {

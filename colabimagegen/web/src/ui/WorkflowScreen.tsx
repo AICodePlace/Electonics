@@ -48,7 +48,7 @@ export function WorkflowScreen() {
   const [lists, setLists] = useState(false);
   const [later, setLater] = useState(false);
   const [at, setAt] = useState(() => localInput(Date.now() + 3600_000));
-  const stories = !noStories(mode);  // no stories in horror mode
+  const stories = !noStories(mode);  // no stories in gore mode
   const [view, setViewState] = useState<"build" | "tasks">(() => (localStorage.getItem(VIEW_KEY) === "tasks" ? "tasks" : "build"));
   const setView = (v: "build" | "tasks") => { setViewState(v); localStorage.setItem(VIEW_KEY, v); };
 

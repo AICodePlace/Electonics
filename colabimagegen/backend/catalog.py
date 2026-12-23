@@ -21,7 +21,7 @@ ARCH_ERROR = "arch must be 'sdxl', 'sd15', 'wan5b' or 'wan14b' (video)."
 # for the rest); wan14b LoRAs: "low_source" is the low-noise file (else "source" goes on both experts).
 WAN14_FIELDS = ("high", "low", "i2v_high", "i2v_low", "i2v_source", "low_source")
 EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb", "vae", "family", "category") + WAN14_FIELDS
-CATEGORIES = ("sex", "bdsm", "hentai", "horror", "gore", "any")  # app modes; "any" shows in every mode (God mode shows all)
+CATEGORIES = ("sex", "bdsm", "hentai", "pixg", "gore", "any")  # app modes; "any" shows in every mode (God mode shows all)
 
 
 def category_of(kind, e):

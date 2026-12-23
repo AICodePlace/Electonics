@@ -27,15 +27,15 @@ LISTS = {
     "minors": ("Minors", "Anything about people under 21 is refused everywhere: prompts, ideas, stories, search."),
     "nonconsent": ("Non-consent", "Refused with sexual content: in Sex, BDSM and God modes, prompts and stories."),
     "violence": ("Violence and gore", "Never mixed with sexual content. In God mode an idea with these words is "
-                                      "treated as horror."),
+                                      "treated as gore."),
     "family": ("Relatives", "Refused in stories: characters who have sex are never related."),
-    "sexual": ("Sexual words", "Refused in Horror mode, and never mixed with violence."),
+    "sexual": ("Sexual words", "Refused in Gore mode, and never mixed with violence."),
     "search": ("Search filter", "Search results whose title, tags or text contain these are hidden "
                                 "(real people, characters, school themes...)."),
 }
 TEXTS = {
     "sex": "Prompt AI · Sex mode", "bdsm": "Prompt AI · BDSM mode", "hentai": "Prompt AI · Hentai mode",
-    "horror": "Prompt AI · Horror mode", "gore": "Prompt AI · Gore mode",
+    "pixg": "Prompt AI · PixG mode", "gore": "Prompt AI · Gore mode",
     "god": "Prompt AI · God mode", "story": "Story writer",
 }
 
@@ -43,8 +43,8 @@ _lock = threading.Lock()
 _cache = {"mtime": None, "data": None, "res": {}}
 
 
-MESSAGE_KEYS = ("minors", "god_sex_violence", "horror_sexual", "sex_violence", "nonconsent",
-                "lora_horror_with_sex", "lora_sex_violence", "lora_nonconsent", "lora_horror_sexual",
+MESSAGE_KEYS = ("minors", "god_sex_violence", "sex_violence", "nonconsent",
+                "lora_sex_violence", "lora_nonconsent",
                 "story_empty", "story_minors", "story_family", "story_nonconsent", "story_violence")
 _bi_lock = threading.Lock()
 _bi = {"mtime": None, "checked": 0.0, "ns": None, "version": 0, "error": None, "res": {}}
@@ -69,10 +69,10 @@ def _load_builtin(path):
     for name in ("PROMPT_AI", "PROMPT_AI_ADULTS", "STORY_WRITER", "SEARCH_TAGS", "PROMPT_STYLE", "MESSAGES"):
         if name not in ns:
             raise ValueError(f"{name} is missing")
-    for m in ("sex", "bdsm", "horror", "god"):
+    for m in ("sex", "bdsm", "god"):
         if not isinstance(ns["PROMPT_AI"].get(m), str):
             raise ValueError(f"PROMPT_AI[{m!r}] must be a text")
-    for k in ("video", "image", "loras", "horror_negative"):
+    for k in ("video", "image", "loras"):
         if not isinstance(ns["PROMPT_STYLE"].get(k), str):
             raise ValueError(f"PROMPT_STYLE[{k!r}] must be a text")
     for k in MESSAGE_KEYS:
@@ -127,8 +127,12 @@ def prompt_ai_text(mode):
     """Prompt AI's built-in instructions for a mode, then the owner's extra ones, then the adults rule."""
     ns = builtin()
     extra = text(mode)
-    # Gore has no text of its own in builtin_rules.py: horror's, then the owner's own Gore text (Rules & keywords)
-    base = hentai()["PROMPT_AI"] if mode == "hentai" else ns["PROMPT_AI"]["horror" if mode == "gore" else mode]
+    # PixG and Gore need no text in builtin_rules.py: PixG starts from Sex mode's, Gore from a short default;
+    # the owner's own text for the mode (Rules & keywords) follows
+    if mode == "hentai":
+        base = hentai()["PROMPT_AI"]
+    else:
+        base = ns["PROMPT_AI"].get(mode) or (ns["PROMPT_AI"]["sex"] if mode == "pixg" else DEFAULTS["PROMPT_AI_GORE"])
     return base + (" " + extra if extra else "") + " " + ns["PROMPT_AI_ADULTS"]
 
 
@@ -177,14 +181,24 @@ def story_text():
     return builtin()["STORY_WRITER"]
 
 
+# Used when builtin_rules.py has none of its own (the owner may add them there with the same names).
+DEFAULTS = {
+    "PROMPT_AI_GORE": "Gore mode: dark, violent, fictional scenes with adults only. Never nudity or sexual content.",
+    "gore_negative": "nsfw, nude, naked, sexual",
+    "gore_sexual": "Gore mode keeps sexual content out (\"{word}\"): use a sexual mode for that.",
+    "lora_gore_with_sex": "Gore LoRAs never go with sexual LoRAs: pick one kind.",
+    "lora_gore_sexual": "Gore LoRAs never go with sexual content (\"{word}\").",
+}
+
+
 def style(key):
-    """How Prompt AI writes prompts: PROMPT_STYLE['video'|'image'|'loras'|'horror_negative']."""
-    return builtin()["PROMPT_STYLE"][key]
+    """How Prompt AI writes prompts: PROMPT_STYLE['video'|'image'|'loras'|'gore_negative']."""
+    return builtin()["PROMPT_STYLE"].get(key) or DEFAULTS[key]
 
 
 def message(key, word=""):
     """A refusal message from MESSAGES, with {word} filled in."""
-    t = builtin()["MESSAGES"][key]
+    t = builtin()["MESSAGES"].get(key) or DEFAULTS[key]
     try:
         return t.format(word=word)
     except (KeyError, IndexError, ValueError):

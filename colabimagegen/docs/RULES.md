@@ -30,28 +30,31 @@ words show there locked.
 |---|---|
 | `minors` | anything about people under 21 is refused **everywhere**: prompts, ideas, stories and search |
 | `nonconsent` | refused with sexual content: in Sex, BDSM, Hentai and God modes, in prompts and in stories |
-| `violence` | never mixed with sexual content; in God mode an idea with these words is handled as horror |
+| `violence` | never mixed with sexual content; in God mode an idea with these words is handled as gore |
 | `family` | refused in stories: characters who have sex are never related |
-| `sexual` | refused together with violence (and in horror ideas) |
+| `sexual` | refused together with violence (and in gore ideas) |
 | `search` | search results whose title, tags or text contain these are hidden (real people, characters, school themes...) |
 
 ## 3. Modes
 
 The switch at the top: **Sex · BDSM · Hentai · God**. Every model and LoRA has a category (`sex`, `bdsm`, `hentai`,
-`horror`, `gore` or `any`), and the mode decides which ones are listed and which rules apply.
+`pixg`, `gore` or `any`), and the mode decides which ones are listed and which rules apply.
 
 | mode | models and LoRAs listed | refused | Prompt AI's instructions |
 |---|---|---|---|
 | Sex | `sex` and `any` | minors, violence, non-consent | `PROMPT_AI["sex"]` |
 | BDSM | `bdsm` and `any` | minors, violence, non-consent | `PROMPT_AI["bdsm"]` |
 | Hentai | `hentai` only (the `any` ones are made for photo-real models) | minors, violence, non-consent | `builtin_hentai_rules.py` → `PROMPT_AI` |
-| God | every model; `sex`, `bdsm`, `hentai` and `any` LoRAs | minors, non-consent, sex mixed with violence | `PROMPT_AI["god"]` |
+| PixG | `pixg` and `any` | minors, violence, non-consent | `PROMPT_AI["pixg"]` if you add one, else `PROMPT_AI["sex"]` |
+| Gore | `gore` and `any` | minors, sexual words | `PROMPT_AI["gore"]` if you add one, else a short default (adults only, never sexual) |
+| God | every model; `sex`, `bdsm`, `hentai`, `pixg` and `any` LoRAs | minors, non-consent, sex mixed with violence | `PROMPT_AI["god"]` |
 
 Each mode's text is followed by your extra text for that mode (Rules screen) and then by `PROMPT_AI_ADULTS`, in every
-mode. In God mode an idea with violence words is handled as a horror idea: it gets only `horror` LoRAs, and sexual
-words are refused with it. Horror is no longer in the switch, but horror models and LoRAs stay in the catalog.
+mode. In God mode an idea with violence words is handled as a gore idea: it gets only `gore` LoRAs, and sexual
+words are refused with it.
 
-**Gore** mode lists only models and LoRAs of category `gore` (plus the `any` ones) and has Horror's rules: sexual words are refused, gore LoRAs never go with sexual ones, and there are no sex stories. Its Prompt AI instructions are Horror's built-in ones, then your own **Gore mode** text in Rules & keywords. A gore idea in God mode can use both `horror` and `gore` LoRAs.
+**PixG** (Pixel Gorgeous) is for your hi-res NSFW models and LoRAs (category `pixg`): Sex mode's rules and refusals.
+**Gore** mode lists only models and LoRAs of category `gore` (plus the `any` ones): sexual words are refused, gore LoRAs never go with sexual ones, and there are no sex stories. Both start empty; your own text for each mode goes in Rules & keywords.
 
 ## 4. Where the checks run
 

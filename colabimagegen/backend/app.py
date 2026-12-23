@@ -663,7 +663,7 @@ def _batch_view(b):
 
 @app.post("/api/batch", dependencies=[Depends(auth)])
 def start_batch(body: dict = Body(...)):
-    """{ideas: [text, ...] or prompts: [Prompt AI results, as the Complex tab got them], mode?: sex|bdsm|horror|god,
+    """{ideas: [text, ...] or prompts: [Prompt AI results, as the Complex tab got them], mode?: sex|bdsm|hentai|pixg|gore|god,
     model?: prompt model, count?: images per idea (1-4),
     label?: print the model and LoRAs under each picture, target?: image|video, seconds?: video length 2-5
     (empty: Prompt AI picks it)}
@@ -2056,7 +2056,7 @@ def chat_job(jid: str):
 
 @app.post("/api/promptai", dependencies=[Depends(auth)])
 def prompt_ai(body: dict = Body(...)):
-    """{idea, target: image|video, model?, mode?: sex|bdsm|horror|god} -> {job}. The finished job's result: {target, model, loras:
+    """{idea, target: image|video, model?, mode?: sex|bdsm|hentai|pixg|gore|god} -> {job}. The finished job's result: {target, model, loras:
     [{name, weight}], prompt, negative_prompt, shape: portrait|landscape|square, seconds (video), notes}."""
     _need_gpu()
     target = "video" if body.get("target") == "video" else "image"
@@ -3379,7 +3379,7 @@ def _train_check(j):
             if t:
                 promptai.refuse_minors(t)
                 promptai.check_mix(t, [j.get("category", "sex")])
-                if j.get("category") in ("sex", "bdsm") and (m := story.FAMILY_RE.search(t)):
+                if j.get("category") in ("sex", "bdsm", "pixg") and (m := story.FAMILY_RE.search(t)):
                     raise promptai.PromptAIError(rules.message("story_family", m.group(0)))
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
@@ -3928,7 +3928,7 @@ def catalog_add_hf(body: dict = Body(...)):
 @app.patch("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])
 @app.post("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])  # for clients without PATCH
 def catalog_update(kind: str, name: str, body: dict = Body(...)):
-    """{default_weight?, trigger_words?, arch?, family?, category?} category: sex, bdsm, hentai, horror, gore or any. family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
+    """{default_weight?, trigger_words?, arch?, family?, category?} category: sex, bdsm, hentai, pixg, gore or any. family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
     try:
         e = CATALOG.update(kind, name, **body)
     except LookupError as e:
@@ -4085,11 +4085,6 @@ TEMPLATE_SEED = [
      "slots": {"outfit": ["black leather harness", "a latex corset", "lace and cuffs"],
                "place": ["a dark studio", "a red-lit room"], "light": ["dramatic rim light", "red neon", "candlelight"],
                "camera": _CAMERA}},
-    {"name": "Haunted place", "kind": "image", "mode": "horror",
-     "prompt": "{place}, {thing}, {light}, eerie atmosphere, {camera}, photorealistic",
-     "slots": {"place": ["an abandoned hospital corridor", "a foggy forest", "an old church"],
-               "thing": ["a shadow at the end", "a flickering lamp", "an open door"],
-               "light": ["moonlight", "flashlight beam", "green fog"], "camera": _CAMERA}},
     {"name": "Slow scene", "kind": "video", "mode": "any",
      "prompt": "{character} {action} in {place}, {light}, slow camera {move}",
      "slots": {"action": ["turns and smiles", "walks toward the camera", "lets her hair down"],
@@ -4182,7 +4177,7 @@ def _clean_template(t):
     slots = {k: [str(v)[:200] for v in ((t.get("slots") or {}).get(k) or [])][:30] for k in story.slots_of(prompt)}
     out = {"name": name, "prompt": prompt, "slots": slots,
            "kind": t.get("kind") if t.get("kind") in ("image", "video") else "image",
-           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "hentai", "horror", "gore", "god", "any") else "any"}
+           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "hentai", "pixg", "gore", "god", "any") else "any"}
     for k in ("negative", "model", "size", "shape"):
         if t.get(k):
             out[k] = str(t[k])[:1000]

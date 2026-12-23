@@ -32,7 +32,7 @@ Read first, as needed: `colabimagegen/docs/GUIDE.md` (how it all fits, every tab
 ```bash
 python3 colabimagegen/backend/imggenctl.py state | catalog | tokens | log
 python3 colabimagegen/backend/imggenctl.py start L4 | stop | autostop 60
-python3 colabimagegen/backend/imggenctl.py civitai <link> [--name N] [--category sex|bdsm|horror|any] [--dry-run]
+python3 colabimagegen/backend/imggenctl.py civitai <link> [--name N] [--category sex|bdsm|hentai|pixg|gore|any] [--dry-run]
 python3 colabimagegen/backend/imggenctl.py set-lora <name> [--weight W] [--trigger "a, b"] [--category C]
 python3 colabimagegen/backend/imggenctl.py gen "<prompt>" -n 2 --model M --lora name:0.8
 python3 serveradmin/srvctl.py exec "<command>"      # run on the server (sudo works)
@@ -89,5 +89,5 @@ The user often asks for lists of ideas to paste into the **Multi** tab (God mode
   - no relatives together in sexual content (no "daughter", "stepdad" and the like, at any age);
   - no real or named people, no characters from existing works;
   - no animals in sexual or fetish scenes;
-  - never mix sex with gore, torture or killing; horror stays non-sexual.
+  - never mix sex with gore, torture or killing; gore stays non-sexual.
   The server refuses ideas that break these, so a list that respects them also wastes no GPU time.
