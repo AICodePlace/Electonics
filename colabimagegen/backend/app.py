@@ -719,8 +719,8 @@ def _forced(res, force):
 def _new_batch(ideas, mode, count, label, model, target="image", seconds=None, plans=None, force=None):
     """Starts a multi generation (Prompt AI writes each prompt, then the image or video is made) and returns it."""
     llms = {m["name"]: m for m in llm_view()}
-    name = model if model in llms else \
-        next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    name = prompt_model_for_gpu(model if model in llms else
+                                next((n for n, m in llms.items() if m["role"] == "prompt"), None))
     if not name:
         raise HTTPException(400, "There is no prompt model on the server.")
     if any(b["status"] == "running" for b in BATCHES.values()):
@@ -1002,7 +1002,25 @@ def story_from_chat(body: dict = Body(...)):
 
 
 def _prompt_model():
-    return next((m["name"] for m in llm_view() if m["role"] == "prompt"), None)
+    return prompt_model_for_gpu(next((m["name"] for m in llm_view() if m["role"] == "prompt"), None))
+
+
+def prompt_model_for_gpu(name):
+    """On a T4 Prompt AI uses the smallest prompt model, which fits beside a picture model; the other prompt
+    models are unloaded (in the background) so that the pictures have room. A chat model asked for by name stays."""
+    if str(B.gpu or "").upper() != "T4" or not name:
+        return name
+    llms = {m["name"]: m for m in llm_view()}
+    if name in llms and llms[name]["role"] != "prompt":
+        return name
+    small = min((m for m in llms.values() if m["role"] == "prompt"), key=lambda m: m.get("size_gb") or 99, default=None)
+    if not small:
+        return name
+    for n, m in llms.items():
+        if m["role"] == "prompt" and n != small["name"] and m["state"] in ON_GPU:
+            _llm_mark(n, "starting", "stopping")
+            background(lambda n=n: _stop_llm(n), f"Stopping {n} (a T4 uses {small['name']} for Prompt AI)")
+    return small["name"]
 
 
 @app.post("/api/story/{sid}/illustrate", dependencies=[Depends(auth)])
@@ -2062,7 +2080,7 @@ def prompt_ai(body: dict = Body(...)):
     _need_gpu()
     target = "video" if body.get("target") == "video" else "image"
     llms = {m["name"]: m for m in llm_view()}
-    name = body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    name = prompt_model_for_gpu(body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None))
     if name not in llms:
         raise HTTPException(400, "Unknown prompt model.")
     try:
@@ -2096,7 +2114,7 @@ def prompt_plan(body: dict = Body(...)):
     except (TypeError, ValueError):
         raise HTTPException(400, "count must be 1 to 30.")
     llms = {m["name"]: m for m in llm_view()}
-    name = body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    name = prompt_model_for_gpu(body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None))
     if name not in llms:
         raise HTTPException(400, "Unknown prompt model.")
     try:
@@ -2196,7 +2214,7 @@ def prompt_story(body: dict = Body(...)):
     except (TypeError, ValueError):
         raise HTTPException(400, "parts must be a number.")
     llms = {m["name"]: m for m in llm_view()}
-    name = body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    name = prompt_model_for_gpu(body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None))
     if name not in llms:
         raise HTTPException(400, "Unknown prompt model.")
     messages, schema = promptai.story_messages(text[:6000], parts)
@@ -2589,7 +2607,8 @@ def _wf_gpu(w):
 
 def _wf_story(w, x):
     llms = {m["name"]: m for m in llm_view()}
-    pm = w["prompt_model"] if w["prompt_model"] in llms else next((n for n, m in llms.items() if m["role"] == "prompt"), None)
+    pm = prompt_model_for_gpu(w["prompt_model"] if w["prompt_model"] in llms else
+                              next((n for n, m in llms.items() if m["role"] == "prompt"), None))
     if not pm:
         raise RuntimeError("There is no prompt model on the server.")
     x["status"] = "planning"

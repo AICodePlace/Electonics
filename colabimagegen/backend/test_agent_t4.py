@@ -57,5 +57,25 @@ class AgentOnT4(unittest.TestCase):
             app.WORKFLOWS.update(saved)
 
 
+class PromptModelOnT4(unittest.TestCase):
+    LLMS = [{"name": "qwen35-9b-prompt", "role": "prompt", "size_gb": 5.6, "state": "ready"},
+            {"name": "qwen35-4b-prompt", "role": "prompt", "size_gb": 2.7, "state": "off"},
+            {"name": "cydonia-24b", "role": "chat", "size_gb": 14.3, "state": "off"}]
+
+    def pick(self, gpu, name):
+        with mock.patch.object(app.B, "gpu", gpu), mock.patch.object(app, "llm_view", return_value=self.LLMS), \
+                mock.patch.object(app, "background") as bg, mock.patch.object(app, "_llm_mark"):
+            return app.prompt_model_for_gpu(name), bg.call_count
+
+    def test_t4_uses_the_small_one_and_unloads_the_big(self):
+        self.assertEqual(self.pick("T4", "qwen35-9b-prompt"), ("qwen35-4b-prompt", 1))
+
+    def test_other_gpus_keep_the_choice(self):
+        self.assertEqual(self.pick("L4", "qwen35-9b-prompt"), ("qwen35-9b-prompt", 0))
+
+    def test_a_chat_model_stays(self):
+        self.assertEqual(self.pick("T4", "cydonia-24b"), ("cydonia-24b", 0))
+
+
 if __name__ == "__main__":
     unittest.main()
