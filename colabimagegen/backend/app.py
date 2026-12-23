@@ -131,7 +131,9 @@ def retry(fn, what, tries=4):
 
 CATALOG = Catalog(DATA, Path(__file__).resolve().parent.parent / "config.json")
 SECRETS = Secrets(DATA)
-imggen.CONFIG_PROVIDER = CATALOG.vm_config
+# The VM's config; "preload": False when the owner starts the GPU for the agent (no image model at start).
+imggen.CONFIG_PROVIDER = lambda: {**CATALOG.vm_config(), "preload": B.settings.get("start_with") != "agent"}
+START_WITH = ("pictures", "agent")
 
 
 def load_settings():
@@ -227,7 +229,9 @@ class Backend:
                 elif st["status"] == "ready" or join:  # a running GPU whose last model load failed still works
                     self.remote = st
                     self.last_activity = time.time()
-                    self.set("ready", f"Ready · {st.get('model')}")
+                    self.set("ready", f"Ready · {st.get('model') or 'no picture model'}")
+                    if self.settings.get("start_with") == "agent":
+                        start_agent_model()
                     return
                 else:
                     self.remote = st
@@ -436,6 +440,7 @@ class Backend:
             "state": self.state, "message": self.message, "gpu": self.gpu, "gpus": GPUS,
             "gpu_options": [{k: v for k, v in g.items() if k != "args"} for g in GPU_OPTIONS],
             "started_at": self.started_at, "auto_stop_minutes": minutes,
+            "start_with": self.settings.get("start_with") or "pictures",
             "idle_minutes": round(idle / 60, 1),
             "stops_in_minutes": round(max(0, minutes * 60 - idle) / 60, 1) if minutes > 0 and self.state == "ready"
             else None,
@@ -1691,6 +1696,39 @@ def llm_start(body: dict = Body(...)):
     _need_gpu()
     name = body["model"]
     _llm_known(name)
+    _start_llm(name)
+    return {"models": llm_view()}
+
+
+def start_agent_model():
+    """After a start with "Start with: Agent": download (first time) and load the chat model the agent last used."""
+    try:
+        last = max(AGENT_CHATS.list(), key=lambda c: c.get("updated") or 0, default=None)
+        name = _agent_model((last or {}).get("model"))
+        if name:
+            event("info", "chat", f"Start with Agent: loading {name}, no picture model")
+            _start_llm(name)
+    except Exception as e:
+        event("error", "chat", f"The agent model did not start: {e}")
+
+
+@app.post("/api/model/unload", dependencies=[Depends(auth)])
+def unload_image_model():
+    """Frees the GPU of the picture model (for the agent or a chat model); the next picture loads it again."""
+    _need_gpu()
+
+    def go():
+        with TURNS.use("pictures"):
+            r = send_to_vm("POST", "/unload", {}, "Unloading the picture model")
+            if r.get("detail"):
+                raise RuntimeError(r["detail"])
+            B.remote["model"] = None
+    background(go, "Unloading the picture model")
+    event("info", "job", "Unloading the picture model")
+    return B.snapshot()
+
+
+def _start_llm(name):
     _llm_mark(name, "starting", "waiting for the GPU" if TURNS.busy("pictures" if _is_big(name) else "chat") else "")
     B.last_activity = time.time()
 
@@ -1712,7 +1750,6 @@ def llm_start(body: dict = Body(...)):
             event("error", "chat", f"{name} did not start: {e}")
     background(go, f"Starting {name}")
     event("info", "chat", f"Starting chat model {name}")
-    return {"models": llm_view()}
 
 
 @app.post("/api/llm/stop", dependencies=[Depends(auth)])
@@ -3963,6 +4000,10 @@ def secrets_set(body: dict = Body(...)):
 def put_settings(body: dict = Body(...)):
     if "auto_stop_minutes" in body:
         B.settings["auto_stop_minutes"] = max(0.0, float(body["auto_stop_minutes"]))
+    if "start_with" in body:
+        if body["start_with"] not in START_WITH:
+            raise HTTPException(400, "start_with is pictures or agent.")
+        B.settings["start_with"] = body["start_with"]
     SETTINGS_FILE.write_text(json.dumps(B.settings))
     return B.snapshot()
 

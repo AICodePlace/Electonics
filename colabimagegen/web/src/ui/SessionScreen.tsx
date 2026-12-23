@@ -40,6 +40,7 @@ export function SessionScreen() {
             <ModelPicker label="Loaded model" value={s.model ?? ""} options={Object.keys(s.models)} disabled={busy}
               family={(m) => familyOf(s, m) ?? s.models[m]} onPick={(m) => { if (m !== s.model) A.loadModel(m); }} />
           ) : <p className="body">Starts with: {s.defaultModel ?? "?"}</p>}
+          {isReady(s) && s.model && <Btn kind="outlined" full disabled={busy} onClick={() => A.unloadModel()}>Unload picture model (free the GPU)</Btn>}
           <p className="small muted">{Object.keys(s.models).length} models · {s.loras.length} LoRAs, kept on your server</p>
           <Btn kind="outlined" icon={SlidersHorizontal} full onClick={() => A.openCatalog()}>Manage models & LoRAs</Btn>
           <Btn kind="outlined" icon={ScrollText} full onClick={() => A.openRules()}>Rules & keywords</Btn>
@@ -55,6 +56,16 @@ export function SessionScreen() {
       {s?.state === "starting" && <Btn kind="outlined" icon={Ban} full disabled={busy} onClick={() => setConfirmStop(true)}>Cancel and delete the session</Btn>}
       {s && !["ready", "starting", "stopping"].includes(s.state) && <StartCard s={s} />}
       <ColabSessionsCard onDelete={setConfirmDelete} onJoin={setConfirmJoin} />
+      {s && (
+        <Card title="Start with" icon={Layers}>
+          <p className="body">What a new GPU loads first:</p>
+          <Chips>
+            <Chip on={s.startWith === "pictures"} disabled={busy} onClick={() => A.setStartWith("pictures")}>Picture model</Chip>
+            <Chip on={s.startWith === "agent"} disabled={busy} onClick={() => A.setStartWith("agent")}>Agent model only</Chip>
+          </Chips>
+          {s.startWith === "agent" && <p className="small muted">No picture model at start: the agent's chat model downloads and loads. The first picture loads its model then.</p>}
+        </Card>
+      )}
       {s && (
         <Card title="Auto-stop" icon={Timer}>
           <p className="body">Stop the GPU by itself when no image has been made for:</p>

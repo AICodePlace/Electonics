@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 9
+SERVER_VERSION = 10
 
 
 class Engine:
@@ -1215,6 +1215,12 @@ def api_prefetch_cancel():
     return {"ok": True}
 
 
+@api.post("/unload")
+def api_unload():
+    ENGINE.unload()
+    return {"ok": True}
+
+
 @api.post("/load")
 def api_load(body: dict = Body(...)):
     def run():
@@ -1413,8 +1419,9 @@ def main():
     LLM.adopt()  # before the preload: a running exclusive chat model keeps the GPU
 
     def preload():
-        if LLM.exclusive:
-            return  # the big chat model has the GPU
+        if LLM.exclusive or not CFG.get("preload", True):
+            ENGINE.status = "ready"  # the big chat model has the GPU, or the owner started it for the agent
+            return
         try:
             ENGINE.load(CFG["default_model"])
         except Exception:

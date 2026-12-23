@@ -234,6 +234,8 @@ export const A = {
     });
   },
   loadModel(name: string) { action(async () => { await call((c) => c.loadModel(name)); say(`Loading ${name}…`); await A.refreshState(); }); },
+  setStartWith(w: "pictures" | "agent") { action(async () => { set({ state: await call((c) => c.setStartWith(w)) }); }); },
+  unloadModel() { action(async () => { set({ state: await call((c) => c.unloadModel()) }); say("Unloading the picture model…"); }); },
   setAutoStop(m: number) { action(async () => { set({ state: await call((c) => c.setAutoStop(m)) }); }); },
   fetchLog: async () => { try { return await call((c) => c.log()); } catch (e) { return errorText(e); } },
 

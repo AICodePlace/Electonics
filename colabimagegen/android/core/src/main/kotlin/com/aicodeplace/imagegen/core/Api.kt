@@ -534,6 +534,8 @@ data class ServerState(
     val gpu: String?,
     val gpus: List<String>,
     val autoStopMinutes: Double,
+    /** What a new GPU loads first: "pictures" or "agent" (the agent's chat model, no picture model). */
+    val startWith: String = "pictures",
     val idleMinutes: Double,
     val stopsInMinutes: Double?,
     val model: String?,
@@ -617,6 +619,7 @@ data class ServerState(
                 gpu = o.str("gpu"),
                 gpus = o.optJSONArray("gpus").strings().ifEmpty { GpuOption.DEFAULTS.map { it.id } },
                 autoStopMinutes = o.optDouble("auto_stop_minutes", 30.0),
+                startWith = if (o.optString("start_with") == "agent") "agent" else "pictures",
                 idleMinutes = o.optDouble("idle_minutes", 0.0),
                 stopsInMinutes = if (o.isNull("stops_in_minutes")) null else o.optDouble("stops_in_minutes"),
                 model = o.str("model"),
@@ -1050,6 +1053,11 @@ class ApiClient(baseUrl: String, private val key: String) {
         request("PUT", "/api/secrets", JSONObject().put("${which}_token", value.trim())).let { o ->
             o.keys().asSequence().associateWith { o.optBoolean(it) }
         }
+
+    fun setStartWith(what: String) =
+        ServerState.parse(request("PUT", "/api/settings", JSONObject().put("start_with", what)))
+
+    fun unloadModel() = ServerState.parse(request("POST", "/api/model/unload", JSONObject()))
 
     fun setAutoStop(minutes: Double) =
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))

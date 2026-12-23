@@ -220,6 +220,19 @@ private fun ServerSection(vm: AppViewModel, s: ServerState?, onStop: () -> Unit,
     ColabSessionsCard(vm, onDelete = onDelete, onJoin = onJoin)
 
     if (s != null) {
+        SectionCard("Start with", icon = Icons.Outlined.Layers) {
+            Text("What a new GPU loads first:", style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = s.startWith == "pictures", enabled = !vm.actionBusy,
+                    onClick = { vm.setStartWith("pictures") }, label = { Text("Picture model") })
+                FilterChip(selected = s.startWith == "agent", enabled = !vm.actionBusy,
+                    onClick = { vm.setStartWith("agent") }, label = { Text("Agent model only") })
+            }
+            if (s.startWith == "agent") {
+                Text("No picture model at start: the agent's chat model downloads and loads. The first picture loads its model then.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
         SectionCard("Auto-stop", icon = Icons.Outlined.Timer) {
             Text("Stop the GPU by itself when no image has been made for:",
                 style = MaterialTheme.typography.bodyMedium)
@@ -249,6 +262,11 @@ private fun ManageSection(vm: AppViewModel, s: ServerState?) {
             if (s.isReady) {
                 Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
                     family = { s.familyOf(it) ?: s.models[it] }) { if (it != s.model) vm.loadModel(it) }
+                if (s.model != null) {
+                    OutlinedButton(onClick = { vm.unloadModel() }, enabled = !vm.actionBusy, modifier = Modifier.fillMaxWidth()) {
+                        Text("Unload picture model (free the GPU)")
+                    }
+                }
             } else {
                 Text("Starts with: ${s.defaultModel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
             }

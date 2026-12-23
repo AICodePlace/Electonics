@@ -848,6 +848,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setAutoStop(minutes: Double) = action { state = call { it.setAutoStop(minutes) } }
+    fun setStartWith(what: String) = action { state = call { it.setStartWith(what) } }
+    fun unloadModel() = action {
+        state = call { it.unloadModel() }
+        say("Unloading the picture model…")
+    }
 
     suspend fun fetchLog(): String = try { call { it.log() } } catch (e: Exception) { errorText(e) }
 
