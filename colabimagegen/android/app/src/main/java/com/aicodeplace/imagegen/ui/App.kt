@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import com.aicodeplace.imagegen.core.noStories
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.imePadding
@@ -134,7 +135,7 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.WORKFLOW, "Workflow", Icons.Outlined.AccountTree),
                     Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
-                ).filter { it.first != Tab.STORY || vm.mode != "horror" }
+                ).filter { it.first != Tab.STORY || !noStories(vm.mode) }
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(

@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen
 
+import com.aicodeplace.imagegen.core.noStories
 import android.app.Application
 import android.content.ContentValues
 import android.content.Intent
@@ -159,8 +160,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         mode = m
         prefs.edit().putString("mode", m).apply()
         if (m != "god" && tab == Tab.MULTI) tab = Tab.CREATE  // the multi generator is a God mode tab
-        if (m == "horror" && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
-        if (m == "horror" && tab == Tab.LIBRARY) tab = Tab.GALLERY
+        if (noStories(m) && tab == Tab.STORY) tab = Tab.SESSION  // sex stories: not in horror mode
+        if (noStories(m) && tab == Tab.LIBRARY) tab = Tab.GALLERY
     }
 
     var draft by mutableStateOf(Draft.fromJson(prefs.getString("draft", null)))
@@ -583,7 +584,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // -- the Files tab: Gallery or Stories, whichever was open last
     fun openFiles() {
         val v = prefs.getString("files_view", "GALLERY")
-        tab = if (v == "CAST") Tab.CAST else if (v == "LORAS") Tab.LORAS else if (mode != "horror" && v == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
+        tab = if (v == "CAST") Tab.CAST else if (v == "LORAS") Tab.LORAS else if (!noStories(mode) && v == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
         if (tab == Tab.CAST) loadExtras()
         if (tab == Tab.LORAS) refreshCatalog()
     }

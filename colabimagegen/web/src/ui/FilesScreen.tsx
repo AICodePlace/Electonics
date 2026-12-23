@@ -1,3 +1,4 @@
+import { noStories } from "../api";
 import { useApp, A } from "../store";
 import { GalleryScreen } from "./GalleryScreen";
 import { LibraryScreen } from "./LibraryScreen";
@@ -9,7 +10,7 @@ export function FilesScreen() {
   const tab = useApp((x) => x.tab);
   const mode = useApp((x) => x.mode);
   const reading = useApp((x) => x.libraryStory != null);
-  const stories = mode !== "horror";  // no sex stories in horror mode
+  const stories = !noStories(mode);  // no sex stories in horror mode
   const view = tab === "CAST" ? "CAST" : tab === "LORAS" ? "LORAS" : stories && tab === "LIBRARY" ? "LIBRARY" : "GALLERY";
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>

@@ -14,6 +14,8 @@
   --bg: #0b0b0c; --surface-variant: #1f1f22; --on-surface-variant: #a3a3ab; --container: #141416; --container-high: #19191c; --container-highest: #212125; --outline: #36363b; --outline-variant: #27272b; }
 .mode-horror { --primary: #f5904a; --on-primary: #2a0d00; --primary-container: rgba(245,144,74,.16); --on-primary-container: #ffe8d6;
   --bg: #100b0a; --surface-variant: #241b19; --on-surface-variant: #b2a39f; --container: #171211; --container-high: #1d1715; --container-highest: #261e1b; --outline: #3d322e; --outline-variant: #2c2421; }
+.mode-gore { --primary: #e5484d; --on-primary: #2a0306; --primary-container: rgba(229,72,77,.16); --on-primary-container: #ffdcdc;
+  --bg: #100b0a; --surface-variant: #241b19; --on-surface-variant: #b2a39f; --container: #171211; --container-high: #1d1715; --container-highest: #261e1b; --outline: #3d322e; --outline-variant: #2c2421; }
 .mode-hentai { --primary: #c58af9; --on-primary: #1d0630; --primary-container: rgba(197,138,249,.16); --on-primary-container: #f1e2ff;
   --bg: #0d0a10; --surface-variant: #211b27; --on-surface-variant: #aba1b5; --container: #15111a; --container-high: #1b1620; --container-highest: #231d2a; --outline: #3a3142; --outline-variant: #2a2330; }
 .mode-god { --primary: #f2c14e; --on-primary: #2a1d00; --primary-container: rgba(242,193,78,.15); --on-primary-container: #fbefcf;

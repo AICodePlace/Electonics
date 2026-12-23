@@ -35,7 +35,7 @@ LISTS = {
 }
 TEXTS = {
     "sex": "Prompt AI · Sex mode", "bdsm": "Prompt AI · BDSM mode", "hentai": "Prompt AI · Hentai mode",
-    "horror": "Prompt AI · Horror mode",
+    "horror": "Prompt AI · Horror mode", "gore": "Prompt AI · Gore mode",
     "god": "Prompt AI · God mode", "story": "Story writer",
 }
 
@@ -127,7 +127,8 @@ def prompt_ai_text(mode):
     """Prompt AI's built-in instructions for a mode, then the owner's extra ones, then the adults rule."""
     ns = builtin()
     extra = text(mode)
-    base = hentai()["PROMPT_AI"] if mode == "hentai" else ns["PROMPT_AI"][mode]
+    # Gore has no text of its own in builtin_rules.py: horror's, then the owner's own Gore text (Rules & keywords)
+    base = hentai()["PROMPT_AI"] if mode == "hentai" else ns["PROMPT_AI"]["horror" if mode == "gore" else mode]
     return base + (" " + extra if extra else "") + " " + ns["PROMPT_AI_ADULTS"]
 
 

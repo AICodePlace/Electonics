@@ -1,3 +1,4 @@
+import { noStories } from "./api";
 // The app's state and actions: the web version of the Android app's AppViewModel.
 import { create } from "zustand";
 import {
@@ -163,7 +164,7 @@ export const A = {
   /** The Files tab: back to Gallery or Stories, whichever was open last. */
   openFiles() {
     const v = load<string>("files_view", "GALLERY");
-    A.setTab(v === "CAST" ? "CAST" : v === "LORAS" ? "LORAS" : get().mode !== "horror" && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
+    A.setTab(v === "CAST" ? "CAST" : v === "LORAS" ? "LORAS" : !noStories(get().mode) && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
   },
   setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST" || t === "LORAS") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "LORAS") A.refreshCatalog(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY") { if (!get().gallery.length) A.refreshGallery(); else A.loadAlbums(); } if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
@@ -171,7 +172,7 @@ export const A = {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;
     save("mode", m);
     const tab = get().tab;
-    set({ mode: m, tab: m !== "god" && tab === "MULTI" ? "CREATE" : m === "horror" && tab === "STORY" ? "SESSION" : m === "horror" && tab === "LIBRARY" ? "GALLERY" : tab });
+    set({ mode: m, tab: m !== "god" && tab === "MULTI" ? "CREATE" : noStories(m) && tab === "STORY" ? "SESSION" : noStories(m) && tab === "LIBRARY" ? "GALLERY" : tab });
   },
 
   connect(url: string, key: string, remember: boolean) {

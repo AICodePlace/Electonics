@@ -38,7 +38,7 @@ words show there locked.
 ## 3. Modes
 
 The switch at the top: **Sex · BDSM · Hentai · God**. Every model and LoRA has a category (`sex`, `bdsm`, `hentai`,
-`horror` or `any`), and the mode decides which ones are listed and which rules apply.
+`horror`, `gore` or `any`), and the mode decides which ones are listed and which rules apply.
 
 | mode | models and LoRAs listed | refused | Prompt AI's instructions |
 |---|---|---|---|
@@ -50,6 +50,8 @@ The switch at the top: **Sex · BDSM · Hentai · God**. Every model and LoRA ha
 Each mode's text is followed by your extra text for that mode (Rules screen) and then by `PROMPT_AI_ADULTS`, in every
 mode. In God mode an idea with violence words is handled as a horror idea: it gets only `horror` LoRAs, and sexual
 words are refused with it. Horror is no longer in the switch, but horror models and LoRAs stay in the catalog.
+
+**Gore** mode lists only models and LoRAs of category `gore` (plus the `any` ones) and has Horror's rules: sexual words are refused, gore LoRAs never go with sexual ones, and there are no sex stories. Its Prompt AI instructions are Horror's built-in ones, then your own **Gore mode** text in Rules & keywords. A gore idea in God mode can use both `horror` and `gore` LoRAs.
 
 ## 4. Where the checks run
 

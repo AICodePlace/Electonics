@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import com.aicodeplace.imagegen.core.noStories
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,7 +46,7 @@ import com.aicodeplace.imagegen.AppViewModel
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PromptAiScreen(vm: AppViewModel) {
-    val stories = vm.mode != "horror"
+    val stories = !noStories(vm.mode)
     val sub = if (vm.aiTab == "story" && !stories) "simple" else vm.aiTab
     val n = if (stories) 3 else 2
     Column(

@@ -1,3 +1,4 @@
+import { noStories } from "../api";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, ListChecks, Pause, Pencil, Play, RotateCcw, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
 import { WfDraft, WfImage, WfRun, WfSaved, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
@@ -47,7 +48,7 @@ export function WorkflowScreen() {
   const [lists, setLists] = useState(false);
   const [later, setLater] = useState(false);
   const [at, setAt] = useState(() => localInput(Date.now() + 3600_000));
-  const stories = mode !== "horror";  // no stories in horror mode
+  const stories = !noStories(mode);  // no stories in horror mode
   const [view, setViewState] = useState<"build" | "tasks">(() => (localStorage.getItem(VIEW_KEY) === "tasks" ? "tasks" : "build"));
   const setView = (v: "build" | "tasks") => { setViewState(v); localStorage.setItem(VIEW_KEY, v); };
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bell, Bot, BookOpen, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
-import { MODES, ServerState, modeLabel } from "../api";
+import { MODES, ServerState, modeLabel, noStories } from "../api";
 import { IconBtn } from "./common";
 import { SettingsScreen, SetupScreen } from "./SetupScreen";
 import { SessionScreen } from "./SessionScreen";
@@ -54,7 +54,7 @@ export function App() {
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
 
-  const items = NAV.filter(([t]) => t !== "STORY" || mode !== "horror");
+  const items = NAV.filter(([t]) => t !== "STORY" || !noStories(mode));
   /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */
   const createTab = (): Tab => { const k = useApp.getState().createKind; return k === "VIDEO" || (k === "MULTI" && mode === "god") ? k : "CREATE"; };
   return (

@@ -48,7 +48,7 @@ The server talks to the VM only through `colab exec` calls. The VM never needs a
 
 Everything here is the same in the Android app and the web app (`https://<your server>/app/`).
 
-The **mode switch** at the top (Sex · BDSM · Hentai · God) decides several things:
+The **mode switch** at the top (Sex · BDSM · Hentai · Gore · God) decides several things:
 - which models and LoRAs are listed: each has a `category`;
 - what Prompt AI writes;
 - the colours: purple, black, dark red, black and gold.

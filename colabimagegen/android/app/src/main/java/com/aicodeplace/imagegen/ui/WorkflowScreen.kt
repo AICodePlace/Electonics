@@ -1,5 +1,6 @@
 package com.aicodeplace.imagegen.ui
 
+import com.aicodeplace.imagegen.core.noStories
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -125,7 +126,7 @@ fun WorkflowScreen(vm: AppViewModel) {
             datePicker.maxDate = System.currentTimeMillis() + 7 * 86_400_000L
         }.show()
     }
-    val storiesAllowed = vm.mode != "horror"
+    val storiesAllowed = !noStories(vm.mode)
     val ideas = if (storiesAllowed && d.storiesOn) paragraphs(d.stories) else emptyList()
     val sets = if (d.imagesOn) d.images else emptyList()
     val pics = sets.filter { !it.video }.sumOf { it.count }

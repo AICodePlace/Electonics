@@ -3928,7 +3928,7 @@ def catalog_add_hf(body: dict = Body(...)):
 @app.patch("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])
 @app.post("/api/catalog/{kind}/{name}", dependencies=[Depends(auth)])  # for clients without PATCH
 def catalog_update(kind: str, name: str, body: dict = Body(...)):
-    """{default_weight?, trigger_words?, arch?, family?, category?} category: sex, bdsm, horror or any. family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
+    """{default_weight?, trigger_words?, arch?, family?, category?} category: sex, bdsm, hentai, horror, gore or any. family: sdxl, pony, illustrious, sd15, wan5b, any or auto."""
     try:
         e = CATALOG.update(kind, name, **body)
     except LookupError as e:
@@ -4182,7 +4182,7 @@ def _clean_template(t):
     slots = {k: [str(v)[:200] for v in ((t.get("slots") or {}).get(k) or [])][:30] for k in story.slots_of(prompt)}
     out = {"name": name, "prompt": prompt, "slots": slots,
            "kind": t.get("kind") if t.get("kind") in ("image", "video") else "image",
-           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "hentai", "horror", "god", "any") else "any"}
+           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "hentai", "horror", "gore", "god", "any") else "any"}
     for k in ("negative", "model", "size", "shape"):
         if t.get(k):
             out[k] = str(t[k])[:1000]

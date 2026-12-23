@@ -59,6 +59,16 @@ private fun modeScheme(mode: String) = when (mode) {
         surfaceContainerHighest = Color(0xFF261E1B),
         outline = Color(0xFF3D322E), outlineVariant = Color(0xFF2C2421),
     )
+    "gore" -> Dark.copy(
+        primary = Color(0xFFE5484D), onPrimary = Color(0xFF2A0306),
+        primaryContainer = Color(0x29E5484D), onPrimaryContainer = Color(0xFFFFDCDC),
+        background = Color(0xFF100B0A), surface = Color(0xFF100B0A),
+        surfaceVariant = Color(0xFF241B19), onSurfaceVariant = Color(0xFFB2A39F),
+        surfaceContainerLowest = Color(0xFF100B0A), surfaceContainerLow = Color(0xFF171211),
+        surfaceContainer = Color(0xFF171211), surfaceContainerHigh = Color(0xFF1D1715),
+        surfaceContainerHighest = Color(0xFF261E1B),
+        outline = Color(0xFF3D322E), outlineVariant = Color(0xFF2C2421),
+    )
     "god" -> Dark.copy(
         primary = Color(0xFFF2C14E), onPrimary = Color(0xFF2A1D00),
         primaryContainer = Color(0x29F2C14E), onPrimaryContainer = Color(0xFFFBEFCF),

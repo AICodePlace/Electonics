@@ -1,3 +1,4 @@
+import { noStories } from "../api";
 import { useEffect } from "react";
 import { BookOpen, Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, PenLine, Play, RefreshCw, Sparkles, Settings, Square, Wand2, X } from "lucide-react";
 import { useApp, A, currentPromptModel, say } from "../store";
@@ -8,7 +9,7 @@ import { cap } from "./CreateScreen";
 /** Prompt AI: describe an idea, get a finished prompt with the right model and LoRAs, sent to Create or Video. */
 export function PromptAiScreen() {
   const st = useApp();
-  const stories = st.mode !== "horror";
+  const stories = !noStories(st.mode);
   const sub = st.aiTab === "story" && !stories ? "simple" : st.aiTab;
   return (
     <div className="page">

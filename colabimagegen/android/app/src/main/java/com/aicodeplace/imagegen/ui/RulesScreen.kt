@@ -114,7 +114,7 @@ fun RulesScreen(vm: AppViewModel, snack: SnackbarHostState) {
 
 private fun placeholderFor(id: String) = when (id) {
     "story" -> "e.g. British spelling, more dialogue, always a happy ending"
-    "horror" -> "e.g. prefer fog and candlelight, 1970s film look"
+    "horror", "gore" -> "e.g. prefer fog and candlelight, 1970s film look"
     else -> "e.g. prefer warm natural light and real skin texture"
 }
 
