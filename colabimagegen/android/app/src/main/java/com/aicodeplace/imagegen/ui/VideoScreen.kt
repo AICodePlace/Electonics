@@ -114,7 +114,7 @@ fun VideoScreen(vm: AppViewModel) {
         )
 
         if (videoModels.size > 1) {
-            Picker("Video model", model ?: "", videoModels) {
+            Picker("Video model", model ?: "", videoModels, family = { s?.familyOf(it) ?: s?.models?.get(it) }) {
                 val fit = s?.lorasFor(it, vm.mode).orEmpty().map { l -> l.name }.toSet()
                 vm.updateVideoDraft(d.copy(model = it, loras = d.loras.filterKeys { n -> n in fit }))
             }

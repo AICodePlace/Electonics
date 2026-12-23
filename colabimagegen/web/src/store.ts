@@ -9,7 +9,7 @@ import {
 } from "./api";
 import { Character, STARTER, newId, systemPrompt } from "./characters";
 
-export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "EVENTS";
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "LORAS" | "EVENTS";
 export type Page = null | "settings" | "search" | "rules" | "catalog";
 
 export interface Draft {
@@ -163,9 +163,9 @@ export const A = {
   /** The Files tab: back to Gallery or Stories, whichever was open last. */
   openFiles() {
     const v = load<string>("files_view", "GALLERY");
-    A.setTab(v === "CAST" ? "CAST" : get().mode !== "horror" && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
+    A.setTab(v === "CAST" ? "CAST" : v === "LORAS" ? "LORAS" : get().mode !== "horror" && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
   },
-  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY") { if (!get().gallery.length) A.refreshGallery(); else A.loadAlbums(); } if (t === "LIBRARY") A.refreshStories(); },
+  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST" || t === "LORAS") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "LORAS") A.refreshCatalog(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY") { if (!get().gallery.length) A.refreshGallery(); else A.loadAlbums(); } if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
   selectMode(m: string) {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;

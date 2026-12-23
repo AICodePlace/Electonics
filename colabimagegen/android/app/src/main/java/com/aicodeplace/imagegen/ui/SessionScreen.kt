@@ -248,7 +248,7 @@ private fun ManageSection(vm: AppViewModel, s: ServerState?) {
         SectionCard("Models & LoRAs", icon = Icons.Outlined.Layers) {
             if (s.isReady) {
                 Picker("Loaded model", s.model ?: "", s.models.keys.toList(), enabled = !vm.actionBusy,
-                    text = { "$it  (${s.models[it] ?: ""})" }) { if (it != s.model) vm.loadModel(it) }
+                    family = { s.familyOf(it) ?: s.models[it] }) { if (it != s.model) vm.loadModel(it) }
             } else {
                 Text("Starts with: ${s.defaultModel ?: "?"}", style = MaterialTheme.typography.bodyMedium)
             }

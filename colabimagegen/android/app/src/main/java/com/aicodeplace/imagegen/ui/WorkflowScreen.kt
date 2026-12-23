@@ -73,7 +73,6 @@ import com.aicodeplace.imagegen.core.WfLora
 import com.aicodeplace.imagegen.core.WfRun
 import com.aicodeplace.imagegen.core.WfSaved
 import com.aicodeplace.imagegen.core.WfStep
-import com.aicodeplace.imagegen.core.familyLabel
 import kotlinx.coroutines.delay
 
 private fun paragraphs(t: String) = t.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
@@ -384,7 +383,7 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
                 if (fresh) OutlinedTextField(x.album, { x = x.copy(album = it) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("New album name") }, placeholder = { Text("Beach days") })
                 if (s != null && models.isNotEmpty()) Picker("Model", x.model, models,
-                    text = { "$it  (${familyLabel(s.familyOf(it) ?: s.models[it])})" }) { m ->
+                    family = { s.familyOf(it) ?: s.models[it] }) { m ->
                     x = x.copy(model = m, loras = x.loras.filter { l -> s.lorasFor(m, vm.mode).any { it.name == l.name } })
                 }
                 if (x.model.isNotBlank() && loras.isEmpty()) Text("No LoRAs on the server for this model" +

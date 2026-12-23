@@ -57,7 +57,6 @@ import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.ServerState
 import com.aicodeplace.imagegen.core.Train
 import com.aicodeplace.imagegen.core.TrainFields
-import com.aicodeplace.imagegen.core.familyLabel
 import kotlinx.coroutines.delay
 
 /** Seconds per training step at 1024 px, by GPU (rough). */
@@ -146,7 +145,7 @@ private fun TrainDialog(vm: AppViewModel, start: Train?, onClose: () -> Unit) {
                 OutlinedTextField(caption, { caption = it }, label = { Text("What the pictures show (the caption every picture gets)") },
                     placeholder = { Text("a woman of 30 in a red latex catsuit") }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 if (models.isNotEmpty()) {
-                    Picker("Train on", model, models, text = { "$it (${familyLabel(s?.familyOf(it))})" }) { model = it }
+                    Picker("Train on", model, models, family = { s?.familyOf(it) }) { model = it }
                 } else {
                     Text("There is no SDXL, Pony or Illustrious model in the catalog.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)

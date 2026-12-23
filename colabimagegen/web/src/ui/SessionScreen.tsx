@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { useApp, A } from "../store";
 import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, isVideoArch, modeLabel, modelCategory, searchLoras } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, IconBtn, LoraSearch, Picker, Progress, Spinner, minutesText } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, IconBtn, LoraSearch, Progress, Spinner, minutesText, ModelPicker } from "./common";
 import { stateColor } from "./App";
 import { TrainScreen } from "./TrainScreen";
 
@@ -37,8 +37,8 @@ export function SessionScreen() {
       {s && (
         <Card title="Models & LoRAs" icon={Layers}>
           {isReady(s) ? (
-            <Picker label="Loaded model" value={s.model ?? ""} options={Object.keys(s.models)} disabled={busy}
-              text={(m) => `${m}  (${s.models[m] ?? ""})`} onPick={(m) => { if (m !== s.model) A.loadModel(m); }} />
+            <ModelPicker label="Loaded model" value={s.model ?? ""} options={Object.keys(s.models)} disabled={busy}
+              family={(m) => familyOf(s, m) ?? s.models[m]} onPick={(m) => { if (m !== s.model) A.loadModel(m); }} />
           ) : <p className="body">Starts with: {s.defaultModel ?? "?"}</p>}
           <p className="small muted">{Object.keys(s.models).length} models · {s.loras.length} LoRAs, kept on your server</p>
           <Btn kind="outlined" icon={SlidersHorizontal} full onClick={() => A.openCatalog()}>Manage models & LoRAs</Btn>

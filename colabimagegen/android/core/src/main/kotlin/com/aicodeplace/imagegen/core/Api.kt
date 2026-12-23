@@ -401,6 +401,24 @@ fun familyLabel(family: String?) = when (family) {
     else -> if (isVideoArch(family)) "Video" else "SDXL"
 }
 
+/** The pictures on a Civitai page, small, from Civitai's public API (no token needed). Blocking: call off the main thread.
+ *  [civitaiUrl]: the page link the catalog keeps (…/models/<id>?modelVersionId=<v>). */
+fun civitaiPictures(civitaiUrl: String, width: Int = 320): List<String> {
+    val v = Regex("modelVersionId=(\\d+)").find(civitaiUrl)?.groupValues?.get(1)
+    val m = Regex("/models/(\\d+)").find(civitaiUrl)?.groupValues?.get(1)
+    val url = when { v != null -> "https://civitai.com/api/v1/model-versions/$v"; m != null -> "https://civitai.com/api/v1/models/$m"; else -> return emptyList() }
+    val c = URI(url).toURL().openConnection() as HttpURLConnection
+    c.connectTimeout = 15000; c.readTimeout = 20000; c.setRequestProperty("User-Agent", "ImageGen")
+    try {
+        if (c.responseCode != 200) return emptyList()
+        val o = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+        val images = if (v != null) o.optJSONArray("images") else o.optJSONArray("modelVersions")?.optJSONObject(0)?.optJSONArray("images")
+        return (0 until (images?.length() ?: 0)).mapNotNull { images!!.optJSONObject(it) }
+            .filter { it.optString("type", "image") == "image" && it.optString("url").isNotEmpty() }
+            .map { it.optString("url").replace(Regex("/(original=true|width=\\d+)(,[^/]*)?/"), "/width=$width/") }
+    } finally { c.disconnect() }
+}
+
 /** One model or LoRA in the server's catalog. */
 data class CatalogEntry(
     val kind: String,                 // models | loras

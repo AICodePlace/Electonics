@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Dices, Layers, Sparkles } from "lucide-react";
 import { useApp, A, createModel } from "../store";
 import { SIZE_PRESETS, archOf, familyLabel, familyOf, imageModelsIn, isReady, jobFinished, lorasFor, modeLabel, presetSize, searchLoras } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, LoraSearch, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword } from "./common";
+import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, LoraSearch, MediaSwitch, Picker, Progress, Slider, Thumb, appendKeyword, ModelPicker } from "./common";
 
 export function CreateScreen() {
   const s = useApp((x) => x.state);
@@ -32,7 +32,7 @@ export function CreateScreen() {
           onUse={(p, t) => up({ ...d, prompt: p, negative: t.negative ?? d.negative, model: t.model ?? d.model, loras: t.loras ?? d.loras, size: t.size ?? d.size })} />}>
         <Field label="" rows={4} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })} placeholder="Describe the picture: photo of an old fisherman mending a net, golden hour, 85mm, film grain" />
         {s && models.length > 0 && (
-          <Picker label="Model" value={model ?? ""} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={(m) => { const fit = new Set(lorasFor(s, m, mode).map((l) => l.name)); up({ ...d, model: m, loras: Object.fromEntries(Object.entries(d.loras).filter(([n]) => fit.has(n))) }); }} />
+          <ModelPicker label="Model" value={model ?? ""} options={models} family={(m) => familyOf(s, m) ?? s.models[m]} onPick={(m) => { const fit = new Set(lorasFor(s, m, mode).map((l) => l.name)); up({ ...d, model: m, loras: Object.fromEntries(Object.entries(d.loras).filter(([n]) => fit.has(n))) }); }} />
         )}
         <div className="col"><span className="field-label">Shape</span>
           <Chips>{SIZE_PRESETS.map((p) => { const [pw, ph] = presetSize(p.id, arch); return <Chip key={p.id} on={d.size === p.id} onClick={() => up({ ...d, size: p.id })}>{p.label} <span className="muted">{pw}×{ph}</span></Chip>; })}</Chips></div>

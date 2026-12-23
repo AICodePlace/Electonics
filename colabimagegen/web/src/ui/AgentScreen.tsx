@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, FolderOpen, MessageSquarePlus, Plus, Send, Square, Trash2, Wrench, X } from "lucide-react";
-import { AgentChat, familyLabel, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
+import { AgentChat, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
 import { call, errorText, say, useApp } from "../store";
-import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, LoraSearch, MsgTools, Picker, Progress, Slider } from "./common";
+import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, LoraSearch, MsgTools, Picker, Progress, Slider, ModelPicker } from "./common";
 
 const CHAT_KEY = "imagegen.agent_chat";
 const GPU_KEY = "imagegen.agent_gpu";
@@ -173,7 +173,7 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
         <Chips><Chip on={!video} onClick={() => kindTo(false)}>Pictures</Chip><Chip on={video} onClick={() => kindTo(true)}>Video clips</Chip></Chips>
         {!s && <p className="small muted">Not connected to the server.</p>}
         {s && models.length === 0 && <p className="small muted">No {video ? "video" : "picture"} models on the server for this mode.</p>}
-        {s && models.length > 0 && <Picker label="Model" value={model} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`} onPick={pickModel} />}
+        {s && models.length > 0 && <ModelPicker label="Model" value={model} options={models} family={(m) => familyOf(s, m) ?? s.models[m]} onPick={pickModel} />}
         {model && loras.length === 0 && <p className="small muted">No LoRAs on the server for this model.</p>}
         {loras.length > 0 && <div className="col">
           <span className="field-label">LoRAs{picked.length ? ` · ${picked.length} on` : ""} (up to 4)</span>

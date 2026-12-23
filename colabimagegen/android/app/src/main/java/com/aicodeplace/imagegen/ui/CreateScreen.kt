@@ -84,7 +84,7 @@ fun CreateScreen(vm: AppViewModel) {
         )
 
         if (s != null && imageModels.isNotEmpty()) {
-            Picker("Model", model ?: "", imageModels, text = { "$it  (${familyLabel(s.familyOf(it) ?: s.models[it])})" }) {
+            Picker("Model", model ?: "", imageModels, family = { s.familyOf(it) ?: s.models[it] }) {
                 val fit = s.lorasFor(it, vm.mode).map { l -> l.name }.toSet()
                 vm.updateDraft(d.copy(model = it, loras = d.loras.filterKeys { n -> n in fit }))
             }

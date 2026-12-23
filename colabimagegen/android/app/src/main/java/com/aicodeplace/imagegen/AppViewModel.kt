@@ -57,7 +57,7 @@ import java.net.URI
 /** Saves that must finish even when the app's screen is closed. */
 private val WF_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, AGENT, GALLERY, LIBRARY, CAST, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, AGENT, GALLERY, LIBRARY, CAST, LORAS, EVENTS }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -583,10 +583,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // -- the Files tab: Gallery or Stories, whichever was open last
     fun openFiles() {
         val v = prefs.getString("files_view", "GALLERY")
-        tab = if (v == "CAST") Tab.CAST else if (mode != "horror" && v == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
+        tab = if (v == "CAST") Tab.CAST else if (v == "LORAS") Tab.LORAS else if (mode != "horror" && v == "LIBRARY") Tab.LIBRARY else Tab.GALLERY
         if (tab == Tab.CAST) loadExtras()
+        if (tab == Tab.LORAS) refreshCatalog()
     }
-    fun openFilesView(t: Tab) { tab = t; prefs.edit().putString("files_view", t.name).apply(); if (t == Tab.CAST) loadExtras() }
+    fun openFilesView(t: Tab) { tab = t; prefs.edit().putString("files_view", t.name).apply(); if (t == Tab.CAST) loadExtras(); if (t == Tab.LORAS) refreshCatalog() }
 
     // -- the Cast, prompt templates and story presets (on the server, shared with the web app); null until loaded
     var cast by mutableStateOf<List<CastMember>?>(null)

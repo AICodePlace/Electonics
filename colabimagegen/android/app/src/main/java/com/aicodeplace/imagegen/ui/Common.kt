@@ -45,6 +45,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 
 @Composable
 fun SectionCard(title: String? = null, modifier: Modifier = Modifier, icon: ImageVector? = null,
@@ -98,6 +100,7 @@ fun <T> Picker(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     text: (T) -> String = { it.toString() },
+    family: ((T) -> String?)? = null,  // a model's family: shown as a coloured capsule on the field and in the list
     onPick: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -105,15 +108,38 @@ fun <T> Picker(
         OutlinedTextField(
             value = text(value), onValueChange = {}, readOnly = true, enabled = enabled, singleLine = true,
             label = { Text(label) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (family != null && text(value).isNotEmpty()) FamilyTag(family(value))
+                    ExposedDropdownMenuDefaults.TrailingIcon(open)
+                }
+            },
             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled),
         )
         ExposedDropdownMenu(open, { open = false }) {
             options.forEach { o ->
-                DropdownMenuItem(text = { Text(text(o)) }, onClick = { open = false; onPick(o) })
+                DropdownMenuItem(text = { Text(text(o), maxLines = 1, overflow = TextOverflow.Ellipsis) }, onClick = { open = false; onPick(o) },
+                    trailingIcon = if (family != null) ({ FamilyTag(family(o)) }) else null)
             }
         }
     }
+}
+
+/** The capsule colour for a model family (the same in the web app). */
+fun familyColor(family: String?): androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(when (family) {
+    "pony" -> 0xFFE8590C; "illustrious" -> 0xFF7C3AED; "sd15" -> 0xFF0D9488; "wan5b" -> 0xFFDB2777; "wan14b" -> 0xFFBE123C
+    "any" -> 0xFF6B7280; else -> 0xFF2563EB
+})
+
+/** A small coloured capsule with a model family ("Pony", "Illustrious"...). */
+@Composable
+fun FamilyTag(family: String?, modifier: Modifier = Modifier) {
+    val c = familyColor(family)
+    Text(com.aicodeplace.imagegen.core.familyLabel(family), style = MaterialTheme.typography.labelSmall, color = c, maxLines = 1,
+        modifier = modifier
+            .border(1.dp, c.copy(alpha = 0.5f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .background(c.copy(alpha = 0.16f), androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 2.dp))
 }
 
 fun minutesText(m: Double): String = when {

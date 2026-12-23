@@ -138,7 +138,7 @@ fun App(vm: AppViewModel) {
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
-                        selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST)) ||
+                        selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST || vm.tab == Tab.LORAS)) ||
                             (t == Tab.CREATE && (vm.tab == Tab.VIDEO || vm.tab == Tab.MULTI)) ||
                             (t == Tab.PROMPT_AI && vm.tab == Tab.AGENT),
                         onClick = {
@@ -168,7 +168,7 @@ fun App(vm: AppViewModel) {
                 Tab.STORY -> StoryScreen(vm)
                 Tab.CHAT -> ChatScreen(vm)
                 Tab.WORKFLOW -> WorkflowScreen(vm)
-                Tab.GALLERY, Tab.LIBRARY, Tab.CAST -> FilesScreen(vm)
+                Tab.GALLERY, Tab.LIBRARY, Tab.CAST, Tab.LORAS -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
             }
         }

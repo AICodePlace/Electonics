@@ -61,7 +61,6 @@ import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.search
 import com.aicodeplace.imagegen.core.AgentMsg
 import com.aicodeplace.imagegen.core.AgentStep
-import com.aicodeplace.imagegen.core.familyLabel
 import kotlinx.coroutines.delay
 
 private val EXAMPLES = listOf(
@@ -256,7 +255,7 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
                 if (s == null) Text("Not connected to the server.", style = MaterialTheme.typography.bodySmall)
                 else if (models.isEmpty()) Text("No ${if (video) "video" else "picture"} models on the server for this mode.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else Picker("Model", model, models, text = { "$it  (${familyLabel(s.familyOf(it) ?: s.models[it])})" }) { m ->
+                else Picker("Model", model, models, family = { s.familyOf(it) ?: s.models[it] }) { m ->
                     model = m
                     picked = picked.filter { (n, _) -> s.lorasFor(m, vm.mode).any { it.name == n } }
                 }

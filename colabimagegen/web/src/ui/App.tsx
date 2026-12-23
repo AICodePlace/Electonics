@@ -80,12 +80,12 @@ export function App() {
         {tab === "STORY" && <StoryScreen />}
         {tab === "CHAT" && <ChatScreen />}
         {tab === "WORKFLOW" && <WorkflowScreen />}
-        {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST") && <FilesScreen />}
+        {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST" || tab === "LORAS") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (
-          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST")) || (t === "PROMPT_AI" && tab === "AGENT") || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
+          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST" || tab === "LORAS")) || (t === "PROMPT_AI" && tab === "AGENT") || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
             onClick={() => (t === "GALLERY" ? A.openFiles() : t === "PROMPT_AI" ? (tab !== "PROMPT_AI" && tab !== "AGENT" && A.setTab(aiTab())) : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && tab !== "MULTI" && A.setTab(createTab())) : A.setTab(t))} title={label}>
             <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
           </button>

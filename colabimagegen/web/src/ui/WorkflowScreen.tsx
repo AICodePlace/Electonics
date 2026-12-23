@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, BookOpen, Clock, Copy, FolderOpen, Images, ListChecks, Pause, Pencil, Play, RotateCcw, Plus, Save, Square, Trash2, Workflow } from "lucide-react";
-import { WfDraft, WfImage, WfRun, WfSaved, familyLabel, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
+import { WfDraft, WfImage, WfRun, WfSaved, familyOf, imageModelsIn, lorasFor, searchLoras, videoModelsIn } from "../api";
 import { A, call, errorText, say, useApp } from "../store";
 import { currentChatModel, currentPromptModel } from "../store";
-import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, LoraName, LoraSearch, Picker, Slider, Switch } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, LoraName, LoraSearch, Picker, Slider, Switch, ModelPicker } from "./common";
 
 const EMPTY: WfDraft = { stories: "", images: [], stories_on: true, images_on: true, auto_gpu: true, story_cover: false, story_pictures: false };
 const SHAPES: [string, string][] = [["portrait", "Portrait"], ["landscape", "Landscape"], ["square", "Square"]];
@@ -280,7 +280,7 @@ function SetDialog({ item, copy, readOnly, onClose, onSave, onDelete }: { item: 
           text={(n) => (n === NEW ? "New album…" : `${n} (${albums.find((a) => a.name === n)?.count ?? 0})`)}
           onPick={(n) => { if (n === NEW) { setFresh(true); setX({ ...x, album: "" }); } else { setFresh(false); setX({ ...x, album: n }); } }} />
         {fresh && <Field label="New album name" value={x.album} onChange={(v) => setX({ ...x, album: v })} placeholder="Beach days" autoFocus />}
-        {s && <Picker label="Model" value={x.model} options={models} text={(m) => `${m}  (${familyLabel(familyOf(s, m) ?? s.models[m])})`}
+        {s && <ModelPicker label="Model" value={x.model} options={models} family={(m) => familyOf(s, m) ?? s.models[m]}
           onPick={(m) => setX({ ...x, model: m, loras: x.loras.filter((l) => lorasFor(s, m, mode).some((k) => k.name === l.name)) })} />}
         {x.model && loras.length === 0 && <p className="small muted">No LoRAs on the server for this model{video ? " (video LoRAs are made for one video model)" : ""}.</p>}
         {loras.length > 0 && <div className="col">

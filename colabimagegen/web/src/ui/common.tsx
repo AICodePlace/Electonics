@@ -1,8 +1,8 @@
 // Shared UI pieces: the web versions of the Android app's Common.kt helpers.
-import { ReactNode, useEffect, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star, Copy, CornerDownLeft, Search } from "lucide-react";
 import { useApp, A, say } from "../store";
-import { LlmModel, isReady, llmBusy, llmReady } from "../api";
+import { LlmModel, familyColor, familyKey, familyLabel, isReady, llmBusy, llmReady } from "../api";
 
 export function Card({ title, icon: Icon, children, className, action }: { title?: ReactNode; icon?: LucideIcon; children: ReactNode; className?: string; action?: ReactNode }) {
   return (
@@ -111,6 +111,46 @@ export function Picker<T>({ label, value, options, text, onPick, disabled }: {
         {options.map((o, k) => <option key={k} value={k}>{t(o)}</option>)}
       </select>
     </label>
+  );
+}
+
+/** A small coloured capsule with a model family ("Pony", "Illustrious"...). */
+export function FamilyTag({ family }: { family?: string | null }) {
+  const f = familyKey(family), c = familyColor(f);
+  return <span className="family-tag" style={{ color: c, background: `color-mix(in srgb, ${c} 16%, transparent)`, borderColor: `color-mix(in srgb, ${c} 45%, transparent)` }}>{familyLabel(f)}</span>;
+}
+
+/** A model dropdown that shows each model's family as a coloured capsule. */
+export function ModelPicker({ label, value, options, family, onPick, disabled }: {
+  label: string; value: string; options: string[]; family: (m: string) => string | null | undefined; onPick: (m: string) => void; disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (box.current && !box.current.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    document.addEventListener("mousedown", away);
+    window.addEventListener("keydown", key, true);
+    return () => { document.removeEventListener("mousedown", away); window.removeEventListener("keydown", key, true); };
+  }, [open]);
+  return (
+    <div className="field" ref={box} style={{ position: "relative" }}>
+      <span className="field-label">{label}</span>
+      <button type="button" className="model-pick" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="grow ellipsis">{value || "Choose a model"}</span>
+        {value && <FamilyTag family={family(value)} />}
+        <span className="muted" aria-hidden>▾</span>
+      </button>
+      {open && <div className="model-list" role="listbox" aria-label={label}>
+        {options.map((m) => (
+          <button type="button" key={m} role="option" aria-selected={m === value} className={m === value ? "on" : ""}
+            onClick={() => { setOpen(false); if (m !== value) onPick(m); }}>
+            <span className="grow ellipsis">{m}</span><FamilyTag family={family(m)} />
+          </button>
+        ))}
+      </div>}
+    </div>
   );
 }
 

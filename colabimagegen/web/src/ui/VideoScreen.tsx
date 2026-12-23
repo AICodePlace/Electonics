@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, Dices, Film, Images, Layers, Maximize2, X } from "lucide-react";
 import { useApp, A } from "../store";
-import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, searchLoras, videoModelsIn, videoShape } from "../api";
+import { VIDEO_SHAPES, isReady, jobFinished, lorasFor, searchLoras, videoModelsIn, videoShape, familyOf } from "../api";
 import { TemplatesButton } from "./Extras";
-import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, LoraSearch, MediaSwitch, Picker, Progress, Slider, Thumb, VideoPlayer, appendKeyword } from "./common";
+import { Btn, Card, GpuNeeded, Chip, Chips, Field, IconBtn, LoraKeywords, LoraName, LoraSearch, MediaSwitch, Progress, Slider, Thumb, VideoPlayer, appendKeyword, ModelPicker } from "./common";
 import { cap } from "./CreateScreen";
 
 const LENGTHS = [2, 3, 4, 5];
@@ -45,7 +45,7 @@ export function VideoScreen() {
             </div>}
         <Field label="" rows={3} value={d.prompt} onChange={(v) => up({ ...d, prompt: v })}
           placeholder={d.startImage ? "she turns to the camera and smiles, hair moving in the wind" : "Describe the clip: a woman walks along a beach at sunset, waves rolling in"} />
-        {models.length > 1 && <Picker label="Video model" value={model ?? ""} options={models} onPick={(m) => { const fit = new Set(s ? lorasFor(s, m, mode).map((l) => l.name) : []); up({ ...d, model: m, loras: Object.fromEntries(Object.entries(d.loras).filter(([n]) => fit.has(n))) }); }} />}
+        {models.length > 1 && <ModelPicker label="Video model" value={model ?? ""} options={models} family={(m) => (s ? familyOf(s, m) ?? s.models[m] : null)} onPick={(m) => { const fit = new Set(s ? lorasFor(s, m, mode).map((l) => l.name) : []); up({ ...d, model: m, loras: Object.fromEntries(Object.entries(d.loras).filter(([n]) => fit.has(n))) }); }} />}
         <div className="col"><span className="field-label">Shape</span>
           <Chips>{VIDEO_SHAPES.map((v) => <Chip key={v.id} on={d.shape === v.id} onClick={() => up({ ...d, shape: v.id })}>{v.label} <span className="muted">{v.width}×{v.height}</span></Chip>)}</Chips></div>
         <div className="col"><span className="field-label">Length</span>

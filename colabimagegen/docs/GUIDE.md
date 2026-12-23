@@ -86,6 +86,15 @@ Top bar:
 
 ## 3. Models, LoRAs and families
 
+**Family capsules.** Every model field (Create, Video, Workflow sets, the Agent's set editor, Server → Loaded model,
+Train) shows the model's family as a coloured capsule, in the list and on the field: Pony orange, Illustrious violet,
+SDXL blue, SD 1.5 teal, video pink. A LoRA works with models of the same family.
+
+**LoRA explorer.** Files → LoRAs lists every LoRA in the catalog for the current mode (or every mode), with a search
+box and family filter. Each card shows the LoRA's family capsule, its keywords, a button that opens its Civitai page,
+and the pictures from that page, small, with previous and next. The pictures come straight from Civitai's public
+API as you scroll, so the server is not involved.
+
 Each catalog entry has:
 - a **source**: a Hugging Face repo, a link, `civitai:<version id>` or a civitai.red link;
 - an **arch**: `sdxl`, `sd15` or `wan5b`;

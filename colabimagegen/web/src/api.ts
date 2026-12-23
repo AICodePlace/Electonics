@@ -25,6 +25,31 @@ export function familyLabel(f?: string | null) {
   if (f === "wan14b") return "Video 14B (A100)";
   return "SDXL";
 }
+/** The capsule colour for a model family (the same on the phone). */
+export const FAMILY_COLORS: Record<string, string> = {
+  pony: "#e8590c", illustrious: "#7c3aed", sdxl: "#2563eb", sd15: "#0d9488", wan5b: "#db2777", wan14b: "#be123c", any: "#6b7280",
+};
+export const familyColor = (f?: string | null) => FAMILY_COLORS[f ?? ""] ?? FAMILY_COLORS.sdxl;
+/** A model's family: the catalog's family, or its architecture when the family is not known. */
+export const familyKey = (f?: string | null) => (f && FAMILY_COLORS[f] ? f : "sdxl");
+
+/** The pictures on a Civitai page, small, straight from Civitai's public API (no token needed).
+ *  civitaiUrl: the page link the catalog keeps (…/models/<id>?modelVersionId=<v>). */
+export async function civitaiPictures(civitaiUrl: string, width = 320): Promise<string[]> {
+  const v = civitaiUrl.match(/modelVersionId=(\d+)/)?.[1];
+  const m = civitaiUrl.match(/\/models\/(\d+)/)?.[1];
+  let images: any[] = [];
+  if (v) {
+    const r = await fetch(`https://civitai.com/api/v1/model-versions/${v}`);
+    if (r.ok) images = (await r.json()).images ?? [];
+  } else if (m) {
+    const r = await fetch(`https://civitai.com/api/v1/models/${m}`);
+    if (r.ok) images = (await r.json()).modelVersions?.[0]?.images ?? [];
+  }
+  return images.filter((i) => i?.url && (i.type ?? "image") === "image")
+    .map((i) => String(i.url).replace(/\/(original=true|width=\d+)(,[^/]*)?\//, `/width=${width}/`));
+}
+
 export const isVideoArch = (a?: string | null) => a === "wan5b" || a === "wan14b";
 export const isVideoName = (n: string) => n.endsWith(".mp4");
 /** Frames for a clip of [seconds] at [fps]: Wan wants 4k+1 frames. */

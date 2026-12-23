@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Ban, Dumbbell, ImagePlus, Pencil, Play, Plus, Trash2, X } from "lucide-react";
 import { useApp, say, errorText } from "../store";
-import { ApiClient, GPU_DEFAULTS, ServerState, TRAIN_RUNNING, Train, TrainFields, familyLabel, isReady } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Picker, Progress, Spinner } from "./common";
+import { ApiClient, GPU_DEFAULTS, ServerState, TRAIN_RUNNING, Train, TrainFields, isReady } from "../api";
+import { Btn, Card, Chip, Chips, Dialog, Field, IconBtn, Progress, Spinner, ModelPicker } from "./common";
 
 /** Seconds per training step at 1024 px, by GPU (rough, measured on similar setups). */
 const SEC_PER_STEP: Record<string, number> = { T4: 3.0, L4: 1.3, A100: 0.7, "A100-80": 0.7 };
@@ -79,7 +79,7 @@ function TrainDialog({ s, start, onClose, onSaved, client }: { s: ServerState | 
       <Field label="Name (as it shows in the catalog)" value={f.name ?? ""} onChange={(v) => up({ name: v })} placeholder="red-latex" />
       <Field label="Trigger word (a made-up word that switches it on)" value={f.trigger ?? ""} onChange={(v) => up({ trigger: v.replace(/\s/g, "") })} placeholder="r3dl4tex" />
       <Field label="What the pictures show (the caption every picture gets)" rows={2} value={f.caption ?? ""} onChange={(v) => up({ caption: v })} placeholder="a woman of 30 in a red latex catsuit" />
-      {models.length ? <Picker label="Train on" value={f.model ?? ""} options={models} text={(m) => `${m} (${familyLabel(s?.modelFamilies[m])})`} onPick={(m) => up({ model: m })} />
+      {models.length ? <ModelPicker label="Train on" value={f.model ?? ""} options={models} family={(m) => s?.modelFamilies[m]} onPick={(m) => up({ model: m })} />
         : <p className="small err">There is no SDXL, Pony or Illustrious model in the catalog.</p>}
       <p className="small muted">The LoRA works best with models of the same kind (SDXL, Pony or Illustrious).</p>
       <span className="small">How hard to train</span>
