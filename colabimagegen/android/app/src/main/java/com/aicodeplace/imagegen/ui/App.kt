@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -102,9 +103,7 @@ fun App(vm: AppViewModel) {
           Column {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("ImageGen")
-                        Spacer(Modifier.width(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {  // no app name: room for the action icons
                         ModePicker(vm.mode, vm::selectMode)
                         Spacer(Modifier.width(6.dp))
                         StatusPill(vm.state, vm.connError != null)
@@ -113,7 +112,10 @@ fun App(vm: AppViewModel) {
                 actions = {
                     HelpButton(vm.tab.name)
                     IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Outlined.Search, "Find models & LoRAs") }
-                    IconButton(onClick = { vm.tab = Tab.EVENTS; vm.eventsSeen() }) {
+                    IconButton(onClick = { vm.eventsFilter = "gpu"; vm.tab = Tab.EVENTS }) {
+                        Icon(Icons.Outlined.Memory, "GPU activity: starts, stops, model loads")
+                    }
+                    IconButton(onClick = { vm.eventsFilter = "all"; vm.tab = Tab.EVENTS; vm.eventsSeen() }) {
                         val n = vm.unseenProblems
                         if (n > 0) BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) {
                             Icon(Icons.Outlined.Notifications, "Events")
@@ -132,20 +134,20 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.SESSION, "GPU", Icons.Outlined.Bolt),
                     Triple(Tab.CREATE, "Create", Icons.Outlined.AutoAwesome),
                     Triple(Tab.PROMPT_AI, "AI", Icons.Outlined.SmartToy),
-                    Triple(Tab.STORY, "Story", Icons.AutoMirrored.Outlined.MenuBook),
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.WORKFLOW, "Workflow", Icons.Outlined.AccountTree),
                     Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
-                ).filter { it.first != Tab.STORY || !noStories(vm.mode) }
+                )
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
                     NavigationBarItem(
                         selected = vm.tab == t || (t == Tab.GALLERY && (vm.tab == Tab.LIBRARY || vm.tab == Tab.CAST || vm.tab == Tab.LORAS)) ||
                             (t == Tab.CREATE && (vm.tab == Tab.VIDEO || vm.tab == Tab.MULTI)) ||
-                            (t == Tab.PROMPT_AI && vm.tab == Tab.AGENT),
+                            (t == Tab.PROMPT_AI && vm.tab == Tab.AGENT) || (t == Tab.CHAT && vm.tab == Tab.STORY),
                         onClick = {
                             when {
                                 t == Tab.GALLERY -> vm.openFiles()
+                                t == Tab.CHAT -> if (vm.tab != Tab.CHAT && vm.tab != Tab.STORY) vm.tab = vm.chatView
                                 t == Tab.PROMPT_AI -> if (vm.tab != Tab.PROMPT_AI && vm.tab != Tab.AGENT) vm.tab = vm.aiView
                                 t == Tab.CREATE -> if (vm.tab != Tab.CREATE && vm.tab != Tab.VIDEO && vm.tab != Tab.MULTI) vm.tab = vm.createTab
                                 else -> vm.tab = t
@@ -167,8 +169,7 @@ fun App(vm: AppViewModel) {
                 Tab.VIDEO -> VideoScreen(vm)
                 Tab.PROMPT_AI, Tab.AGENT -> AiScreen(vm)
                 Tab.MULTI -> MultiScreen(vm)
-                Tab.STORY -> StoryScreen(vm)
-                Tab.CHAT -> ChatScreen(vm)
+                Tab.STORY, Tab.CHAT -> ChatHub(vm)
                 Tab.WORKFLOW -> WorkflowScreen(vm)
                 Tab.GALLERY, Tab.LIBRARY, Tab.CAST, Tab.LORAS -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)

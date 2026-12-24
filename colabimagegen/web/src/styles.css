@@ -403,3 +403,5 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .help-text p { margin: 0 0 10px; line-height: 1.45; }
 .viewer-stars { gap: 0; }
 .viewer-stars button.star { padding: 4px 1px; }
+.chat-page { flex: 1; }
+@media (max-width: 520px) { .topbar h1 { display: none; } }

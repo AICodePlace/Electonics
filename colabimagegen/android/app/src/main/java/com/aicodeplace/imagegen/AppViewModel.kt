@@ -293,6 +293,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun eventsSeen() { unseenProblems = 0 }
+    /** Events list filter: all | gpu (the GPU activity button) | problems. */
+    var eventsFilter by mutableStateOf("all")
 
     // ------------------------------------------------------------ polling
     suspend fun pollLoop() {
@@ -1391,6 +1393,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The AI icon: Prompt AI and the Agent, one switch apart; it opens the last one used. */
     val aiView: Tab get() = if (prefs.getString("ai_view", null) == "AGENT") Tab.AGENT else Tab.PROMPT_AI
+    /** The Chat icon opens the view used last: plain chat, role play or stories. */
+    var chatView by mutableStateOf(if (prefs.getString("chat_view", "CHAT") == "STORY") Tab.STORY else Tab.CHAT)
+        private set
+    fun openChatView(label: String) {
+        if (label == "Story") { tab = Tab.STORY; chatView = Tab.STORY }
+        else { if (!replying) updateChatPlain(label == "Chat"); tab = Tab.CHAT; chatView = Tab.CHAT }
+        prefs.edit().putString("chat_view", chatView.name).apply()
+    }
+
     fun openAi(t: Tab) {
         prefs.edit().putString("ai_view", t.name).apply()
         tab = t

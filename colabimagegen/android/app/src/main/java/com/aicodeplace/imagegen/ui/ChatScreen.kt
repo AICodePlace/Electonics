@@ -68,8 +68,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
+import com.aicodeplace.imagegen.Tab
 import com.aicodeplace.imagegen.Character
 import com.aicodeplace.imagegen.core.ChatMsg
+import com.aicodeplace.imagegen.core.noStories
+
+/** Chat: plain chat, role play and stories, one switch apart (one icon in the bottom bar). */
+@Composable
+fun ChatHub(vm: AppViewModel) {
+    val views = buildList {
+        add("Chat"); add("Role play")
+        if (!noStories(vm.mode)) add("Story")
+    }
+    val now = if (vm.tab == Tab.STORY) "Story" else if (vm.chatPlain) "Chat" else "Role play"
+    Column(Modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            views.forEachIndexed { i, label ->
+                SegmentedButton(now == label, { vm.openChatView(label) }, SegmentedButtonDefaults.itemShape(i, views.size),
+                    enabled = !vm.replying || label == now) { Text(label, maxLines = 1) }
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            if (vm.tab == Tab.STORY) StoryScreen(vm) else ChatScreen(vm)
+        }
+    }
+}
 
 /** Roleplay chat with a character, run by the big chat model (which has the GPU to itself). */
 @Composable
@@ -105,12 +128,6 @@ fun ChatScreen(vm: AppViewModel) {
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(false to "Role play", true to "Chat").forEachIndexed { i, (p, label) ->
-                    SegmentedButton(plain == p, { vm.updateChatPlain(p) }, SegmentedButtonDefaults.itemShape(i, 2),
-                        enabled = !vm.replying) { Text(label) }
-                }
-            }
             // One line: model and its state, whether the chat is saved, then the actions as icons.
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if (m?.isReady == true) Ready else Off))

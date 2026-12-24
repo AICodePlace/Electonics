@@ -478,13 +478,16 @@ data class Defaults(
 )
 
 /** Something that happened on the server: a state change, a stuck Colab call, a finished job... */
-data class AppEvent(val id: Long, val time: Double, val level: String, val kind: String, val text: String) {
+data class AppEvent(val id: Long, val time: Double, val level: String, val kind: String, val text: String,
+                    /** What the GPU itself did: started, stopped, loaded or unloaded a model. */
+                    val gpu: Boolean = false) {
     /** Pops up and counts on the bell: real failures only. Warnings (Colab is slow...) stay in the list. */
     val isProblem get() = level == "error"
 
     companion object {
         fun parse(o: JSONObject) = AppEvent(o.optLong("id"), o.optDouble("time"), o.optString("level", "info"),
-            o.optString("kind"), o.optString("text"))
+            o.optString("kind"), o.optString("text"),
+            o.optBoolean("gpu", o.optString("kind") in listOf("state", "colab", "session", "gpu")))
     }
 }
 

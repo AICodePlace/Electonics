@@ -45,9 +45,10 @@ val HELP: Map<String, HelpTopic> = mapOf(
     "STORY" to HelpTopic("Story", listOf(
         "Describe the woman or women and the man or men (From Cast adds one of your characters), the plot and any extra instructions, then pick Short, Medium or Long.",
         "It is written on the server by the chat model; read it here and keep it in Files, Stories.",
-        "Gore mode has no stories.",
+        "Story is the third switch under the Chat icon (Chat, Role play, Story). Gore mode has no stories.",
     )),
     "CHAT" to HelpTopic("Chat", listOf(
+        "The Chat icon holds three views, switched at the top: Chat, Role play and Story (the icon opens the one you used last).",
         "Role play: your own characters on a chat model, kept on the server so the web and the phone share them. Make story turns the whole role play into a story.",
         "Chat: a plain chat with the same model; only your messages and its replies are sent.",
         "Save keeps the conversation on the server, and from then on it saves itself after every message. Saved chats lists them; Import .txt brings back a chat you saved as text. New chat starts afresh.",
@@ -79,6 +80,7 @@ val HELP: Map<String, HelpTopic> = mapOf(
     "EVENTS" to HelpTopic("Events", listOf(
         "What happened on the server: GPU starts and stops, finished and failed jobs, workflows, training and errors, newest first.",
         "The number on the bell counts problems you haven't seen yet.",
+        "GPU (the chip icon next to the bell) shows only what the GPU did: started, stopped, picture and chat models and LoRAs loaded or unloaded.",
     )),
     "SEARCH" to HelpTopic("Find models & LoRAs", listOf(
         "Searches civitai.red, Civitai and Hugging Face with your tokens, so every NSFW level shows.",

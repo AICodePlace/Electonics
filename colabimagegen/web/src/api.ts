@@ -215,7 +215,8 @@ export interface Catalog { defaultModel: string; models: CatalogEntry[]; loras: 
 const parseCatalog = (o: any): Catalog => ({ defaultModel: o.default_model ?? "", models: (o.models ?? []).map((x: any) => parseEntry("models", x)),
   loras: (o.loras ?? []).map((x: any) => parseEntry("loras", x)) });
 
-export interface AppEvent { id: number; time: number; level: string; kind: string; text: string }
+/** gpu: what the GPU itself did (started, stopped, a model loaded or unloaded). */
+export interface AppEvent { id: number; time: number; level: string; kind: string; text: string; gpu: boolean }
 export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; training: boolean }
 export interface ColabSessions { sessions: ColabSession[]; balance: number | null; ratePerHour: number | null }
 const parseSessions = (o: any): ColabSessions => ({
@@ -511,7 +512,7 @@ export class ApiClient {
 
   events = async (since = 0, limit = 200) => {
     const o = await this.request("GET", `/api/events?since=${since}&limit=${limit}`);
-    return { events: (o.events ?? []).map((e: any) => ({ id: num(e.id, 0), time: num(e.time, 0), level: e.level ?? "info", kind: e.kind ?? "", text: e.text ?? "" })) as AppEvent[],
+    return { events: (o.events ?? []).map((e: any) => ({ id: num(e.id, 0), time: num(e.time, 0), level: e.level ?? "info", kind: e.kind ?? "", text: e.text ?? "", gpu: typeof e.gpu === "boolean" ? e.gpu : ["state", "colab", "session", "gpu"].includes(e.kind) })) as AppEvent[],
       lastId: num(o.last_id, 0) };
   };
   colabSessions = async () => parseSessions(await this.request("GET", "/api/colab/sessions", undefined, { timeoutMs: 150_000 }));

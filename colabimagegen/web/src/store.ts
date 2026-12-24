@@ -50,7 +50,7 @@ interface S {
   draft: Draft; job: Job | null; results: string[];
   gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; gallerySort: string; galleryQuery: string; galleryAlbum: string; albums: Album[]; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
-  events: AppEvent[]; unseenProblems: number; lastEventId: number;
+  events: AppEvent[]; unseenProblems: number; lastEventId: number; eventsFilter: "all" | "gpu" | "problems";
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
   catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null;
   multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
@@ -87,7 +87,7 @@ export const useApp = create<S>(() => ({
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
   gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), gallerySort: load("gallery_sort", "new"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
-  events: [], unseenProblems: 0, lastEventId: -1,
+  events: [], unseenProblems: 0, lastEventId: -1, eventsFilter: "all",
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
   multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],

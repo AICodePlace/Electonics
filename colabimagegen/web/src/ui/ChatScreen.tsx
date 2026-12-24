@@ -37,12 +37,6 @@ export function ChatScreen() {
   return (
     <div className="chat-page">
       <div className="col" style={{ padding: "6px 12px" }}>
-        <div className="segmented" role="tablist">
-          {([["roleplay", "Role play"], ["plain", "Chat"]] as const).map(([id, l]) => (
-            <button key={id} role="tab" aria-selected={st.chatMode === id} className={st.chatMode === id ? "on" : ""}
-              disabled={st.replying} onClick={() => A.setChatMode(id)}>{l}</button>
-          ))}
-        </div>
         <div className="row nowrap chat-status">
           <span className="small grow ellipsis muted">
             <span className={"dot " + (ready ? "ok" : "")} />{(m?.name ?? "No chat model") + (m && !ready ? " · " + llmStateText(m) : "")}

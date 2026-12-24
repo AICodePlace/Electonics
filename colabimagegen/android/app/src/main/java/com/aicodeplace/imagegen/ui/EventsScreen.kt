@@ -46,10 +46,11 @@ fun levelColor(level: String): Color = when (level) {
 
 @Composable
 fun EventsScreen(vm: AppViewModel) {
-    var onlyProblems by remember { mutableStateOf(false) }
+    val filter = vm.eventsFilter
+    val onlyProblems = filter == "problems"
     LaunchedEffect(Unit) { vm.eventsSeen() }
     LaunchedEffect(vm.events.size) { vm.eventsSeen() }
-    val shown = vm.events.asReversed().filter { !onlyProblems || it.isProblem }
+    val shown = vm.events.asReversed().filter { when (filter) { "problems" -> it.isProblem; "gpu" -> it.gpu; else -> true } }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -57,8 +58,9 @@ fun EventsScreen(vm: AppViewModel) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(selected = !onlyProblems, onClick = { onlyProblems = false }, label = { Text("All") })
-            FilterChip(selected = onlyProblems, onClick = { onlyProblems = true },
+            FilterChip(selected = filter == "all", onClick = { vm.eventsFilter = "all" }, label = { Text("All") })
+            FilterChip(selected = filter == "gpu", onClick = { vm.eventsFilter = "gpu" }, label = { Text("GPU") })
+            FilterChip(selected = onlyProblems, onClick = { vm.eventsFilter = "problems" },
                 label = { Text("Problems (${vm.events.count { it.isProblem }})") })
             Spacer(Modifier.weight(1f))
             vm.state?.colabCalls?.firstOrNull()?.let {
@@ -68,7 +70,7 @@ fun EventsScreen(vm: AppViewModel) {
         }
         if (shown.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (onlyProblems) "No problems." else "No events yet. They appear here as the server works.",
+                Text(if (onlyProblems) "No problems." else if (filter == "gpu") "No GPU activity yet: starts, stops and model loads appear here." else "No events yet. They appear here as the server works.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             return@Column

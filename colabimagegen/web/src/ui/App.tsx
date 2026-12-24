@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Bot, BookOpen, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
+import { Bell, Bot, BookOpen, Cpu, Drama, MessageCircle, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel, noStories } from "../api";
 import { HelpButton, IconBtn } from "./common";
@@ -22,7 +22,7 @@ import { AgentScreen } from "./AgentScreen";
 
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "AI", Bot],
-  ["STORY", "Story", BookOpen], ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["GALLERY", "Files", FolderOpen],
+  ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["GALLERY", "Files", FolderOpen],
 ];
 
 export function App() {
@@ -54,7 +54,7 @@ export function App() {
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
 
-  const items = NAV.filter(([t]) => t !== "STORY" || !noStories(mode));
+  const items = NAV;
   /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */
   const createTab = (): Tab => { const k = useApp.getState().createKind; return k === "VIDEO" || (k === "MULTI" && mode === "god") ? k : "CREATE"; };
   return (
@@ -66,8 +66,9 @@ export function App() {
         <span className="grow" />
         <HelpButton topic={tab} />
         <IconBtn icon={Search} label="Find models & LoRAs" onClick={() => A.setPage("search")} />
+        <IconBtn icon={Cpu} label="GPU activity: starts, stops, model loads" onClick={() => { useApp.setState({ eventsFilter: "gpu" }); A.setTab("EVENTS"); }} />
         <span style={{ position: "relative" }}>
-          <IconBtn icon={Bell} label="Events" onClick={() => A.setTab("EVENTS")} />
+          <IconBtn icon={Bell} label="Events" onClick={() => { useApp.setState({ eventsFilter: "all" }); A.setTab("EVENTS"); }} />
           {unseenProblems > 0 && <span className="badge">{unseenProblems > 99 ? "99+" : unseenProblems}</span>}
         </span>
         <IconBtn icon={Settings} label="Settings" onClick={() => A.setPage("settings")} />
@@ -78,16 +79,15 @@ export function App() {
         {tab === "VIDEO" && <VideoScreen />}
         {(tab === "PROMPT_AI" || tab === "AGENT") && <AiScreen />}
         {tab === "MULTI" && <MultiScreen />}
-        {tab === "STORY" && <StoryScreen />}
-        {tab === "CHAT" && <ChatScreen />}
+        {(tab === "STORY" || tab === "CHAT") && <ChatHub />}
         {tab === "WORKFLOW" && <WorkflowScreen />}
         {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST" || tab === "LORAS") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (
-          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST" || tab === "LORAS")) || (t === "PROMPT_AI" && tab === "AGENT") || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
-            onClick={() => (t === "GALLERY" ? A.openFiles() : t === "PROMPT_AI" ? (tab !== "PROMPT_AI" && tab !== "AGENT" && A.setTab(aiTab())) : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && tab !== "MULTI" && A.setTab(createTab())) : A.setTab(t))} title={label}>
+          <button key={t} className={tab === t || (t === "GALLERY" && (tab === "LIBRARY" || tab === "CAST" || tab === "LORAS")) || (t === "PROMPT_AI" && tab === "AGENT") || (t === "CHAT" && tab === "STORY") || (t === "CREATE" && (tab === "VIDEO" || tab === "MULTI")) ? "on" : ""}
+            onClick={() => (t === "GALLERY" ? A.openFiles() : t === "PROMPT_AI" ? (tab !== "PROMPT_AI" && tab !== "AGENT" && A.setTab(aiTab())) : t === "CHAT" ? (tab !== "CHAT" && tab !== "STORY" && A.setTab(chatTab())) : t === "CREATE" ? (tab !== "CREATE" && tab !== "VIDEO" && tab !== "MULTI" && A.setTab(createTab())) : A.setTab(t))} title={label}>
             <span className="pill"><Icon size={22} /></span><span className="lbl">{label}</span>
           </button>
         ))}
@@ -160,6 +160,37 @@ function AiScreen() {
       </div>
       <div style={tab === "AGENT" ? { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } : { flex: 1, minHeight: 0, overflowY: "auto" }}>
         {tab === "AGENT" ? <AgentScreen /> : <PromptAiScreen />}
+      </div>
+    </div>
+  );
+}
+
+const CHAT_KEY = "chat_view";
+/** Where the Chat icon goes: the last of Chat / Role play / Story. */
+const chatTab = (): Tab => (localStorage.getItem(CHAT_KEY) === "STORY" ? "STORY" : "CHAT");
+
+/** Chat: plain chat, role play and stories, one switch apart (one icon in the bottom bar). */
+function ChatHub() {
+  const { tab, chatMode, replying, mode } = useApp();
+  const now = tab === "STORY" ? "story" : chatMode;
+  const pick = (v: "plain" | "roleplay" | "story") => {
+    localStorage.setItem(CHAT_KEY, v === "story" ? "STORY" : "CHAT");
+    if (v === "story") return A.setTab("STORY");
+    if (!replying && v !== chatMode) A.setChatMode(v);
+    A.setTab("CHAT");
+  };
+  const views: ["plain" | "roleplay" | "story", string, typeof Zap][] = [["plain", "Chat", MessageCircle], ["roleplay", "Role play", Drama]];
+  if (!noStories(mode)) views.push(["story", "Story", BookOpen]);
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div className="segmented files-switch" role="tablist">
+        {views.map(([v, l, Icon]) => (
+          <button key={v} role="tab" aria-selected={now === v} className={now === v ? "on" : ""} disabled={replying && now !== v && v !== "story"}
+            onClick={() => pick(v)}><Icon size={18} />{l}</button>
+        ))}
+      </div>
+      <div style={tab === "STORY" ? { flex: 1, minHeight: 0, overflowY: "auto" } : { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        {tab === "STORY" ? <StoryScreen /> : <ChatScreen />}
       </div>
     </div>
   );

@@ -89,17 +89,23 @@ MAX_MISSED = 5
 os.environ.setdefault("COLUMNS", "250")  # one line per session in `colab sessions`
 
 # ------------------------------------------------------------ events (what happened, for the app)
-EVENTS = deque(maxlen=500)
+EVENTS = deque(maxlen=1000)
 _ev_lock = threading.Lock()
 _ev_last = 0
 
 
+GPU_KINDS = ("state", "colab", "session", "gpu")
+GPU_TEXT = re.compile(r"\b(chat model|picture model|unloading|loading the model|GPU)\b", re.I)
+
+
 def event(level, kind, text):
-    """level: info | warn | error. kind: state | colab | job | session | catalog."""
+    """level: info | warn | error. kind: state | colab | job | session | catalog | gpu (models loading and stopping).
+    gpu: true for what the GPU itself does (start, stop, models in and out): the apps' GPU activity list."""
     global _ev_last
     with _ev_lock:
         _ev_last += 1
-        EVENTS.append({"id": _ev_last, "time": time.time(), "level": level, "kind": kind, "text": text})
+        EVENTS.append({"id": _ev_last, "time": time.time(), "level": level, "kind": kind, "text": text,
+                       "gpu": kind in GPU_KINDS or bool(GPU_TEXT.search(text))})
     print(f"[event {level}] {kind}: {text}", flush=True)
 
 
@@ -1905,6 +1911,28 @@ def background(fn, what):
     threading.Thread(target=run, daemon=True).start()
 
 
+def gpu_changes(old, new):
+    """Events for what changed on the GPU between two status reports: the picture model, its LoRAs, chat models."""
+    old, new = old or {}, new or {}
+    if not old.get("status") or not new.get("status"):
+        return
+    if new.get("model") != old.get("model"):
+        event("info", "gpu", f"Picture model loaded: {new['model']}" if new.get("model") else "Picture model unloaded")
+    elif new.get("status", "").startswith("loading") and not old.get("status", "").startswith("loading"):
+        event("info", "gpu", f"Picture model {new['status']}")
+    a, b = set(old.get("loaded_loras") or []), set(new.get("loaded_loras") or [])
+    if b - a:
+        event("info", "gpu", "LoRAs loaded: " + ", ".join(sorted(b - a)))
+    if a - b and not b - a:
+        event("info", "gpu", "LoRAs unloaded: " + ", ".join(sorted(a - b)))
+    om = ((old.get("llm") or {}).get("models")) or {}
+    for n, m in (((new.get("llm") or {}).get("models")) or {}).items():
+        st, was = (m or {}).get("state"), (om.get(n) or {}).get("state")
+        if st != was and was and st in ("ready", "off", "error"):  # loading is told by "Starting chat model"
+            text = {"ready": "ready", "off": "stopped", "error": "failed"}[st]
+            event("error" if st == "error" else "info", "gpu", f"Chat model {n} {text}")
+
+
 def send_to_vm(method, path, body, what, give_up_after=240):
     """One request to the VM, sent again while Colab calls hang. Safe for jobs: they carry a client_id the
     VM uses to ignore a second copy. A 4xx answer is returned as {"detail": ...} and not sent again."""
@@ -2023,6 +2051,7 @@ class VMLink:
             if self.warned:
                 self.warned = False
                 event("info", "colab", "The GPU answers again.")
+            gpu_changes(B.remote, s["status"])
             B.remote = s["status"]
             if s["status"].get("server_version") != VM_VERSION:
                 self.update_vm(f"version {s['status'].get('server_version')}")
