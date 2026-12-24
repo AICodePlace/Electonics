@@ -278,7 +278,7 @@ The Story tab lists only stories you have not kept; kept ones are in Files → S
 **Gallery: favourites and search.** Tap ♥ in the viewer; the **♥** filter shows only favourites. The search
 box finds pictures whose prompt has all the words you type.
 
-**Gallery: albums.** The **Album** box under the filters shows everything, one album, or **Not in an album**
+**Gallery: albums.** The **Album** box under the filters shows everything, one album, **Today** or **Yesterday** (pictures and videos made that day, from all albums), or **Not in an album**
 (handy for tidying up). To file pictures: tap Select (on the phone, long-press a picture), pick them, tap the album
 button and choose an album or type a new name. A picture can be in several albums. In an album, Select → **Remove**
 takes pictures out of it (they stay in the gallery). The pencil renames the album; deleting an album keeps its pictures.

@@ -61,7 +61,7 @@ val HELP: Map<String, HelpTopic> = mapOf(
         "Saved workflows keeps named lists on the server.",
     )),
     "GALLERY" to HelpTopic("Gallery", listOf(
-        "Every picture and video, kept on your server. All, Photos, Videos and Favourites; albums and the search box narrow the list; Best rated sorts by stars.",
+        "Every picture and video, kept on your server. All, Photos, Videos and Favourites; albums, Today, Yesterday (made that day, from all albums) and the search box narrow the list; Best rated sorts by stars.",
         "Tap one to open the viewer: heart, stars, Save, Share, Animate (make a clip from it), Inpaint (redraw a part), Reuse (its settings in Create), Template, Story, Info and Delete.",
         "Select several to delete them or put them in an album. Auto albums sort new workflow pictures into albums by the words in their prompts.",
     )),

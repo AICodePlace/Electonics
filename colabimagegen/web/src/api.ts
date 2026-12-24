@@ -578,9 +578,9 @@ export class ApiClient {
   cancelStory = async (id: string) => { await this.request("POST", `/api/story/${enc(id)}/cancel`, {}); };
   deleteStory = async (id: string) => { await this.request("DELETE", `/api/story/${enc(id)}`); };
 
-  /** kind: all | image | video | fav; q: words in the prompt; album: an album id, "none" (in no album) or "" (any). */
+  /** kind: all | image | video | fav; q: words in the prompt; album: an album id, "none" (in no album), "today", "yesterday" (made then, any album) or "" (any). */
   images = async (offset = 0, limit = 100, kind = "all", q = "", album = "", sort = "new") => {
-    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}${album ? `&album=${enc(album)}` : ""}${sort === "best" ? "&sort=best" : ""}`);
+    const o = await this.request("GET", `/api/images?offset=${offset}&limit=${limit}&kind=${enc(kind)}&q=${enc(q)}${album ? `&album=${enc(album)}` : ""}${album === "today" || album === "yesterday" ? `&tz=${new Date().getTimezoneOffset()}` : ""}${sort === "best" ? "&sort=best" : ""}`);
     return { total: num(o.total, 0), images: (o.images ?? []).map(parseImage) as ImageInfo[] };
   };
   deleteImage = async (name: string) => { await this.request("DELETE", `/api/images/${enc(name)}`); };

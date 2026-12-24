@@ -4,6 +4,8 @@ import { useApp, A, call } from "../store";
 import { infoSeconds, isVideoName } from "../api";
 import { Btn, Chip, Chips, Dialog, Field, IconBtn, Spinner, Thumb } from "./common";
 
+const DAYS = ["none", "today", "yesterday"];
+
 export function GalleryScreen() {
   const items = useApp((x) => x.gallery);
   const total = useApp((x) => x.galleryTotal);
@@ -56,14 +58,16 @@ export function GalleryScreen() {
           {loading ? <Spinner /> : <IconBtn icon={RefreshCw} label="Refresh" onClick={() => A.refreshGallery()} />}
         </>}
       </div>
-      {!selecting && <p className="small muted gallery-status">{!items.length && !loading && album && !query.trim() ? (album === "none" ? "Everything is in an album." : "This album is empty: tap Select, pick pictures, then Album.") : items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : kind === "fav" ? "favourites" : "photos and videos"}` : loading ? "" : query.trim() ? "Nothing matches." : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : kind === "fav" ? "No favourites yet: tap ♥ on a picture." : "No images yet."}</p>}
+      {!selecting && <p className="small muted gallery-status">{!items.length && !loading && album && !query.trim() ? (album === "none" ? "Everything is in an album." : album === "today" ? "Nothing made today yet." : album === "yesterday" ? "Nothing made yesterday." : "This album is empty: tap Select, pick pictures, then Album.") : items.length ? `${total} ${kind === "image" ? "photos" : kind === "video" ? "videos" : kind === "fav" ? "favourites" : "photos and videos"}` : loading ? "" : query.trim() ? "Nothing matches." : kind === "video" ? "No videos yet." : kind === "image" ? "No photos yet." : kind === "fav" ? "No favourites yet: tap ♥ on a picture." : "No images yet."}</p>}
       <div className="row nowrap">
         <label className="field grow" style={{ margin: 0 }}>
           <select value={album} onChange={(e) => { stopSelecting(); A.setGalleryAlbum(e.target.value); }} aria-label="Album">
             <option value="">All albums</option>
+            <option value="today">Today (all albums)</option>
+            <option value="yesterday">Yesterday (all albums)</option>
             <option value="none">Not in an album</option>
             {albums.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.count})</option>)}
-            {album && album !== "none" && !current && <option value={album}>…</option>}
+            {album && !DAYS.includes(album) && !current && <option value={album}>…</option>}
           </select>
         </label>
         <label className="field" style={{ margin: 0, width: "auto", flex: "none" }}>

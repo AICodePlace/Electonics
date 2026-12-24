@@ -4469,16 +4469,36 @@ def image_path(name):
     return IMAGES / name
 
 
+def day_span(which, tz=None, now=None):
+    """(start, end) epoch seconds of "today" or "yesterday" in the viewer's time zone.
+    tz: minutes behind UTC, as JavaScript's getTimezoneOffset gives it (Athens in winter: -120); None: the server's."""
+    now = time.time() if now is None else now
+    if tz is None:
+        lt = time.localtime(now)
+        start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+    else:
+        shift = -int(tz) * 60
+        start = (now + shift) // 86400 * 86400 - shift
+    if which == "yesterday":
+        return start - 86400, start
+    return start, start + 86400
+
+
 @app.get("/api/images", dependencies=[Depends(auth)])
-def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = "", album: str = "", sort: str = "new"):
+def images(offset: int = 0, limit: int = 100, kind: str = "all", q: str = "", album: str = "", sort: str = "new",
+           tz: int | None = None):
     """Newest first (sort=best: most stars first, then newest); kind: all | image | video | fav (favourites);
-    q: words that must all be in the prompt; album: an album's id, "none" (in no album) or empty (any)."""
+    q: words that must all be in the prompt; album: an album's id, "none" (in no album), "today" or "yesterday"
+    (made that day, any album; tz: the viewer's getTimezoneOffset in minutes) or empty (any)."""
     globs = {"image": ["*.png"], "video": ["*.mp4"]}.get(kind, ["*.png", "*.mp4"])
     files = sorted([p for g in globs for p in IMAGES.glob(g)], key=lambda p: p.stat().st_mtime, reverse=True)
     fav = FAVS.get()
     if kind == "fav":
         files = [p for p in files if p.name in fav]
-    if album:
+    if album in ("today", "yesterday"):
+        lo, hi = day_span(album, tz)
+        files = [p for p in files if lo <= p.stat().st_mtime < hi]
+    elif album:
         try:
             keep = ALBUMS.in_any() if album == "none" else ALBUMS.members(album)
         except LookupError:

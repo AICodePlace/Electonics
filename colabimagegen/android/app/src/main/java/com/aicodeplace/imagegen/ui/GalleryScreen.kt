@@ -86,7 +86,7 @@ fun GalleryScreen(vm: AppViewModel) {
         Modifier.fillMaxSize()) {
         if (items.isEmpty() && !vm.galleryLoading) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text(if (vm.galleryQuery.isNotBlank()) "Nothing matches." else if (album == "none") "Everything is in an album." else if (album.isNotEmpty()) "This album is empty: long-press pictures in All albums, then tap Album." else when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; "fav" -> "No favourites yet: tap ♥ on a picture."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
+                Text(if (vm.galleryQuery.isNotBlank()) "Nothing matches." else if (album == "none") "Everything is in an album." else if (album == "today") "Nothing made today yet." else if (album == "yesterday") "Nothing made yesterday." else if (album.isNotEmpty()) "This album is empty: long-press pictures in All albums, then tap Album." else when (vm.galleryKind) { "image" -> "No photos yet."; "video" -> "No videos yet."; "fav" -> "No favourites yet: tap ♥ on a picture."; else -> "No images yet." } + " Pull down to refresh.", textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -106,9 +106,9 @@ fun GalleryScreen(vm: AppViewModel) {
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val opts = listOf("", "none") + vm.albums.map { it.id }
+                    val opts = listOf("", "today", "yesterday", "none") + vm.albums.map { it.id }
                     Picker("Album", album, opts, Modifier.weight(1f), text = { id ->
-                        when (id) { "" -> "All albums"; "none" -> "Not in an album"
+                        when (id) { "" -> "All albums"; "today" -> "Today (all albums)"; "yesterday" -> "Yesterday (all albums)"; "none" -> "Not in an album"
                             else -> vm.albums.firstOrNull { it.id == id }?.let { "${it.name} (${it.count})" } ?: "…" }
                     }) { stop(); vm.setGalleryAlbumTo(it) }
                     if (current != null && !selecting) {

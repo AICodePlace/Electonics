@@ -1080,10 +1080,11 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun setAutoStop(minutes: Double) =
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("auto_stop_minutes", minutes)))
 
-    /** kind: all | image | video | fav; album: an album id, "none" (in no album) or "" (any). */
+    /** kind: all | image | video | fav; album: an album id, "none" (in no album), "today", "yesterday" (made then, any album) or "" (any). */
     fun images(offset: Int = 0, limit: Int = 100, kind: String = "all", q: String = "", album: String = "", sort: String = "new"): ImagePage {
         val o = request("GET", "/api/images?offset=$offset&limit=$limit&kind=${enc(kind)}&q=${enc(q)}" +
-            (if (album.isNotEmpty()) "&album=${enc(album)}" else "") + (if (sort == "best") "&sort=best" else ""))
+            (if (album.isNotEmpty()) "&album=${enc(album)}" else "") +
+            (if (album == "today" || album == "yesterday") "&tz=${-java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000}" else "") + (if (sort == "best") "&sort=best" else ""))
         val a = o.getJSONArray("images")
         return ImagePage(o.optInt("total"), (0 until a.length()).map { ImageInfo.parse(a.getJSONObject(it)) })
     }
