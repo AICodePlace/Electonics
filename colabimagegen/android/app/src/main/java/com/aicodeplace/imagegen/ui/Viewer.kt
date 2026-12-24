@@ -59,8 +59,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import androidx.compose.ui.platform.LocalContext
@@ -79,11 +77,23 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
     val ctx = LocalContext.current
     val current = names.getOrNull(pager.currentPage)
 
-    Dialog(
-        onDismissRequest = { vm.viewer = null },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // A full-screen layer over the app, not a Dialog: some phones size a dialog window behind the
+    // navigation buttons, which hid the bottom bar.
+    androidx.activity.compose.BackHandler { vm.viewer = null }
+    // White status-bar icons over the black viewer, put back as they were when it closes.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val win = (view.context as? android.app.Activity)?.window
+        val bars = win?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
+        val light = bars?.isAppearanceLightStatusBars
+        val lightNav = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightStatusBars = false
+        bars?.isAppearanceLightNavigationBars = false
+        onDispose { light?.let { bars?.isAppearanceLightStatusBars = it }; lightNav?.let { bars?.isAppearanceLightNavigationBars = it } }
+    }
+    run {
+        Box(Modifier.fillMaxSize().background(Color.Black)
+            .pointerInput(Unit) { detectTapGestures { } }) {  // taps never reach the screen underneath
             HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !zoomed, key = { names[it] }) { page ->
                 var scale by remember { mutableFloatStateOf(1f) }
                 var offset by remember { mutableStateOf(Offset.Zero) }
