@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -134,7 +137,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                 IconButton({ vm.viewer = null }) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
                 Text("${pager.currentPage + 1} / ${names.size}", color = Color.White, modifier = Modifier.weight(1f))
                 if (current != null) {
-                    Stars(vm.ratings[current] ?: vm.info(current)?.rating ?: 0, 20.dp) { vm.rate(current, it) }
+                    Stars(vm.ratings[current] ?: vm.info(current)?.rating ?: 0, 14.dp, pad = 6.dp) { vm.rate(current, it) }
                     TopAction(if (current in vm.favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favourite", if (current in vm.favs) Color(0xFFF43F5E) else Color.White) { vm.toggleFav(current) }
                     TopAction(Icons.Outlined.Download, "Save", onClick = { vm.saveToPhone(current) })
                     TopAction(Icons.Outlined.Share, "Share", onClick = { vm.share(current) })
@@ -144,7 +147,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
             if (current != null) {
                 Row(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color.Black.copy(alpha = 0.55f))
-                        .navigationBarsPadding().padding(vertical = 6.dp),
+                        .navigationBarsPadding().padding(vertical = 6.dp).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
                     if (!isVideoName(current) && vm.state?.videoModels?.isNotEmpty() == true) {
@@ -153,6 +156,8 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                     if (!isVideoName(current)) Action(Icons.Outlined.Brush, "Inpaint") { vm.openInpaint(current) }
                     vm.info(current)?.let { info ->
                         Action(Icons.Outlined.Replay, "Reuse") { vm.reuse(info, sameSeed = false) }
+                        Action(Icons.Outlined.Description, "Template") { saveTpl = true }
+                        if (!isVideoName(current) && info.prompt.isNotBlank()) Action(Icons.AutoMirrored.Outlined.MenuBook, "Story") { vm.storyFromPicture(info.prompt) }
                         Action(Icons.Outlined.Info, "Info") { showInfo = true }
                     }
                     Action(Icons.Outlined.Delete, "Delete") { confirmDelete = true }

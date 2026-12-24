@@ -201,7 +201,7 @@ fun MediaSwitch(vm: com.aicodeplace.imagegen.AppViewModel, kind: com.aicodeplace
 
 /** 1-5 stars. With onRate: tap a star to rate, tap the same star again to clear. */
 @Composable
-fun Stars(value: Int?, size: androidx.compose.ui.unit.Dp = 18.dp, onRate: ((Int) -> Unit)? = null) {
+fun Stars(value: Int?, size: androidx.compose.ui.unit.Dp = 18.dp, pad: androidx.compose.ui.unit.Dp = 14.dp, onRate: ((Int) -> Unit)? = null) {
     if (onRate == null && value == null) return
     val gold = androidx.compose.ui.graphics.Color(0xFFF5B301)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -209,7 +209,7 @@ fun Stars(value: Int?, size: androidx.compose.ui.unit.Dp = 18.dp, onRate: ((Int)
             val on = n <= (value ?: 0)
             val icon = if (on) androidx.compose.material.icons.Icons.Filled.Star else androidx.compose.material.icons.Icons.Outlined.StarOutline
             val tint = if (on) gold else MaterialTheme.colorScheme.onSurfaceVariant
-            if (onRate != null) IconButton({ onRate(if (n == value) 0 else n) }, Modifier.size(size + 14.dp)) {
+            if (onRate != null) IconButton({ onRate(if (n == value) 0 else n) }, Modifier.size(size + pad)) {
                 Icon(icon, "$n star" + if (n > 1) "s" else "", Modifier.size(size), tint = tint)
             } else Icon(icon, null, Modifier.size(size), tint = tint)
         }

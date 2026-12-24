@@ -138,10 +138,10 @@ function ZoomImage({ name, onSwipe }: { name: string; onSwipe: (d: number) => vo
 /** 1-5 stars; tapping the stars it already has clears them. */
 function Stars({ value, onRate }: { value: number; onRate: (r: number) => void }) {
   return (
-    <span className="stars" role="group" aria-label="Rating">
+    <span className="stars viewer-stars" role="group" aria-label="Rating">
       {[1, 2, 3, 4, 5].map((k) => (
         <button key={k} type="button" className={"star" + (k <= value ? " on" : "")} title={k === value ? "Clear the rating" : `${k} star${k === 1 ? "" : "s"}`}
-          aria-label={`${k} star${k === 1 ? "" : "s"}`} onClick={() => onRate(k)}><Star size={20} fill={k <= value ? "currentColor" : "none"} /></button>
+          aria-label={`${k} star${k === 1 ? "" : "s"}`} onClick={() => onRate(k)}><Star size={15} fill={k <= value ? "currentColor" : "none"} /></button>
       ))}
     </span>
   );
