@@ -38,6 +38,10 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
         <IconBtn icon={X} label="Close" onClick={() => A.closeViewer()} />
         <span className="grow">{i + 1} / {names.length}</span>
         {info && <Stars value={info.rating} onRate={(r) => A.rate(current, r === info.rating ? 0 : r)} />}
+        <button type="button" className={"icon-btn" + (info?.fav ? " fav-on" : "")} title="Favourite" aria-label="Favourite" onClick={() => A.toggleFav(current)}>
+          <Heart size={20} fill={info?.fav ? "currentColor" : "none"} /></button>
+        <IconBtn icon={Download} label="Save" onClick={() => A.saveToDevice(current)} />
+        <IconBtn icon={Share2} label="Share" onClick={() => A.share(current)} />
       </div>
       <div className="viewer-stage">
         {isVideoName(current) ? <VideoPlayer key={current} name={current} /> : <ZoomImage key={current} name={current} onSwipe={go} />}
@@ -45,10 +49,6 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
         {i < names.length - 1 && <IconBtn icon={ChevronRight} label="Next" className="viewer-nav next" onClick={() => go(1)} />}
       </div>
       <div className="viewer-bar">
-        <button type="button" className={"small-action" + (info?.fav ? " fav-on" : "")} onClick={() => A.toggleFav(current)}>
-          <Heart size={22} fill={info?.fav ? "currentColor" : "none"} /><span>{info?.fav ? "Favourite" : "Favourite"}</span></button>
-        <SmallAction icon={Download} label="Save" onClick={() => A.saveToDevice(current)} />
-        <SmallAction icon={Share2} label="Share" onClick={() => A.share(current)} />
         {!isVideoName(current) && hasVideo && <SmallAction icon={Film} label="Animate" onClick={() => A.animate(current)} />}
         {!isVideoName(current) && <SmallAction icon={Paintbrush} label="Inpaint" onClick={() => setInpaint(true)} />}
         {info && <SmallAction icon={RotateCcw} label="Reuse" onClick={() => A.reuse(info, false)} />}

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -132,7 +133,12 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
             ) {
                 IconButton({ vm.viewer = null }) { Icon(Icons.Outlined.Close, "Close", tint = Color.White) }
                 Text("${pager.currentPage + 1} / ${names.size}", color = Color.White, modifier = Modifier.weight(1f))
-                if (current != null) Stars(vm.ratings[current] ?: vm.info(current)?.rating ?: 0, 20.dp) { vm.rate(current, it) }
+                if (current != null) {
+                    Stars(vm.ratings[current] ?: vm.info(current)?.rating ?: 0, 20.dp) { vm.rate(current, it) }
+                    TopAction(if (current in vm.favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favourite", if (current in vm.favs) Color(0xFFF43F5E) else Color.White) { vm.toggleFav(current) }
+                    TopAction(Icons.Outlined.Download, "Save", onClick = { vm.saveToPhone(current) })
+                    TopAction(Icons.Outlined.Share, "Share", onClick = { vm.share(current) })
+                }
             }
 
             if (current != null) {
@@ -141,9 +147,6 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                         .navigationBarsPadding().padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    Action(if (current in vm.favs) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, "Favourite") { vm.toggleFav(current) }
-                    Action(Icons.Outlined.Download, "Save") { vm.saveToPhone(current) }
-                    Action(Icons.Outlined.Share, "Share") { vm.share(current) }
                     if (!isVideoName(current) && vm.state?.videoModels?.isNotEmpty() == true) {
                         Action(Icons.Outlined.Movie, "Animate") { vm.animate(current) }
                     }
@@ -226,4 +229,10 @@ private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label:
             Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
         }
     }
+}
+
+/** A small white icon in the top bar, next to the stars. */
+@Composable
+private fun TopAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color = Color.White, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(40.dp)) { Icon(icon, label, tint = tint) }
 }
