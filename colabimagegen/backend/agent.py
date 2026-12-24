@@ -162,7 +162,7 @@ TOOLS = [
     ("list_loras", "{model, search?: words like \"doggy blonde\"}", "the LoRAs that work with that model in the "
      "current mode (only those matching the words, if given): name, usual weight, trigger words. Use the names exactly"),
     ("list_albums", "{}", "albums with how many items each"),
-    ("run_workflow", "{stories?: [story idea, ...], sets?: [{album, model, loras?: [{name, weight}], count: 1-50, "
+    ("run_workflow", "{stories?: [story idea, ...], sets?: [{album, model, loras?: [{name, weight, keywords?: [the keywords the owner picked for it, as written]}], count: 1-50, "
                      "shape?: portrait|landscape|square, prompt, kind?: image|video, seconds?: 2-5}], "
                      "story_cover?: bool, story_pictures?: bool, at?: only when the owner asks for a later start: \"YYYY-MM-DD HH:MM\" "
                      "or \"21:30\" or \"in 30 minutes\", owner's time; leave it out to start now}",

@@ -225,7 +225,9 @@ private fun StepLine(s: AgentStep) {
     }
 }
 
-/** The + picker: a model and up to 4 LoRAs (only the selected model's), put into the message with their exact names. */
+/** The + picker: a model and up to 4 LoRAs (only the selected model's), put into the message with their exact names,
+ *  and for each LoRA the keywords to use, if the owner ticks some (none: Prompt AI picks, as before). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String) -> Unit) {
     val s = vm.state
@@ -233,11 +235,13 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
     var video by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(modelsFor(false).firstOrNull() ?: "") }
     var picked by remember { mutableStateOf(listOf<Pair<String, Double>>()) }
+    var words by remember { mutableStateOf(mapOf<String, List<String>>()) }  // LoRA -> the keywords ticked
     val models = modelsFor(video)
     val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, vm.mode) else emptyList()
     var q by remember { mutableStateOf("") }
     fun text() = "(" + (if (video) "video model" else "model") + ": " + model +
-        (if (picked.isEmpty()) "" else "; LoRAs: " + picked.joinToString(", ") { (n, w) -> "$n ${"%.2f".format(java.util.Locale.US, w).trimEnd('0').trimEnd('.')}" }) + ")"
+        (if (picked.isEmpty()) "" else "; LoRAs: " + picked.joinToString(", ") { (n, w) -> "$n ${"%.2f".format(java.util.Locale.US, w).trimEnd('0').trimEnd('.')}" +
+            words[n].orEmpty().let { k -> if (k.isEmpty()) "" else " [keywords: ${k.joinToString(", ")}]" } }) + ")"
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Add model and LoRAs") },
@@ -277,6 +281,19 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
                         if (on != null) Slider(on.second.toFloat(), { v ->
                             picked = picked.map { if (it.first == l.name) it.first to Math.round(v * 20) / 20.0 else it }
                         }, valueRange = 0.2f..1.2f, modifier = Modifier.padding(start = 12.dp))
+                        if (on != null && l.triggerWords.isNotEmpty()) Column(Modifier.padding(start = 12.dp)) {
+                            Text("Keywords to use (none ticked: picked for you, as now)", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                l.triggerWords.forEach { w ->
+                                    val sel = w in words[l.name].orEmpty()
+                                    FilterChip(sel, {
+                                        val cur = words[l.name].orEmpty()
+                                        words = words + (l.name to if (sel) cur - w else cur + w)
+                                    }, { Text(w) })
+                                }
+                            }
+                        }
                     }
                 }
                 if (model.isNotBlank()) Text("Goes into your message: " + text(), style = MaterialTheme.typography.bodySmall,

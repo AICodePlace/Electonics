@@ -791,7 +791,7 @@ def _forced(res, force):
     words = {l["name"]: l.get("trigger_words") or [] for l in CATALOG.listing()["loras"]}
     prompt = res["prompt"]
     for l in force["loras"]:
-        for w in words.get(l["name"], [])[:1]:
+        for w in reversed(l.get("keywords") or words.get(l["name"], [])[:1]):  # the owner's picks, else the first
             if w and w.lower() not in prompt.lower():
                 prompt = f"{w}, {prompt}"
     res["prompt"] = prompt
@@ -2341,6 +2341,19 @@ def _save_workflows():
         tmp.replace(WORKFLOWS_FILE)
 
 
+def lora_keywords(lora, wanted):
+    """The keywords the owner picked for a LoRA, kept only when they are among its own keywords (catalog spelling)."""
+    own = {str(w).strip().lower(): str(w).strip() for w in lora.get("trigger_words") or [] if str(w).strip()}
+    if isinstance(wanted, str):
+        wanted = wanted.split(",")
+    out = []
+    for w in wanted or []:
+        k = own.get(str(w).strip().lower())
+        if k and k not in out:
+            out.append(k)
+    return out[:10]
+
+
 def _wf_clean(body):
     """{stories: [text], images: [{album, model, loras: [{name, weight}], count, shape?, prompt}], ...} checked."""
     stories = [str(t).strip()[:6000] for t in (body.get("stories") or []) if str(t).strip()][:30]
@@ -2368,7 +2381,8 @@ def _wf_clean(body):
                 w = round(max(0.2, min(1.2, float(l.get("weight", lmap[name].get("default_weight", 0.8))))), 2)
             except (TypeError, ValueError):
                 w = 0.8
-            loras.append({"name": name, "weight": w})
+            kw = lora_keywords(lmap[name], l.get("keywords"))
+            loras.append({"name": name, "weight": w, **({"keywords": kw} if kw else {})})
         try:
             count = max(1, min(50, int(x.get("count") or 1)))
             seconds = max(2, min(5, int(x.get("seconds") or 3)))
@@ -2386,8 +2400,10 @@ def _wf_ideas(it):
     n = it["count"]
     what = "clip" if it.get("kind") == "video" else "picture"
     safe = "fully clothed, non-sexual: " if it.get("real_person") else ""  # the agent's real-person rule
-    return [f"With {names}: {safe}{it['prompt']}" + (f" ({what} {k} of {n}: a different pose, angle and moment "
-                                                f"from the others)" if n > 1 else "") for k in range(1, n + 1)]
+    kws = [w for l in it["loras"] for w in l.get("keywords") or []]
+    use = f" (write these LoRA keywords in the prompt exactly: {', '.join(kws)})" if kws else ""
+    return [f"With {names}: {safe}{it['prompt']}{use}" + (f" ({what} {k} of {n}: a different pose, angle and moment "
+                                                     f"from the others)" if n > 1 else "") for k in range(1, n + 1)]
 
 
 def _wf_draft_clean(body):
@@ -2648,6 +2664,10 @@ def edit_workflow_set(wid: str, n: int, body: dict = Body(...)):
     x = w["images"][n]
     if x["status"] != "waiting" or w["status"] not in WF_ACTIVE + ("paused",):
         raise HTTPException(409, "Only a set that has not started yet can be changed.")
+    old = {l["name"]: l.get("keywords") for l in x.get("loras") or [] if l.get("keywords")}
+    for l in body.get("loras") or []:
+        if isinstance(l, dict) and "keywords" not in l and l.get("name") in old:
+            l["keywords"] = old[l["name"]]
     _, images = _wf_clean({"images": [body]})
     it = images[0]
     if w.get("source") == "agent":
@@ -2988,7 +3008,19 @@ def _agent_lora_for(word, loras):
     return None, sug[:6]
 
 
-def _agent_fix_sets(sets, mode, drop_missing=False):
+PICKED_RE = re.compile(r"([\w.\-]+) [\d.]+ \[keywords: ([^\]]+)\]")
+
+
+def picked_keywords(texts):
+    """{LoRA name: [keywords]} from the + picker's text in the owner's messages (later messages win)."""
+    out = {}
+    for t in texts:
+        for name, kws in PICKED_RE.findall(t or ""):
+            out[name] = [w.strip() for w in kws.split(",") if w.strip()]
+    return out
+
+
+def _agent_fix_sets(sets, mode, drop_missing=False, picked=None):
     """Picture/clip sets as the agent wrote them, put right where the meaning is clear (model and LoRA names it
     guessed or misspelled, a family name for a model, a missing model or album); returns (sets, notes)."""
     notes, out, missing = [], [], []
@@ -3007,6 +3039,9 @@ def _agent_fix_sets(sets, mode, drop_missing=False):
             m = next((mm for mm in fam if mm["name"] == default), fam[0] if fam else None)
         raw = [(l, None) if isinstance(l, str) else (str((l or {}).get("name") or ""), (l or {}).get("weight"))
                for l in x.get("loras") or []]
+        kws = {str((l or {}).get("name") or ""): (l or {}).get("keywords") for l in x.get("loras") or [] if isinstance(l, dict)}
+        kws.update({hit["name"]: kws.get(name) for name, _ in raw
+                    if (hit := _agent_lora_for(name, all_loras)[0]) and hit["name"] != name and kws.get(name)})
         want = []
         for name, weight in raw:  # first among the model's LoRAs, then any (the model may still be picked for them)
             hit, sug = _agent_lora_for(name, [l for l in all_loras if lora_fits(l, m)] if m else all_loras)
@@ -3042,7 +3077,9 @@ def _agent_fix_sets(sets, mode, drop_missing=False):
                 notes.append(f"set {n}: {l['name']} does not work with {m['name']}, left out")
                 continue
             seen.add(l["name"])
-            loras.append({"name": l["name"], "weight": w if isinstance(w, (int, float)) else l.get("default_weight", 0.8)})
+            kw = lora_keywords(l, kws.get(l["name"])) or lora_keywords(l, (picked or {}).get(l["name"]))
+            loras.append({"name": l["name"], "weight": w if isinstance(w, (int, float)) else l.get("default_weight", 0.8),
+                          **({"keywords": kw} if kw else {})})
         if len(loras) > 4:
             notes.append(f"set {n}: only 4 LoRAs per set, kept the first 4")
         x.update(model=m["name"], loras=loras[:4], album=str(x.get("album") or "").strip() or "Agent",
@@ -3087,7 +3124,8 @@ def _agent_workflow_body(args, mode, ctx, saved=False):
                          "\"stories\" out.")
     # the first time a LoRA name is unknown the agent is asked to look it up; after that the set runs without it
     try:
-        sets, notes = _agent_fix_sets(args.get("sets"), mode, drop_missing=ctx.get("lora_misses", 0) >= 1)
+        sets, notes = _agent_fix_sets(args.get("sets"), mode, drop_missing=ctx.get("lora_misses", 0) >= 1,
+                                      picked=picked_keywords(ctx.get("owner_all") or []))
     except ValueError as e:
         if "no LoRA named" in str(e) or "LoRA and does not work" in str(e):
             ctx["lora_misses"] = ctx.get("lora_misses", 0) + 1
@@ -3180,7 +3218,7 @@ def _agent_tool(action, args, ctx):
         return {"id": w["id"], "status": "starting now (it waits its turn if another run is going)"}
     if action == "add_to_draft":
         stories = _agent_story_ideas(args.get("stories"))
-        fixed, notes = _agent_fix_sets(args.get("sets"), mode)
+        fixed, notes = _agent_fix_sets(args.get("sets"), mode, picked=picked_keywords(ctx.get("owner_all") or []))
         _, sets = _wf_clean({"images": fixed})
         for t in stories:
             agent.check_story(t)
@@ -3295,7 +3333,8 @@ def _run_agent(cid, opts):
     c = AGENT_CHATS.get(cid)
     reply = c["messages"][-1]
     ctx = {"mode": opts["mode"], "gpu": opts["gpu"], "length": opts["length"], "stop_gpu": False, "tz": opts.get("tz"),
-           "owner_text": next((m.get("content") or "" for m in reversed(c["messages"]) if m["role"] == "user"), "")}
+           "owner_text": next((m.get("content") or "" for m in reversed(c["messages"]) if m["role"] == "user"), ""),
+           "owner_all": [m.get("content") or "" for m in c["messages"] if m["role"] == "user"]}
     try:
         _agent_gpu(c, opts)
         name = _agent_model(c.get("model"))

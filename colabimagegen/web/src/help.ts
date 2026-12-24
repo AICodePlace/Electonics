@@ -48,7 +48,7 @@ export const HELP: Record<string, { title: string; text: string[] }> = {
     "title": "Agent",
     "text": [
       "A chat that does the work for you, on your own chat model on the GPU. Ask for pictures, clips or stories (\"make 20 pictures with juggernaut-xl in a red dress into a new album Paris, then stop the GPU\"), or ask how a workflow is going.",
-      "+ puts a model and its LoRAs into the message with their exact names.",
+      "+ puts a model and its LoRAs into the message with their exact names. Tick a LoRA, then tap the keywords you want for it: those go into every prompt made with it. Tick none and Prompt AI picks the keywords, as before.",
       "It looks up models and LoRAs, runs or schedules workflows, rates and files the gallery and stops the GPU. Each tool it used shows above its answer; tap one to see the result.",
       "Agent model: the prompt model runs beside the pictures; a big chat model is cleverer but needs the whole GPU.",
       "On a T4 its runs wait paused on the Workflow tab: make all you want, unload the chat model (GPU, Manage), then press Start on each.",

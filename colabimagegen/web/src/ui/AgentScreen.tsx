@@ -152,7 +152,7 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
   const [video, setVideo] = useState(() => localStorage.getItem(PICK_KEY) === "video");
   const models = s ? (video ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
   const [model, setModel] = useState(() => { const m = localStorage.getItem(PICK_KEY + ".model") || ""; return models.includes(m) ? m : models[0] || ""; });
-  const [picked, setPicked] = useState<{ name: string; weight: number }[]>([]);
+  const [picked, setPicked] = useState<{ name: string; weight: number; words: string[] }[]>([]);
   const loras = s && model ? lorasFor(s, model, mode) : [];
   const [q, setQ] = useState("");
   const shown = searchLoras(loras, q, (k) => picked.some((l) => l.name === k));
@@ -163,7 +163,7 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
     const ms = v ? videoModelsIn(s, mode) : imageModelsIn(s, mode);
     setModel(ms[0] || ""); setPicked([]);
   };
-  const text = () => `(${video ? "video model" : "model"}: ${model}${picked.length ? `; LoRAs: ${picked.map((l) => `${l.name} ${l.weight}`).join(", ")}` : ""})`;
+  const text = () => `(${video ? "video model" : "model"}: ${model}${picked.length ? `; LoRAs: ${picked.map((l) => `${l.name} ${l.weight}${l.words.length ? ` [keywords: ${l.words.join(", ")}]` : ""}`).join(", ")}` : ""})`;
   return (
     <Dialog title="Add model and LoRAs" wide onClose={onClose} actions={<>
       <Btn kind="text" onClick={onClose}>Cancel</Btn>
@@ -185,12 +185,17 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
                 <div key={l.name} className="col" style={{ gap: 2 }}>
                   <label className="row nowrap" style={{ cursor: "pointer" }}>
                     <input type="checkbox" className="checkbox" checked={!!on} disabled={!on && picked.length >= 4} onChange={(e) =>
-                      setPicked((p) => e.target.checked ? [...p, { name: l.name, weight: l.defaultWeight }] : p.filter((k) => k.name !== l.name))} />
+                      setPicked((p) => e.target.checked ? [...p, { name: l.name, weight: l.defaultWeight, words: [] }] : p.filter((k) => k.name !== l.name))} />
                     <LoraName name={l.name} words={l.triggerWords} on={!!on} />
                     {on && <span className="label">{on.weight.toFixed(2)}</span>}
                   </label>
                   {on && <div className="indent"><Slider value={on.weight} min={0.2} max={1.2} step={0.05}
                     onChange={(v) => setPicked((p) => p.map((k) => (k.name === l.name ? { ...k, weight: Math.round(v * 20) / 20 } : k)))} /></div>}
+                  {on && l.triggerWords.length > 0 && <div className="indent col" style={{ gap: 4 }}>
+                    <span className="small muted">Keywords to use (none ticked: picked for you, as now)</span>
+                    <Chips wrap>{l.triggerWords.map((w) => <Chip key={w} on={on.words.includes(w)} onClick={() => setPicked((p) => p.map((k) => k.name !== l.name ? k
+                      : { ...k, words: k.words.includes(w) ? k.words.filter((x) => x !== w) : [...k.words, w] }))}>{w}</Chip>)}</Chips>
+                  </div>}
                 </div>
               );
             })}
