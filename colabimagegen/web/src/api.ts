@@ -483,6 +483,12 @@ export class ApiClient {
     return (await this.request("POST", "/api/generate", b)).job;
   };
   job = async (id: string) => parseJob(await this.request("GET", `/api/jobs/${enc(id)}`));
+  /** Redraws the white part of `mask` (a PNG data URL) in picture `image`: a job like generate's. */
+  inpaint = async (p: { image: string; mask: string; prompt: string; negativePrompt?: string; strength: number; onlyMasked: boolean;
+    padding: number; count: number; model?: string | null; loras?: { name: string; weight: number }[]; seed?: number | null; mode?: string }) =>
+    (await this.request("POST", "/api/inpaint", { image: p.image, mask: p.mask, prompt: p.prompt, negative_prompt: p.negativePrompt || undefined,
+      strength: p.strength, only_masked: p.onlyMasked, padding: p.padding, count: p.count, model: p.model || undefined,
+      loras: p.loras, seed: p.seed ?? undefined, mode: p.mode })).job as string;
   jobs = async (): Promise<[string, string, Job][]> =>
     ((await this.request("GET", "/api/jobs")).jobs ?? []).map((o: any) => [String(o.id), o.kind ?? "image", parseJob(o)]);
   loadModel = async (name: string) => { await this.request("POST", "/api/load", { model: name }); };

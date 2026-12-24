@@ -335,6 +335,13 @@ class Backend:
                                      f"{' from ' + Path(params['image']).name if params.get('image') else ''}")
             else:
                 params.pop("image", None)
+            if params.get("inpaint_source"):  # Inpaint: the picture and its mask go to the GPU first
+                job["progress"] = "sending the picture and its mask"
+                params["init_image"] = retry(lambda: upload_start_image(params["inpaint_source"]),
+                                             "Sending the picture", tries=3)
+                mask = Path(params.pop("mask_file"))
+                params["mask"] = retry(lambda: upload_file(mask, f"mask_{mask.name}"), "Sending the mask", tries=3)
+                params["source_name"] = params.pop("inpaint_source")
             n = params.get("count", 1)
             if not video:
                 event("info", "job", f"Generating {n} image{'s' if n != 1 else ''}"
@@ -470,6 +477,15 @@ def upload_start_image(name):
     return remote
 
 
+def upload_file(src, name):
+    """Put a file from this server on the GPU VM; returns its path there."""
+    remote = f"{imggen.REMOTE_HOME}/{name}"
+    r = imggen.colab("upload", "-s", imggen.SESSION, str(src), remote, capture=True, timeout=180)
+    if r.returncode != 0:
+        raise RuntimeError(f"Upload failed: {(r.stderr or r.stdout or '').strip()[-200:]}")
+    return remote
+
+
 DEFAULT_SESSION = imggen.SESSION
 
 
@@ -546,6 +562,72 @@ def stop_session():
         return B.snapshot()
     B.stop("Stopped and deleted.")
     return B.snapshot()
+
+
+MASKS = DATA / "masks"
+INPAINT_KEYS = ("negative_prompt", "steps", "cfg", "seed", "scheduler", "loras")
+
+
+def inpaint_params(body):
+    """The job for POST /api/inpaint, checked like Create's; the mask is saved here until the job sends it."""
+    import base64
+    src = image_path(str(body.get("image") or ""))
+    if src.suffix != ".png":
+        raise HTTPException(400, "Only pictures can be inpainted, not videos.")
+    prompt = str(body.get("prompt") or "").strip()
+    if not prompt:
+        raise HTTPException(400, "Write what the painted part should show.")
+    raw = str(body.get("mask") or "")
+    try:
+        data = base64.b64decode(raw.split(",", 1)[1] if raw.startswith("data:") else raw, validate=False)
+        with Image.open(io.BytesIO(data)) as im:
+            if max(im.size) > 4096:
+                raise ValueError
+            mask = im.convert("L")
+    except Exception:
+        raise HTTPException(400, "The mask must be a PNG picture.")
+    if mask.point(lambda v: 255 if v > 127 else 0).getbbox() is None:
+        raise HTTPException(400, "Paint the part to redraw first.")
+    meta = image_meta(src)
+    with Image.open(src) as im:
+        width, height = im.size
+    params = {"prompt": prompt, "model": body.get("model") or meta.get("model") or CATALOG.listing().get("default_model"),
+              "width": width, "height": height, "inpaint_source": src.name,
+              "strength": max(0.05, min(1.0, float(body.get("strength", 0.7)))),
+              "only_masked": bool(body.get("only_masked", True)),
+              "padding": max(0, min(512, int(body.get("padding", 64)))),
+              "count": max(1, min(4, int(body.get("count", 1)))),
+              **{k: body[k] for k in INPAINT_KEYS if body.get(k) not in (None, "", [])}}
+    if CATALOG.is_video_model(params["model"]):
+        raise HTTPException(400, "Pick a picture model: videos can't be inpainted.")
+    mode = str(body.get("mode") or "")
+    promptai.refuse_minors(prompt)
+    if mode in promptai.MODES:
+        promptai.refuse_for_mode(mode, prompt)
+    check_generate(params)
+    MASKS.mkdir(parents=True, exist_ok=True)
+    for old in MASKS.glob("*.png"):  # masks are only needed until their job has sent them
+        if time.time() - old.stat().st_mtime > 86400:
+            old.unlink(missing_ok=True)
+    mp = MASKS / f"{uuid.uuid4().hex[:12]}.png"
+    mask.save(mp)
+    params["mask_file"] = str(mp)
+    return params
+
+
+@app.post("/api/inpaint", dependencies=[Depends(auth)])
+def inpaint(body: dict = Body(...)):
+    """{image: a gallery picture, mask: PNG (base64 or data URL; white = redraw), prompt, negative_prompt?,
+    strength?: 0.05-1 (0.7), only_masked?: true (the part is drawn at full resolution, then blended back),
+    padding?: px round the mask (64), count?: 1-4, model? (the picture's own), loras?, steps?, cfg?, seed?,
+    mode?} -> {job}. The results are new pictures; the original stays as it is. Same checks as Create."""
+    try:
+        params = inpaint_params(body)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "strength, padding and count must be numbers.")
+    return {"job": B.generate(params)}
 
 
 @app.post("/api/generate", dependencies=[Depends(auth)])

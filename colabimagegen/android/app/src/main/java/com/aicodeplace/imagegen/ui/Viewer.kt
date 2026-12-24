@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
@@ -146,6 +147,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                     if (!isVideoName(current) && vm.state?.videoModels?.isNotEmpty() == true) {
                         Action(Icons.Outlined.Movie, "Animate") { vm.animate(current) }
                     }
+                    if (!isVideoName(current)) Action(Icons.Outlined.Brush, "Inpaint") { vm.openInpaint(current) }
                     vm.info(current)?.let { info ->
                         Action(Icons.Outlined.Replay, "Reuse") { vm.reuse(info, sameSeed = false) }
                         Action(Icons.Outlined.Info, "Info") { showInfo = true }
@@ -154,6 +156,8 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                 }
             }
         }
+
+        vm.inpaintFor?.let { InpaintScreen(vm, it) }
 
         if (showInfo && current != null) {
             val info = vm.info(current)

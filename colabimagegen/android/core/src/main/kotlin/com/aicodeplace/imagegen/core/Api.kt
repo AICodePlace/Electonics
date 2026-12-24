@@ -715,6 +715,13 @@ data class GenParams(
     }
 }
 
+/** What Inpaint sends: the picture, the mask (PNG, base64; white = redraw) and how to redraw it. */
+data class InpaintRequest(
+    val image: String, val maskPngBase64: String, val prompt: String, val negativePrompt: String,
+    val strength: Double, val onlyMasked: Boolean, val padding: Int, val count: Int, val model: String?,
+    val loras: List<Pair<String, Double>>, val mode: String,
+)
+
 data class Job(
     val status: String,               // queued | running | done | error
     val progress: String,
@@ -883,6 +890,15 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun stopSession() = ServerState.parse(request("DELETE", "/api/session"))
     fun generate(p: GenParams): String = request("POST", "/api/generate", p.toJson()).getString("job")
     fun job(id: String) = Job.parse(request("GET", "/api/jobs/${enc(id)}"))
+
+    /** Redraws the white part of [r]'s mask in a gallery picture: a job like [generate]'s. */
+    fun inpaint(r: InpaintRequest): String = request("POST", "/api/inpaint", JSONObject()
+        .put("image", r.image).put("mask", r.maskPngBase64).put("prompt", r.prompt)
+        .put("negative_prompt", r.negativePrompt.ifBlank { null }).put("strength", r.strength)
+        .put("only_masked", r.onlyMasked).put("padding", r.padding).put("count", r.count)
+        .put("model", r.model).put("mode", r.mode)
+        .put("loras", JSONArray().apply { r.loras.forEach { (n, w) -> put(JSONObject().put("name", n).put("weight", w)) } })
+    ).getString("job")
 
     /** The server's image/video queue of the last hour, newest first: (id, kind "image"|"video", job). */
     fun jobs(): List<Triple<String, String, Job>> {

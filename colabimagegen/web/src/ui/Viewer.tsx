@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Download, FileText, Film, Heart, Info, RotateCcw, Share2, Star, Trash2, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Download, FileText, Film, Heart, Info, Paintbrush, RotateCcw, Share2, Star, Trash2, X } from "lucide-react";
+import { InpaintScreen } from "./InpaintScreen";
 import { SaveTemplateDialog } from "./Extras";
 import { useApp, A } from "../store";
 import { infoSeconds, isVideoName, videoModels } from "../api";
@@ -11,6 +12,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
   const [showInfo, setShowInfo] = useState(false);
   const [saveTpl, setSaveTpl] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [inpaint, setInpaint] = useState(false);
   const hasVideo = useApp((x) => (x.state ? videoModels(x.state).length > 0 : false));
   const cache = useApp((x) => x.infoCache);
   useEffect(() => { setI((k) => Math.min(k, names.length - 1)); }, [names.length]);
@@ -20,7 +22,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (showInfo || confirmDelete) return;
+      if (showInfo || confirmDelete || inpaint) return;
       if (e.key === "Escape") A.closeViewer();
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === "ArrowRight") go(1);
@@ -48,6 +50,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
         <SmallAction icon={Download} label="Save" onClick={() => A.saveToDevice(current)} />
         <SmallAction icon={Share2} label="Share" onClick={() => A.share(current)} />
         {!isVideoName(current) && hasVideo && <SmallAction icon={Film} label="Animate" onClick={() => A.animate(current)} />}
+        {!isVideoName(current) && <SmallAction icon={Paintbrush} label="Inpaint" onClick={() => setInpaint(true)} />}
         {info && <SmallAction icon={RotateCcw} label="Reuse" onClick={() => A.reuse(info, false)} />}
         {info && <SmallAction icon={FileText} label="Template" onClick={() => setSaveTpl(true)} />}
         {info && !isVideoName(current) && info.prompt && <SmallAction icon={BookOpen} label="Story" onClick={() => A.storyFromPicture(info.prompt)} />}
@@ -72,6 +75,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
           </div>}
         </Dialog>
       )}
+      {inpaint && <InpaintScreen name={current} info={info} onClose={() => setInpaint(false)} />}
       {confirmDelete && (
         <Dialog title={isVideoName(current) ? "Delete this video?" : "Delete this image?"} onClose={() => setConfirmDelete(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirmDelete(false)}>Cancel</Btn>

@@ -1610,6 +1610,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ Inpaint (viewer)
+    /** The picture being inpainted (the Inpaint screen is open), its job and the last error. */
+    var inpaintFor by mutableStateOf<String?>(null)
+    var inpaintJob by mutableStateOf<Job?>(null)
+    var inpaintError by mutableStateOf<String?>(null)
+
+    fun openInpaint(name: String) { inpaintFor = name; inpaintJob = null; inpaintError = null }
+
+    fun inpaint(r: com.aicodeplace.imagegen.core.InpaintRequest) = viewModelScope.launch {
+        inpaintError = null
+        try {
+            val id = call { it.inpaint(r) }
+            inpaintJob = Job("queued", "Sending…", emptyList(), null, null, null)
+            while (true) {
+                delay(1_500)
+                val j = patient({ m -> inpaintJob = inpaintJob?.copy(progress = m) }) { it.job(id) }
+                inpaintJob = j
+                if (j.finished) { if (j.status == "done") refreshGallery(); break }
+            }
+        } catch (e: Exception) {
+            inpaintError = errorText(e); inpaintJob = null
+        }
+    }
+
     /** "Animate" in the viewer: use this image as the start of a video. */
     fun animate(name: String) {
         val info = info(name)

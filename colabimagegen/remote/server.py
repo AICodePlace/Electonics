@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 10
+SERVER_VERSION = 11
 
 
 class Engine:
@@ -352,6 +352,7 @@ class Engine:
         self.lock = threading.RLock()
         self.pipe = None
         self.i2v = None  # image-to-video pipeline sharing the video model's parts
+        self.inpaint = None  # inpainting pipeline sharing the image model's parts (made on first use)
         self.model = None
         self.arch = None
         self.base_sched = None
@@ -370,7 +371,7 @@ class Engine:
     def unload(self):
         """Free the GPU (for a chat model that needs all of it); the next generate loads the model again."""
         with self.lock:
-            self.pipe = self.i2v = None
+            self.pipe = self.i2v = self.inpaint = None
             self.model = self.arch = self.base_sched = None
             self.loaded_loras = {}
             gc.collect()
@@ -385,7 +386,7 @@ class Engine:
             self.status = f"loading model {name}"
             self.error = None
             try:
-                self.pipe = self.i2v = None
+                self.pipe = self.i2v = self.inpaint = None
                 gc.collect()
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
@@ -574,6 +575,8 @@ class Engine:
                     return self._video(d, loras)
                 sched_cls, sched_kw = SCHEDULERS.get(d.get("scheduler"), SCHEDULERS["dpmpp_2m_karras"])
                 self.pipe.scheduler = sched_cls.from_config(self.base_sched, **sched_kw)
+                if d.get("init_image") and d.get("mask"):
+                    return self._inpaint(d, loras, on_image)
 
                 seed = int(d.get("seed", -1))
                 if seed < 0:
@@ -612,6 +615,58 @@ class Engine:
             except Exception:
                 self.status = "ready" if self.pipe is not None else "error"
                 raise
+
+    def _inpaint(self, d, loras, on_image=None):
+        """Redraws the masked part of a picture (white in the mask) with the same model. only_masked: the part
+        and `padding` pixels round it are cut out, drawn at full resolution, and blended back (crop and stitch)."""
+        from diffusers import AutoPipelineForInpainting
+        from PIL import Image
+        src_p, mask_p = Path(d["init_image"]), Path(d["mask"])
+        if not src_p.is_file() or not mask_p.is_file():
+            raise ValueError("The picture or its mask did not reach the GPU.")
+        src = Image.open(src_p).convert("RGB")
+        mask = Image.open(mask_p).convert("L").resize(src.size)
+        if self.inpaint is None:
+            self.inpaint = AutoPipelineForInpainting.from_pipe(self.pipe)
+        pipe = self.inpaint
+        pipe.scheduler = self.pipe.scheduler
+        res = 1024 if self.arch == "sdxl" else 768
+        only = str(d.get("only_masked", True)).lower() not in ("false", "0", "no")
+        box = inpaint_box(mask, int(d.get("padding", 64)), only)
+        if box is None:
+            raise ValueError("The mask is empty: paint the part to redraw first.")
+        crop, mcrop = src.crop(box), mask.crop(box)
+        size = inpaint_size(crop.size, res)
+        strength = max(0.05, min(1.0, float(d.get("strength", 0.7))))
+        seed = int(d.get("seed", -1))
+        if seed < 0:
+            seed = random.randint(0, 2**32 - 1)
+        count = max(1, min(int(d.get("count", 1)), 4))
+        steps = int(d["steps"])
+        files = []
+        for i in range(count):
+            self.status = f"inpainting {i + 1}/{count}"
+            s = (seed + i) % 2**32
+            out = pipe(prompt=d["prompt"], negative_prompt=d.get("negative_prompt") or None,
+                       image=crop.resize(size, Image.LANCZOS), mask_image=mcrop.resize(size, Image.LANCZOS),
+                       strength=strength, num_inference_steps=max(steps, int(round(10 / strength))),
+                       guidance_scale=float(d["cfg"]), width=size[0], height=size[1],
+                       generator=torch.Generator(DEVICE).manual_seed(s)).images[0]
+            img = inpaint_stitch(src, mask, out, box)
+            meta = {"prompt": d["prompt"], "negative_prompt": d.get("negative_prompt"), "model": self.model,
+                    "loras": loras, "seed": s, "steps": steps, "cfg": float(d["cfg"]), "width": src.width,
+                    "height": src.height, "scheduler": d.get("scheduler"), "inpainted_from": d.get("source_name"),
+                    "strength": strength, "only_masked": only}
+            info = PngInfo()
+            info.add_text("parameters", json.dumps(meta))
+            fn = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}_{s}_inp.png"
+            img.save(fn, pnginfo=info)
+            files.append(str(fn))
+            if on_image:
+                on_image(fn)
+        self.status = "ready"
+        self.last_activity = time.time()
+        return {"files": files, "seed": seed, "model": self.model}
 
     def _video(self, d, loras):
         """One clip: text-to-video, or image-to-video when d['image'] is a picture on this VM."""
@@ -721,6 +776,37 @@ class Engine:
         return {k: {**{f: v for f, v in self.jobs[k].items() if f != "created"},
                     "position": waiting.index(k) + 1 if k in waiting else 0}
                 for k in self.order if k in self.jobs}
+
+
+def inpaint_box(mask, padding, only_masked=True):
+    """The part of the picture to redraw: the mask's bounds and `padding` pixels round them (whole picture when
+    not only_masked); None for an empty mask."""
+    bbox = mask.point(lambda v: 255 if v > 127 else 0).getbbox()
+    if bbox is None:
+        return None
+    if not only_masked:
+        return (0, 0) + mask.size
+    p = max(0, int(padding))
+    x0, y0, x1, y1 = bbox
+    return (max(0, x0 - p), max(0, y0 - p), min(mask.width, x1 + p), min(mask.height, y1 + p))
+
+
+def inpaint_size(size, res):
+    """The size the cut-out part is drawn at: its longer side `res`, both sides multiples of 8."""
+    w, h = size
+    k = res / max(w, h)
+    return (max(64, int(round(w * k / 8)) * 8), max(64, int(round(h * k / 8)) * 8))
+
+
+def inpaint_stitch(src, mask, out, box):
+    """Puts the redrawn part back: scaled to its place, blended in through the mask with a soft edge."""
+    from PIL import Image, ImageFilter
+    w, h = box[2] - box[0], box[3] - box[1]
+    part = out.resize((w, h), Image.LANCZOS)
+    soft = mask.crop(box).filter(ImageFilter.GaussianBlur(max(2, min(w, h) // 64)))
+    img = src.copy()
+    img.paste(Image.composite(part, src.crop(box), soft), box[:2])
+    return img
 
 
 def _fit(img, width, height):
