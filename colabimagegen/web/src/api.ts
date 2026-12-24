@@ -667,7 +667,8 @@ export class ApiClient {
 }
 
 /** Workflow: story ideas, then picture sets (album, model, LoRAs, how many, shape, what they show). */
-export interface WfImage { album: string; model: string; loras: { name: string; weight: number }[]; count: number; shape: string; prompt: string;
+/** keywords: the LoRA keywords to put in every prompt of the set (empty: Prompt AI picks). */
+export interface WfImage { album: string; model: string; loras: { name: string; weight: number; keywords?: string[] }[]; count: number; shape: string; prompt: string;
   /** image: pictures; video: clips (seconds long). */
   kind: "image" | "video"; seconds: number }
 export interface WfDraft { stories: string; images: WfImage[]; stories_on: boolean; images_on: boolean; auto_gpu: boolean;
@@ -689,7 +690,7 @@ const parseDraft = (o: any): WfDraft => ({
     album: String(x.album ?? ""), model: String(x.model ?? ""), count: Math.max(1, Math.min(50, +x.count || 1)),
     shape: ["portrait", "landscape", "square"].includes(x.shape) ? x.shape : "portrait", prompt: String(x.prompt ?? ""),
     kind: x.kind === "video" ? "video" : "image", seconds: Math.max(2, Math.min(5, +x.seconds || 3)),
-    loras: (Array.isArray(x.loras) ? x.loras : []).map((l: any) => ({ name: String(l?.name ?? ""), weight: +l?.weight || 0.8 })).filter((l: any) => l.name),
+    loras: (Array.isArray(x.loras) ? x.loras : []).map((l: any) => ({ name: String(l?.name ?? ""), weight: +l?.weight || 0.8, keywords: strings(l?.keywords) })).filter((l: any) => l.name),
   })),
 });
 

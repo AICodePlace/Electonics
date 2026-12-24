@@ -200,7 +200,7 @@ fun WorkflowScreen(vm: AppViewModel) {
                             Text("${x.album} · " + (if (x.video) "${x.count} clip${if (x.count == 1) "" else "s"} of ${x.seconds} s"
                                 else "${x.count} picture${if (x.count == 1) "" else "s"}"), fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(x.model + x.loras.joinToString("") { " · ${it.name} ${it.weight}" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            Text(x.model + x.loras.joinToString("") { " · ${it.name} ${it.weight}" + if (it.keywords.isEmpty()) "" else " (${it.keywords.joinToString(", ")})" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
                             Text(x.prompt, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
@@ -326,7 +326,9 @@ private fun StepRow(x: WfStep, right: String) {
     }
 }
 
-/** Add or edit a picture set: album (one you have or a new one), model, LoRAs, how many, shape and what they show. */
+/** Add or edit a picture set: album (one you have or a new one), model, LoRAs (and the keywords to use), how many,
+ *  shape and what they show. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: () -> Unit, readOnly: Boolean = false,
                       onDelete: (() -> Unit)? = null, onSave: (WfImage) -> Unit) {
@@ -406,6 +408,20 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
                         if (on != null) Slider(on.weight.toFloat(), { v ->
                             x = x.copy(loras = x.loras.map { if (it.name == l.name) it.copy(weight = Math.round(v * 20) / 20.0) else it })
                         }, valueRange = 0.2f..1.2f, modifier = Modifier.padding(start = 12.dp))
+                        if (on != null && l.triggerWords.isNotEmpty()) Column(Modifier.padding(start = 12.dp)) {
+                            Text("Keywords to use (none ticked: picked for you)", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                l.triggerWords.forEach { w ->
+                                    val sel = w in on.keywords
+                                    FilterChip(sel, {
+                                        x = x.copy(loras = x.loras.map {
+                                            if (it.name == l.name) it.copy(keywords = if (sel) it.keywords - w else it.keywords + w) else it
+                                        })
+                                    }, { Text(w) }, enabled = !readOnly)
+                                }
+                            }
+                        }
                     }
                 }
                 Text("${if (x.video) "Clips" else "Pictures"}: ${x.count}", style = MaterialTheme.typography.labelLarge)

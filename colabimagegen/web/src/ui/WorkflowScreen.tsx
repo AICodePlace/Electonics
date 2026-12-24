@@ -162,7 +162,7 @@ export function WorkflowScreen() {
             <div key={i} className="wf-item">
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="body ellipsis"><b>{x.album}</b> · {x.kind === "video" ? `${x.count} clip${x.count === 1 ? "" : "s"} of ${x.seconds} s` : `${x.count} picture${x.count === 1 ? "" : "s"}`}</div>
-                <div className="small muted ellipsis">{x.model}{x.loras.length ? " · " + x.loras.map((l) => `${l.name} ${l.weight}`).join(", ") : ""}</div>
+                <div className="small muted ellipsis">{x.model}{x.loras.length ? " · " + x.loras.map((l) => `${l.name} ${l.weight}${l.keywords?.length ? ` (${l.keywords.join(", ")})` : ""}`).join(", ") : ""}</div>
                 <div className="small ellipsis">{x.prompt}</div>
               </div>
               <div className="wf-tools">
@@ -294,12 +294,17 @@ function SetDialog({ item, copy, readOnly, onClose, onSave, onDelete }: { item: 
                 <div key={l.name} className="col">
                   <label className="row nowrap" style={{ cursor: "pointer" }}>
                     <input type="checkbox" className="checkbox" checked={!!on} disabled={!on && x.loras.length >= 4} onChange={(e) =>
-                      setX({ ...x, loras: e.target.checked ? [...x.loras, { name: l.name, weight: l.defaultWeight }] : x.loras.filter((k) => k.name !== l.name) })} />
+                      setX({ ...x, loras: e.target.checked ? [...x.loras, { name: l.name, weight: l.defaultWeight, keywords: [] }] : x.loras.filter((k) => k.name !== l.name) })} />
                     <LoraName name={l.name} words={l.triggerWords} on={!!on} />
                     {on && <span className="label">{on.weight.toFixed(2)}</span>}
                   </label>
                   {on && <div className="indent"><Slider value={on.weight} min={0.2} max={1.2} step={0.05}
                     onChange={(v) => setX({ ...x, loras: x.loras.map((k) => (k.name === l.name ? { ...k, weight: Math.round(v * 20) / 20 } : k)) })} /></div>}
+                  {on && l.triggerWords.length > 0 && <div className="indent col" style={{ gap: 4 }}>
+                    <span className="small muted">Keywords to use (none ticked: picked for you)</span>
+                    <Chips wrap>{l.triggerWords.map((w) => { const has = (on.keywords ?? []).includes(w); return <Chip key={w} on={has} onClick={() => setX({ ...x, loras: x.loras.map((k) => k.name !== l.name ? k
+                      : { ...k, keywords: has ? (k.keywords ?? []).filter((q) => q !== w) : [...(k.keywords ?? []), w] }) })}>{w}</Chip>; })}</Chips>
+                  </div>}
                 </div>
               );
             })}

@@ -76,7 +76,7 @@ export const HELP: Record<string, { title: string; text: string[] }> = {
     "text": [
       "A list of work the server does one after the other, with the app closed.",
       "Stories: one idea per paragraph; Prompt AI plans each and the chat model writes it. Make a cover and Make pictures add pictures to each story.",
-      "Picture and video sets: Add set picks pictures or clips, the album, the model, up to 4 LoRAs, how many (1-50) and what they show. Prompt AI writes a different prompt for each. Copy and the arrows change the order.",
+      "Picture and video sets: Add set picks pictures or clips, the album, the model, up to 4 LoRAs (tap a LoRA's keywords to have exactly those in every prompt; none ticked: Prompt AI picks), how many (1-50) and what they show. Prompt AI writes a different prompt for each. Copy and the arrows change the order.",
       "Start the GPU if needed, stop it at the end saves money. Start at a set time runs it later (within 7 days).",
       "Tasks lists every run. Runs go one at a time and wait their turn. Each has Pause, Start, Rerun and Copy to new (waits paused). Tap a set to see or change it before it starts.",
       "Saved workflows keeps named lists on the server."

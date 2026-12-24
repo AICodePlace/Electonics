@@ -1312,7 +1312,8 @@ fun framesFor(seconds: Double, fps: Int = 24): Int = ((seconds * fps).toInt() / 
 
 
 /** Workflow: a picture set makes [count] pictures with this model and these LoRAs and puts them in [album]. */
-data class WfLora(val name: String, val weight: Double)
+/** [keywords]: the LoRA keywords to put in every prompt of the set (empty: Prompt AI picks). */
+data class WfLora(val name: String, val weight: Double, val keywords: List<String> = emptyList())
 data class WfImage(val album: String = "", val model: String = "", val loras: List<WfLora> = emptyList(), val count: Int = 10,
                    val shape: String = "portrait", val prompt: String = "",
                    /** "image": pictures; "video": clips of [seconds] seconds. */
@@ -1320,12 +1321,13 @@ data class WfImage(val album: String = "", val model: String = "", val loras: Li
     val video get() = kind == "video"
     fun toJson(): JSONObject = JSONObject().put("album", album).put("model", model).put("count", count).put("shape", shape)
         .put("kind", kind).put("seconds", seconds)
-        .put("prompt", prompt).put("loras", JSONArray().apply { loras.forEach { put(JSONObject().put("name", it.name).put("weight", it.weight)) } })
+        .put("prompt", prompt).put("loras", JSONArray().apply { loras.forEach { put(JSONObject().put("name", it.name).put("weight", it.weight).put("keywords", JSONArray(it.keywords))) } })
 
     companion object {
         fun parse(o: JSONObject) = WfImage(o.optString("album"), o.optString("model"),
             o.optJSONArray("loras")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }
-                .map { WfLora(it.optString("name"), it.optDouble("weight", 0.8)) }.filter { it.name.isNotBlank() } } ?: emptyList(),
+                .map { l -> WfLora(l.optString("name"), l.optDouble("weight", 0.8),
+                    l.optJSONArray("keywords")?.let { k -> (0 until k.length()).map { k.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()) }.filter { it.name.isNotBlank() } } ?: emptyList(),
             o.optInt("count", 1).coerceIn(1, 50), o.optString("shape", "portrait").takeIf { it in listOf("portrait", "landscape", "square") } ?: "portrait",
             o.optString("prompt"), if (o.optString("kind") == "video") "video" else "image", o.optInt("seconds", 3).coerceIn(2, 5))
     }
