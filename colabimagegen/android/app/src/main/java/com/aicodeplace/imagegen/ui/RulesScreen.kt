@@ -70,6 +70,7 @@ fun RulesScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 title = { Text("Rules & keywords") },
                 navigationIcon = { IconButton({ vm.showRules = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 actions = {
+                    HelpButton("RULES")
                     TextButton({ vm.saveRules(words.toMap(), texts.toMap()) }, enabled = changed && !vm.actionBusy) {
                         IconLabel(Icons.Outlined.Save, "Save")
                     }

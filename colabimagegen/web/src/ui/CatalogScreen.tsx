@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, KeyRound, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useApp, A } from "../store";
 import { CATEGORIES, CatalogEntry, MANUAL_SITES, familyLabel, isVideoArch, manualSource, modeLabel, searchLoras } from "../api";
-import { Btn, Card, Chip, Dialog, Field, IconBtn, LoraSearch, Picker, Slider, Spinner } from "./common";
+import { Btn, Card, Chip, Dialog, Field, HelpButton, IconBtn, LoraSearch, Picker, Slider, Spinner } from "./common";
 
 const categoryLabel = (c: string) => (c === "any" ? "every mode" : modeLabel(c));
 /** Where something added in [mode] goes: that mode; in God mode, Sex. */
@@ -31,7 +31,7 @@ export function CatalogScreen() {
   const [q, setQ] = useState("");
   return (
     <>
-      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1>Models & LoRAs</h1></div>
+      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Models & LoRAs</h1><HelpButton topic="CATALOG" /></div>
       <div className="content"><div className="page">
         <Card title="Download tokens" icon={KeyRound}>
           <TokenRow label="Civitai" set={tokens.civitai_token} hint="Needed for many Civitai downloads." onEdit={() => setTokenFor("civitai")} />

@@ -51,7 +51,10 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
         ) {
             Spacer(Modifier.height(24.dp))
             if (vm.client != null) {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall)
+                androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    HelpButton("SETTINGS")
+                }
                 Text("AI models", style = MaterialTheme.typography.titleMedium)
                 Text("They start and stop by themselves: pictures wait for a story or chat reply to finish, and the " +
                     "other way round.",

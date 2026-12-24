@@ -148,6 +148,7 @@ fun InpaintScreen(vm: AppViewModel, name: String) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.inpaintFor = null }) { Icon(Icons.Outlined.Close, "Close") }
                 Text("Inpaint", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                HelpButton("INPAINT")
                 IconButton({ if (strokes.isNotEmpty()) strokes.removeAt(strokes.lastIndex) }) {
                     Icon(Icons.AutoMirrored.Outlined.Undo, "Undo")
                 }

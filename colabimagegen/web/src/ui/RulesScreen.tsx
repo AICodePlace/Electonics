@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Lock, Plus, Save, ScrollText, X, FileText } from "lucide-react";
 import { useApp, A } from "../store";
 import { RuleList } from "../api";
-import { Btn, Card, Field, IconBtn } from "./common";
+import { Btn, Card, Field, HelpButton, IconBtn } from "./common";
 
 /** Rules & keywords: add words to each rule (built-in words are locked) and write extra instructions for
  *  Prompt AI's modes and the story writer. Nothing is saved until Save is clicked. */
@@ -20,7 +20,7 @@ export function RulesScreen() {
   const saveBtn = (label: string, full?: boolean) => <Btn kind={full ? "filled" : "text"} full={full} icon={Save} disabled={!changed || busy} onClick={() => A.saveRules(words, texts)}>{label}</Btn>;
   return (
     <>
-      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1>Rules & keywords</h1>{saveBtn("Save")}</div>
+      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1>Rules & keywords</h1><HelpButton topic="RULES" />{saveBtn("Save")}</div>
       <div className="content"><div className="page">
         <p className="small muted">Add your own words to any rule, or remove the ones you added. The built-in words (with a lock) keep minors, non-consent, relatives and sex mixed with gore out of everything. They can't be changed here: they are in backend/builtin_rules.py on the server. A word ending in * matches any ending: stab* = stab, stabs, stabbing.</p>
         {!r && <p className="body">Loading…</p>}

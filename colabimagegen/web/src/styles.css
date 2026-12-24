@@ -398,3 +398,5 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .inpaint-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 6px; }
 .inpaint-results .thumb { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 8px; cursor: pointer; }
 @media (max-width: 760px) { .inpaint-body { flex-direction: column; } .inpaint-side { flex-basis: auto; min-width: 0; } }
+
+.help-text p { margin: 0 0 10px; line-height: 1.45; }

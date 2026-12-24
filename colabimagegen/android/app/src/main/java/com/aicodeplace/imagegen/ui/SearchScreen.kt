@@ -82,6 +82,7 @@ fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 navigationIcon = {
                     IconButton({ vm.showSearch = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
+                actions = { HelpButton("SEARCH") },
             )
         },
         snackbarHost = { SnackbarHost(snack) },

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Brush, Eraser, Paintbrush, RotateCcw, Trash2, X } from "lucide-react";
 import { useApp, A, call, errorText } from "../store";
 import { ImageInfo, Job, familyOf, imageModelsIn, jobFinished } from "../api";
-import { Btn, Chip, Chips, IconBtn, ModelPicker, Slider, Spinner, Switch, Thumb, useBlob } from "./common";
+import { Btn, Chip, Chips, HelpButton, IconBtn, ModelPicker, Slider, Spinner, Switch, Thumb, useBlob } from "./common";
 
 export function InpaintScreen({ name, info, onClose }: { name: string; info?: ImageInfo; onClose: () => void }) {
   const st = useApp((x) => x.state);
@@ -106,6 +106,7 @@ export function InpaintScreen({ name, info, onClose }: { name: string; info?: Im
       <div className="viewer-top">
         <IconBtn icon={X} label="Close" onClick={onClose} />
         <span className="title-m grow">Inpaint</span>
+        <HelpButton topic="INPAINT" />
       </div>
       <div className="inpaint-body">
         <div className="inpaint-stage">

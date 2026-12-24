@@ -88,6 +88,7 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 navigationIcon = {
                     IconButton({ vm.showCatalog = false }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
                 },
+                actions = { HelpButton("CATALOG") },
             )
         },
         snackbarHost = { SnackbarHost(snack) },

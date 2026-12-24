@@ -111,6 +111,7 @@ fun App(vm: AppViewModel) {
                     }
                 },
                 actions = {
+                    HelpButton(vm.tab.name)
                     IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Outlined.Search, "Find models & LoRAs") }
                     IconButton(onClick = { vm.tab = Tab.EVENTS; vm.eventsSeen() }) {
                         val n = vm.unseenProblems

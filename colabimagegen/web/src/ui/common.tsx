@@ -1,6 +1,7 @@
 // Shared UI pieces: the web versions of the Android app's Common.kt helpers.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star, Copy, CornerDownLeft, Search } from "lucide-react";
+import { LucideIcon, Zap, X, Loader2, Film, Image as ImageIcon, Layers, Star, Copy, CornerDownLeft, Search, Info } from "lucide-react";
+import { HELP } from "../help";
 import { useApp, A, say } from "../store";
 import { LlmModel, familyColor, familyKey, familyLabel, isReady, llmBusy, llmReady } from "../api";
 
@@ -342,4 +343,17 @@ export function MediaSwitch({ kind }: { kind: "CREATE" | "VIDEO" | "MULTI" }) {
       {god && <button className={kind === "MULTI" ? "on" : ""} onClick={() => A.setCreateKind("MULTI")}><Layers size={18} />Multi</button>}
     </div>
   );
+}
+
+/** The i button: opens this screen's help (help/help.json). */
+export function HelpButton({ topic, className }: { topic: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const h = HELP[topic];
+  if (!h) return null;
+  return <>
+    <IconBtn icon={Info} label={`Help: ${h.title}`} className={className} onClick={() => setOpen(true)} />
+    {open && <Dialog title={h.title} onClose={() => setOpen(false)}>
+      <div className="help-text">{h.text.map((t, k) => <p key={k}>{t}</p>)}</div>
+    </Dialog>}
+  </>;
 }

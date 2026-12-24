@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, Cpu, Eye, EyeOff, LogOut } from "lucide-react";
 import { useApp, A, currentChatModel, currentPromptModel } from "../store";
-import { Btn, Card, Field, IconBtn, LlmModelCard, Spinner, Switch } from "./common";
+import { Btn, Card, Field, HelpButton, IconBtn, LlmModelCard, Spinner, Switch } from "./common";
 
 /** Settings (the gear): the AI models, then the connection. */
 export function SettingsScreen() {
@@ -11,7 +11,8 @@ export function SettingsScreen() {
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       <div className="subpage-bar">
         <IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} />
-        <h1 className="ellipsis">Settings</h1>
+        <h1 className="ellipsis grow">Settings</h1>
+        <HelpButton topic="SETTINGS" />
       </div>
       <div className="page">
         <ModelsSettings />

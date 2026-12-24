@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, ChevronDown, ExternalLink, Search } from "lucide-react";
 import { useApp, A } from "../store";
 import { SearchItem, familyLabel, modeLabel } from "../api";
-import { Btn, Card, Chip, Chips, Field, IconBtn, Spinner } from "./common";
+import { Btn, Card, Chip, Chips, Field, HelpButton, IconBtn, Spinner } from "./common";
 import { CategoryChips, KeywordsField, defaultCategory } from "./CatalogScreen";
 
 const SOURCES: [string, string][] = [["civitai_red", "civitai.red"], ["civitai", "Civitai"], ["hf", "Hugging Face"]];
@@ -21,7 +21,7 @@ export function SearchScreen() {
   const [group, setGroup] = useState(defaultCategory(st.mode));
   return (
     <>
-      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1>Find models & LoRAs</h1></div>
+      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Find models & LoRAs</h1><HelpButton topic="SEARCH" /></div>
       <div className="content"><div className="page">
         <Card>
           <Field label="Search" value={st.searchQuery} onChange={(v) => A.setSearch({ searchQuery: v })} placeholder="e.g. shibari, latex, zombie, realistic" onEnter={() => A.search()} />

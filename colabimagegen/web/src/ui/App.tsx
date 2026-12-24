@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Bell, Bot, BookOpen, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel, noStories } from "../api";
-import { IconBtn } from "./common";
+import { HelpButton, IconBtn } from "./common";
 import { SettingsScreen, SetupScreen } from "./SetupScreen";
 import { SessionScreen } from "./SessionScreen";
 import { CreateScreen } from "./CreateScreen";
@@ -64,6 +64,7 @@ export function App() {
         <ModePicker />
         <StatusPill s={state} offline={connError != null} />
         <span className="grow" />
+        <HelpButton topic={tab} />
         <IconBtn icon={Search} label="Find models & LoRAs" onClick={() => A.setPage("search")} />
         <span style={{ position: "relative" }}>
           <IconBtn icon={Bell} label="Events" onClick={() => A.setTab("EVENTS")} />
