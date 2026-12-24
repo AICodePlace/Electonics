@@ -162,12 +162,12 @@ TOOLS = [
     ("list_loras", "{model, search?: words like \"doggy blonde\"}", "the LoRAs that work with that model in the "
      "current mode (only those matching the words, if given): name, usual weight, trigger words. Use the names exactly"),
     ("list_albums", "{}", "albums with how many items each"),
-    ("run_workflow", "{stories?: [story idea, ...], sets?: [{album, model, loras?: [{name, weight, keywords?: [the keywords the owner picked for it, as written]}], count: 1-50, "
+    ("run_workflow", "{stories?: [story idea, ...], sets?: [{album?: leave it out (the pictures go in no album and the owner sorts them) unless the owner names an album, model, loras?: [{name, weight, keywords?: [the keywords the owner picked for it, as written]}], count: 1-50, "
                      "shape?: portrait|landscape|square, prompt, kind?: image|video, seconds?: 2-5}], "
                      "story_cover?: bool, story_pictures?: bool, at?: only when the owner asks for a later start: \"YYYY-MM-DD HH:MM\" "
                      "or \"21:30\" or \"in 30 minutes\", owner's time; leave it out to start now}",
      "always makes a NEW run (it cannot change or start a run that exists: use start_now for that); starts the work on the server (GPU started if needed, stopped at the end): each story idea is planned and "
-     "written, then each set makes count pictures (or clips) into its album. If a run is already going, this one "
+     "written, then each set makes count pictures (or clips), into its album if it has one. If a run is already going, this one "
      "waits its turn and starts by itself when it ends (status queued)"),
     ("add_to_draft", "{stories?: [...], sets?: [...same as run_workflow...]}",
      "puts story ideas and sets on the Workflow tab for the owner to check and run later"),

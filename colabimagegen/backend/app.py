@@ -2367,8 +2367,8 @@ def _wf_clean(body):
         album = " ".join(str(x.get("album") or "").split())[:80]
         prompt = str(x.get("prompt") or "").strip()[:2000]
         model = str(x.get("model") or "")
-        if not album or not prompt:
-            raise HTTPException(400, f"Picture set {n}: give it an album and a description.")
+        if not prompt:  # no album: the pictures stay out of albums until the owner sorts them
+            raise HTTPException(400, f"Picture set {n}: give it a description.")
         video = x.get("kind") == "video"
         if model not in (vmodels if video else models):
             raise HTTPException(400, f"Set {n}: pick {'a video' if video else 'an image'} model.")
@@ -2765,13 +2765,17 @@ def _wf_images(w, x):
                           "real_person": bool(x.get("real_person"))})
     x.update(status="making", batch_id=b["id"])
     have = set()
-    al = next((a for a in ALBUMS.listing() if a["name"].lower() == x["album"].lower()), None) or ALBUMS.create(x["album"])
-    x["album_id"] = al["id"]
+    al = None
+    if x["album"]:  # no album: the pictures stay in none until the owner sorts them
+        al = next((a for a in ALBUMS.listing() if a["name"].lower() == x["album"].lower()), None) or ALBUMS.create(x["album"])
+        x["album_id"] = al["id"]
     while True:
         new = [n for i in b["items"] for n in i.get("images") or [] if n not in have]
         if new:  # the album fills as the pictures come
-            ALBUMS.change(al["id"], add=new)
+            if al:
+                ALBUMS.change(al["id"], add=new)
             have.update(new)
+            x["made"] = sorted(have)
         x["done"] = sum(i["status"] == "done" for i in b["items"])
         if b["status"] != "running":
             break
@@ -2858,6 +2862,7 @@ def _wf_finish(w, wid):
         if AUTO_ALBUMS.get()["enabled"]:
             new = set()
             for x in w["images"]:
+                new |= set(x.get("made") or [])
                 if x.get("album_id"):
                     try:
                         new |= set(ALBUMS.members(x["album_id"]))
@@ -2865,9 +2870,11 @@ def _wf_finish(w, wid):
                         pass
             new = [n for n in new if (IMAGES / n).is_file() and (IMAGES / n).stat().st_mtime >= w["created"] - 5]
             if new:
-                added = {k: v for k, v in auto_sort(new).items() if v}
+                moved = {}
+                added = {k: v for k, v in auto_sort(new, moved=moved).items() if v}
                 if added:
-                    event("info", "job", "Auto albums: " + ", ".join(f"{k} +{v}" for k, v in added.items()))
+                    event("info", "job", "Auto albums: " + ", ".join(f"{k} +{v}" for k, v in added.items())
+                          + "".join(f"; {n} out of {k}" for k, n in moved.items()))
     except Exception:
         traceback.print_exc()
     made = sum(x["done"] for x in w["images"])
@@ -3008,6 +3015,15 @@ def _agent_lora_for(word, loras):
     return None, sug[:6]
 
 
+def agent_album(x, owner=""):
+    """The album an agent set fills: none (the owner sorts the pictures with the Sort button), unless the owner's
+    own messages name the album and it is not a catch-all like "Mix" or "Agent"."""
+    name = " ".join(str(x.get("album") or "").split())[:80]
+    if name and not is_catch_all(name) and name.lower() in " ".join(str(owner or "").split()).lower():
+        return name
+    return ""
+
+
 SET_KEYS = ("album", "model", "loras", "count", "shape", "prompt", "kind", "seconds")
 
 
@@ -3039,7 +3055,7 @@ def picked_keywords(texts):
     return out
 
 
-def _agent_fix_sets(sets, mode, drop_missing=False, picked=None):
+def _agent_fix_sets(sets, mode, drop_missing=False, picked=None, owner=""):
     """Picture/clip sets as the agent wrote them, put right where the meaning is clear (model and LoRA names it
     guessed or misspelled, a family name for a model, a missing model or album); returns (sets, notes)."""
     notes, out, missing = [], [], []
@@ -3101,7 +3117,7 @@ def _agent_fix_sets(sets, mode, drop_missing=False, picked=None):
                           **({"keywords": kw} if kw else {})})
         if len(loras) > 4:
             notes.append(f"set {n}: only 4 LoRAs per set, kept the first 4")
-        x.update(model=m["name"], loras=loras[:4], album=str(x.get("album") or "").strip() or "Agent",
+        x.update(model=m["name"], loras=loras[:4], album=agent_album(x, owner),
                  prompt=str(x.get("prompt") or x.get("description") or x.get("idea") or x.get("scene") or x.get("text") or "").strip())
         if not x["prompt"]:
             raise ValueError(f"Set {n} has no prompt: add \"prompt\": what the pictures show (who, clothes, pose, place, light).")
@@ -3139,12 +3155,13 @@ def _wf_not_twice(body):
 def _agent_workflow_body(args, mode, ctx, saved=False):
     if not saved and _agent_story_ideas(args.get("stories")) and not STORY_WORDS.search(ctx.get("owner_text") or ""):
         raise ValueError("Nothing started. The owner did not ask for stories: \"stories\" writes text stories, not "
-                         "pictures. Put each picture set in \"sets\" (album, model, loras, count, prompt) and leave "
+                         "pictures. Put each picture set in \"sets\" (model, loras, count, prompt) and leave "
                          "\"stories\" out.")
     # the first time a LoRA name is unknown the agent is asked to look it up; after that the set runs without it
     try:
         sets, notes = _agent_fix_sets(args.get("sets"), mode, drop_missing=ctx.get("lora_misses", 0) >= 1,
-                                      picked=picked_keywords(ctx.get("owner_all") or []))
+                                      picked=picked_keywords(ctx.get("owner_all") or []),
+                                      owner=" ".join(ctx.get("owner_all") or []))
     except ValueError as e:
         if "no LoRA named" in str(e) or "LoRA and does not work" in str(e):
             ctx["lora_misses"] = ctx.get("lora_misses", 0) + 1
@@ -3237,7 +3254,8 @@ def _agent_tool(action, args, ctx):
         return {"id": w["id"], "status": "starting now (it waits its turn if another run is going)"}
     if action == "add_to_draft":
         stories = _agent_story_ideas(args.get("stories"))
-        fixed, notes = _agent_fix_sets(args.get("sets"), mode, picked=picked_keywords(ctx.get("owner_all") or []))
+        fixed, notes = _agent_fix_sets(args.get("sets"), mode, picked=picked_keywords(ctx.get("owner_all") or []),
+                                      owner=" ".join(ctx.get("owner_all") or []))
         _, sets = _wf_clean({"images": fixed})
         for t in stories:
             agent.check_story(t)
@@ -4194,8 +4212,9 @@ ALBUMS = albums.Albums(DATA / "albums.json")
 AUTO_ALBUMS = autoalbums.AutoAlbums(DATA / "auto_albums.json")
 
 
-def auto_sort(names, rules=None):
-    """Puts gallery pictures into the albums of the owner's auto-album rules (made when first needed).
+def auto_sort(names, rules=None, moved=None):
+    """Puts gallery pictures into the albums of the owner's auto-album rules (made when first needed), and takes
+    the ones it sorted out of catch-all albums (moved, a dict, gets {album: how many left it}).
     -> {album: how many were added}."""
     rules = AUTO_ALBUMS.get()["rules"] if rules is None else rules
     files = [IMAGES / n for n in names if NAME_RE.match(n) and n.endswith(".png") and (IMAGES / n).is_file()]
@@ -4208,7 +4227,37 @@ def auto_sort(names, rules=None):
             aid = by_name[album.lower()] = ALBUMS.create(album)["id"]
         before = len(ALBUMS.get(aid)["items"])
         added[album] = len(ALBUMS.change(aid, add=items)["items"]) - before
+    if moved is not None:
+        moved.update(untidy(n for items in found.values() for n in items))
     return added
+
+
+# Catch-all albums ("Agent", "Mix"...): a picture the rules sort into a real album is taken out of them.
+CATCH_ALL = {"agent", "mix", "mixed", "misc", "miscellaneous", "various", "random", "general", "other", "others",
+             "all", "new", "workflow", "pictures", "photos", "images", "gallery", "unsorted", "inbox"}
+
+
+def is_catch_all(name):
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", str(name or "").lower()).split()) in CATCH_ALL
+
+
+def untidy(names):
+    """Takes these pictures out of the catch-all albums -> {album: how many left it}. An album left empty goes."""
+    names, out = set(names), {}
+    if not names:
+        return out
+    for a in ALBUMS.listing():
+        if not is_catch_all(a["name"]):
+            continue
+        items = ALBUMS.get(a["id"])["items"]
+        gone = [n for n in items if n in names]
+        if gone:
+            out[a["name"]] = len(gone)
+            if len(gone) == len(items):
+                ALBUMS.delete(a["id"])
+            else:
+                ALBUMS.change(a["id"], remove=gone)
+    return out
 
 
 @app.get("/api/auto-albums", dependencies=[Depends(auth)])
@@ -4229,9 +4278,19 @@ def put_auto_albums(body: dict = Body(...)):
 
 @app.post("/api/auto-albums/run", dependencies=[Depends(auth)])
 def run_auto_albums(body: dict = Body(default={})):
-    """Applies the rules to the whole gallery now -> {added: {album: n}, checked: pictures looked at}."""
-    names = [p.name for p in IMAGES.glob("*.png")]
-    return {"added": auto_sort(names), "checked": len(names)}
+    """{days?: 2 (today and yesterday; 1: today; leave out: the whole gallery), tz?: the viewer's getTimezoneOffset}
+    Applies the rules now -> {added: {album: n}, moved: {catch-all album: n taken out}, checked: pictures looked at}."""
+    files = list(IMAGES.glob("*.png"))
+    days = body.get("days")
+    if days:
+        try:
+            days, tz = max(1, min(int(days), 366)), body.get("tz")
+            lo = day_span("today", None if tz is None else int(tz))[0] - (days - 1) * 86400
+        except (TypeError, ValueError):
+            raise HTTPException(400, "days and tz must be numbers.")
+        files = [p for p in files if p.stat().st_mtime >= lo]
+    moved = {}
+    return {"added": auto_sort([p.name for p in files], moved=moved), "moved": moved, "checked": len(files)}
 
 # Starter prompt templates ({slot}s are filled in the apps; a {character} slot takes one from the Cast).
 _LIGHT = ["golden hour", "soft window light", "neon night", "candlelight", "overcast daylight"]

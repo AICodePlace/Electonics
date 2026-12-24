@@ -63,7 +63,7 @@ val HELP: Map<String, HelpTopic> = mapOf(
     "GALLERY" to HelpTopic("Gallery", listOf(
         "Every picture and video, kept on your server. All, Photos, Videos and Favourites; albums, Today, Yesterday (made that day, from all albums) and the search box narrow the list; Best rated sorts by stars.",
         "Tap one to open the viewer. At the top: stars, heart, Save and Share. At the bottom: Animate (make a clip from it), Inpaint (redraw a part), Reuse (its settings in Create), Template, Story, Info and Delete.",
-        "Select several to delete them or put them in an album. Auto albums sort new workflow pictures into albums by the words in their prompts.",
+        "Select several to delete them or put them in an album. Agent, Create and Prompt AI pictures start in no album. The Sort button (wand) files today’s and yesterday’s pictures into albums by your auto-album rules; Whole gallery in its result sorts everything.",
     )),
     "LIBRARY" to HelpTopic("Stories", listOf(
         "The stories you kept: read, rename, edit, bookmark your place, export as .txt or .md, or Continue one with a new part.",

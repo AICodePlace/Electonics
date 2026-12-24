@@ -161,7 +161,7 @@ export function WorkflowScreen() {
           {d.images.map((x, i) => (
             <div key={i} className="wf-item">
               <div className="grow" style={{ minWidth: 0 }}>
-                <div className="body ellipsis"><b>{x.album}</b> · {x.kind === "video" ? `${x.count} clip${x.count === 1 ? "" : "s"} of ${x.seconds} s` : `${x.count} picture${x.count === 1 ? "" : "s"}`}</div>
+                <div className="body ellipsis"><b>{x.album || "No album"}</b> · {x.kind === "video" ? `${x.count} clip${x.count === 1 ? "" : "s"} of ${x.seconds} s` : `${x.count} picture${x.count === 1 ? "" : "s"}`}</div>
                 <div className="small muted ellipsis">{x.model}{x.loras.length ? " · " + x.loras.map((l) => `${l.name} ${l.weight}${l.keywords?.length ? ` (${l.keywords.join(", ")})` : ""}`).join(", ") : ""}</div>
                 <div className="small ellipsis">{x.prompt}</div>
               </div>
@@ -235,7 +235,7 @@ function RunCard({ r, onCancel, onPause, onStart, onRerun, onCopy, onSet }: { r:
       {r.images.map((x, i) => (
         <div key={"i" + i} className="wf-step" style={{ cursor: "pointer" }} role="button" tabIndex={0} title="See or change this set"
           onClick={() => onSet(i)} onKeyDown={(e) => { if (e.key === "Enter") onSet(i); }}>
-          <span className={"dot " + x.status} /><span className="grow ellipsis">{x.album}</span>
+          <span className={"dot " + x.status} /><span className="grow ellipsis">{x.album || "No album"}</span>
           <span className="small muted">{x.done}/{x.count} · {STATUS[x.status] ?? x.status}</span>
           {x.error && <span className="small error-text block">{x.error}</span>}
         </div>
@@ -262,12 +262,13 @@ function SetDialog({ item, copy, readOnly, onClose, onSave, onDelete }: { item: 
     setX({ ...x, kind: k, model: m, loras: x.loras.filter((l) => lorasFor(s, m, mode).some((q) => q.name === l.name)) });
   };
   const known = albums.some((a) => a.name === x.album);
-  const [fresh, setFresh] = useState(!known);
+  const [fresh, setFresh] = useState(!known && !!x.album);
   const loras = s ? lorasFor(s, x.model, mode) : [];
   const [q, setQ] = useState("");
   const shown = searchLoras(loras, q, (k) => x.loras.some((l) => l.name === k));
-  const ok = x.album.trim() && x.model && x.prompt.trim() && x.count >= 1;
+  const ok = (!fresh || x.album.trim()) && x.model && x.prompt.trim() && x.count >= 1;
   const NEW = "\u0000new";
+const NO_ALBUM = "\u0000no album";
   return (
     <Dialog title={readOnly ? "Set (it has started, so it can't be changed)" : copy ? "Copy of set: change it, then Save" : item.prompt ? "Edit set" : "Add set"} wide onClose={onClose} actions={readOnly ? <Btn kind="text" onClick={onClose}>Close</Btn> : <>
       {onDelete && <Btn kind="text" icon={Trash2} onClick={() => { if (confirm("Delete this set from the workflow?")) onDelete(); }}>Delete set</Btn>}
@@ -277,9 +278,9 @@ function SetDialog({ item, copy, readOnly, onClose, onSave, onDelete }: { item: 
       <div className="col" style={{ gap: 12 }}>
         <Chips><Chip on={!video} onClick={() => kindTo("image")}>Pictures</Chip><Chip on={video} onClick={() => kindTo("video")}>Video clips</Chip></Chips>
         {video && models.length === 0 && <p className="small error-text">No video model on the server yet.</p>}
-        <Picker label="Album" value={fresh ? NEW : x.album} options={[NEW, ...albums.map((a) => a.name)]}
-          text={(n) => (n === NEW ? "New album…" : `${n} (${albums.find((a) => a.name === n)?.count ?? 0})`)}
-          onPick={(n) => { if (n === NEW) { setFresh(true); setX({ ...x, album: "" }); } else { setFresh(false); setX({ ...x, album: n }); } }} />
+        <Picker label="Album" value={fresh ? NEW : x.album || NO_ALBUM} options={[NO_ALBUM, NEW, ...albums.map((a) => a.name)]}
+          text={(n) => (n === NEW ? "New album…" : n === NO_ALBUM ? "No album (Sort files them later)" : `${n} (${albums.find((a) => a.name === n)?.count ?? 0})`)}
+          onPick={(n) => { if (n === NEW) { setFresh(true); setX({ ...x, album: "" }); } else { setFresh(false); setX({ ...x, album: n === NO_ALBUM ? "" : n }); } }} />
         {fresh && <Field label="New album name" value={x.album} onChange={(v) => setX({ ...x, album: v })} placeholder="Beach days" autoFocus />}
         {s && <ModelPicker label="Model" value={x.model} options={models} family={(m) => familyOf(s, m) ?? s.models[m]}
           onPick={(m) => setX({ ...x, model: m, loras: x.loras.filter((l) => lorasFor(s, m, mode).some((k) => k.name === l.name)) })} />}

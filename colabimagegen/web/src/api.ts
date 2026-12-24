@@ -648,10 +648,11 @@ export class ApiClient {
   renameChat = async (id: string, title: string) => parseChatInfo(await this.request("PATCH", `/api/chats/${enc(id)}`, { title }));
   deleteSavedChat = async (id: string) => { await this.request("DELETE", `/api/chats/${enc(id)}`); };
   albums = async (): Promise<Album[]> => ((await this.request("GET", "/api/albums")).albums ?? []).map(parseAlbum);
-  /** Sorts the whole gallery into the albums of the owner's auto-album rules: album -> pictures added. */
-  autoAlbums = async (): Promise<{ added: Record<string, number>; checked: number }> => {
-    const r = await this.request("POST", "/api/auto-albums/run", {});
-    return { added: r.added ?? {}, checked: +(r.checked ?? 0) };
+  /** Sorts pictures into the albums of the owner's auto-album rules (days 2: today and yesterday; 0: the whole
+   *  gallery) and takes them out of catch-all albums like Mix: album -> pictures added, catch-all -> taken out. */
+  autoAlbums = async (days = 2): Promise<{ added: Record<string, number>; moved: Record<string, number>; checked: number; days: number }> => {
+    const r = await this.request("POST", "/api/auto-albums/run", days ? { days, tz: new Date().getTimezoneOffset() } : {});
+    return { added: r.added ?? {}, moved: r.moved ?? {}, checked: +(r.checked ?? 0), days };
   };
   createAlbum = async (name: string, items: string[] = []) => parseAlbum(await this.request("POST", "/api/albums", { name, items }));
   renameAlbum = async (id: string, name: string) => parseAlbum(await this.request("PATCH", `/api/albums/${enc(id)}`, { name }));

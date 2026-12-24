@@ -30,10 +30,10 @@ export function GalleryScreen() {
   const [confirm, setConfirm] = useState(false);
   // album dialogs: "add" (put the picked items in one), "new", "rename", "delete"
   const [albumDlg, setAlbumDlg] = useState<null | "add" | "new" | "rename" | "delete">(null);
-  const [sorted, setSorted] = useState<null | "busy" | { added: Record<string, number>; checked: number } | string>(null);
-  const sortNow = () => {
+  const [sorted, setSorted] = useState<null | "busy" | { added: Record<string, number>; moved: Record<string, number>; checked: number; days: number } | string>(null);
+  const sortNow = (days = 2) => {
     setSorted("busy");
-    call((c) => c.autoAlbums()).then((r) => { setSorted(r); A.loadAlbums(); }).catch((e) => setSorted(String(e?.message ?? e)));
+    call((c) => c.autoAlbums(days)).then((r) => { setSorted(r); A.loadAlbums(); A.refreshGallery(); }).catch((e) => setSorted(String(e?.message ?? e)));
   };
   const [albumName, setAlbumName] = useState("");
   const current = albums.find((a) => a.id === album);
@@ -82,7 +82,7 @@ export function GalleryScreen() {
           <IconBtn icon={Trash2} label="Delete album (keeps the pictures)" onClick={() => setAlbumDlg("delete")} />
         </>}
         {!selecting && <IconBtn icon={FolderPlus} label="New album" onClick={() => { setAlbumName(""); setAlbumDlg("new"); }} />}
-        {!selecting && <IconBtn icon={Wand2} label="Sort into albums (by your auto-album rules)" disabled={sorted === "busy"} onClick={sortNow} />}
+        {!selecting && <IconBtn icon={Wand2} label="Sort today's and yesterday's pictures into albums (by your auto-album rules)" disabled={sorted === "busy"} onClick={() => sortNow(2)} />}
       </div>
       <Field value={query} onChange={(v) => A.setGalleryQuery(v)} placeholder="Search prompts… (e.g. beach sunset)" />
       <div className="thumb-grid">
@@ -139,13 +139,16 @@ export function GalleryScreen() {
           <Btn kind="danger" onClick={() => { setConfirm(false); A.deleteImages([...picked]); stopSelecting(); }}>Delete</Btn>
         </>}><p className="body">They are removed from your server for good.</p></Dialog>
       )}
-      {sorted && <Dialog title="Sort into albums" onClose={() => setSorted(null)} actions={<Btn onClick={() => setSorted(null)} disabled={sorted === "busy"}>Done</Btn>}>
-        {sorted === "busy" ? <div className="row"><Spinner /> Sorting the gallery…</div>
+      {sorted && <Dialog title="Sort into albums" onClose={() => setSorted(null)} actions={<>
+        {typeof sorted === "object" && sorted.days > 0 && <Btn kind="text" onClick={() => sortNow(0)}>Whole gallery</Btn>}
+        <Btn onClick={() => setSorted(null)} disabled={sorted === "busy"}>Done</Btn></>}>
+        {sorted === "busy" ? <div className="row"><Spinner /> Sorting…</div>
           : typeof sorted === "string" ? <p className="error-text">{sorted}</p>
           : <>
-            <p className="small muted">{sorted.checked} pictures checked against your rules.</p>
+            <p className="small muted">{sorted.checked} pictures {sorted.days ? "from today and yesterday" : "in the gallery"} checked against your rules.</p>
             {Object.entries(sorted.added).sort((a, b) => b[1] - a[1]).map(([k, n]) => <div key={k} className="row" style={{ justifyContent: "space-between" }}><span>{k}</span><b>{n ? `+${n}` : "nothing new"}</b></div>)}
             {!Object.keys(sorted.added).length && <p>No picture matched a rule.</p>}
+            {Object.entries(sorted.moved).map(([k, n]) => <p key={k} className="small muted">{n} taken out of {k}</p>)}
           </>}
       </Dialog>}
     </div>

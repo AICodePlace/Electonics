@@ -119,7 +119,7 @@ fun GalleryScreen(vm: AppViewModel) {
                     }
                     if (!selecting) IconButton({ albumName = ""; albumDlg = "new" }) { Icon(Icons.Outlined.CreateNewFolder, "New album") }
                     if (!selecting) IconButton({ vm.sortIntoAlbums() }, enabled = vm.autoSort != "busy") {
-                        Icon(Icons.Outlined.AutoAwesome, "Sort into albums (by your auto-album rules)") }
+                        Icon(Icons.Outlined.AutoAwesome, "Sort today's and yesterday's pictures into albums") }
                 }
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -195,14 +195,15 @@ fun GalleryScreen(vm: AppViewModel) {
             onDismissRequest = { if (r != "busy") vm.autoSort = null },
             title = { Text("Sort into albums") },
             confirmButton = { TextButton({ vm.autoSort = null }, enabled = r != "busy") { Text("Done") } },
+            dismissButton = { if (r is com.aicodeplace.imagegen.core.SortResult && r.days > 0) TextButton({ vm.sortIntoAlbums(0) }) { Text("Whole gallery") } },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (r) {
-                        "busy" -> Text("Sorting the gallery…")
+                        "busy" -> Text("Sorting…")
                         is String -> Text(r, color = MaterialTheme.colorScheme.error)
-                        is Pair<*, *> -> {
-                            @Suppress("UNCHECKED_CAST") val added = r.first as Map<String, Int>
-                            Text("${r.second} pictures checked against your rules.", style = MaterialTheme.typography.bodySmall)
+                        is com.aicodeplace.imagegen.core.SortResult -> {
+                            val added = r.added
+                            Text("${r.checked} pictures ${if (r.days > 0) "from today and yesterday" else "in the gallery"} checked against your rules.", style = MaterialTheme.typography.bodySmall)
                             if (added.isEmpty()) Text("No picture matched a rule.")
                             added.entries.sortedByDescending { it.value }.forEach { (k, n) ->
                                 Row(Modifier.fillMaxWidth()) {
@@ -210,6 +211,7 @@ fun GalleryScreen(vm: AppViewModel) {
                                     Text(if (n > 0) "+$n" else "nothing new", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                                 }
                             }
+                            r.moved.forEach { (k, n) -> Text("$n taken out of $k", style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }

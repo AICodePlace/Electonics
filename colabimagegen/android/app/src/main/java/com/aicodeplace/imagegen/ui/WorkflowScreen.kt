@@ -197,7 +197,7 @@ fun WorkflowScreen(vm: AppViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("${x.album} · " + (if (x.video) "${x.count} clip${if (x.count == 1) "" else "s"} of ${x.seconds} s"
+                            Text("${x.album.ifBlank { "No album" }} · " + (if (x.video) "${x.count} clip${if (x.count == 1) "" else "s"} of ${x.seconds} s"
                                 else "${x.count} picture${if (x.count == 1) "" else "s"}"), fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(x.model + x.loras.joinToString("") { " · ${it.name} ${it.weight}" + if (it.keywords.isEmpty()) "" else " (${it.keywords.joinToString(", ")})" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -342,10 +342,10 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
     var x by remember { mutableStateOf(modelsFor(item.video).let { ms -> item.copy(model = if (item.model in ms || readOnly) item.model else ms.firstOrNull() ?: "") }) }
     val models = modelsFor(x.video)
     val names = vm.albums.map { it.name }
-    var fresh by remember { mutableStateOf(item.album !in names) }
+    var fresh by remember { mutableStateOf(item.album.isNotBlank() && item.album !in names) }
     val loras = s?.lorasFor(x.model, vm.mode).orEmpty()
     var q by remember { mutableStateOf("") }
-    val ok = x.album.isNotBlank() && x.model.isNotBlank() && x.prompt.isNotBlank()
+    val ok = (!fresh || x.album.isNotBlank()) && x.model.isNotBlank() && x.prompt.isNotBlank()
     val newLabel = "New album…"
     AlertDialog(
         onDismissRequest = onClose,
@@ -364,7 +364,7 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (readOnly) Text("${item.model} · ${item.count} · ${item.shape}" +
                     (if (item.loras.isEmpty()) "" else "\nLoRAs: " + item.loras.joinToString(", ") { "${it.name} ${"%.2f".format(it.weight)}" }) +
-                    "\nAlbum: ${item.album}\n\n${item.prompt}", style = MaterialTheme.typography.bodyMedium)
+                    "\nAlbum: ${item.album.ifBlank { "none" }}\n\n${item.prompt}", style = MaterialTheme.typography.bodyMedium)
                 else {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(false to "Pictures", true to "Video clips").forEach { (v, l) ->
@@ -379,9 +379,10 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
                 }
                 if (x.video && models.isEmpty()) Text("No video model on the server yet.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error)
-                Picker("Album", if (fresh) newLabel else x.album, listOf(newLabel) + names,
-                    text = { n -> if (n == newLabel) n else "$n (${vm.albums.firstOrNull { it.name == n }?.count ?: 0})" }) { n ->
-                    if (n == newLabel) { fresh = true; x = x.copy(album = "") } else { fresh = false; x = x.copy(album = n) }
+                val noAlbum = "No album (Sort files them later)"
+                Picker("Album", if (fresh) newLabel else x.album.ifBlank { noAlbum }, listOf(noAlbum, newLabel) + names,
+                    text = { n -> if (n == newLabel || n == noAlbum) n else "$n (${vm.albums.firstOrNull { it.name == n }?.count ?: 0})" }) { n ->
+                    if (n == newLabel) { fresh = true; x = x.copy(album = "") } else { fresh = false; x = x.copy(album = if (n == noAlbum) "" else n) }
                 }
                 if (fresh) OutlinedTextField(x.album, { x = x.copy(album = it) }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("New album name") }, placeholder = { Text("Beach days") })

@@ -1932,9 +1932,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     /** null: no sort shown; "busy" while sorting; else the result (album -> added, checked) or an error. */
     var autoSort by mutableStateOf<Any?>(null)
-    fun sortIntoAlbums() = viewModelScope.launch {
+    fun sortIntoAlbums(days: Int = 2) = viewModelScope.launch {
         autoSort = "busy"
-        autoSort = try { call { it.autoAlbums() }.also { loadAlbums() } } catch (e: Exception) { e.message ?: "Sorting failed" }
+        autoSort = try { call { it.autoAlbums(days) }.also { loadAlbums(); refreshGallery() } } catch (e: Exception) { e.message ?: "Sorting failed" }
     }
     fun loadAlbums() = viewModelScope.launch { try { albums = call { it.albums() } } catch (_: Exception) {} }
     fun setGalleryAlbumTo(id: String) {

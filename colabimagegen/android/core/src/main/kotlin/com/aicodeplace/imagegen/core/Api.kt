@@ -194,6 +194,9 @@ data class CastMember(val id: String?, val name: String, val gender: String, val
 }
 
 /** A prompt template: {slot}s filled from short lists; a {character} slot takes someone from the Cast. */
+/** A Sort into albums: album -> pictures added, catch-all album -> taken out, pictures looked at, days (0: all). */
+data class SortResult(val added: Map<String, Int>, val moved: Map<String, Int>, val checked: Int, val days: Int)
+
 data class PromptTemplate(val id: String?, val name: String, val kind: String, val mode: String, val prompt: String,
                           val slots: Map<String, List<String>> = emptyMap(), val negative: String? = null,
                           val model: String? = null, val loras: Map<String, Double> = emptyMap(),
@@ -1175,11 +1178,14 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun deleteSavedChat(id: String) { request("DELETE", "/api/chats/${enc(id)}") }
     fun albums(): List<Album> = request("GET", "/api/albums").optJSONArray("albums")?.let { a ->
         (0 until a.length()).map { Album.parse(a.getJSONObject(it)) } } ?: emptyList()
-    /** Sorts the whole gallery into the albums of the owner's auto-album rules: (album -> added, pictures checked). */
-    fun autoAlbums(): Pair<Map<String, Int>, Int> {
-        val r = request("POST", "/api/auto-albums/run", JSONObject())
-        val a = r.optJSONObject("added")
-        return (a?.keys()?.asSequence()?.associateWith { a.optInt(it) } ?: emptyMap()) to r.optInt("checked")
+    /** Sorts pictures into the albums of the owner's auto-album rules (days 2: today and yesterday; 0: the whole
+     *  gallery) and takes them out of catch-all albums like Mix. */
+    fun autoAlbums(days: Int = 2): SortResult {
+        val body = JSONObject()
+        if (days > 0) body.put("days", days).put("tz", -java.util.TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000)
+        val r = request("POST", "/api/auto-albums/run", body)
+        fun counts(o: JSONObject?) = o?.keys()?.asSequence()?.associateWith { o.optInt(it) } ?: emptyMap()
+        return SortResult(counts(r.optJSONObject("added")), counts(r.optJSONObject("moved")), r.optInt("checked"), days)
     }
     fun createAlbum(name: String, items: List<String> = emptyList()) =
         Album.parse(request("POST", "/api/albums", JSONObject().put("name", name).put("items", JSONArray(items))))
