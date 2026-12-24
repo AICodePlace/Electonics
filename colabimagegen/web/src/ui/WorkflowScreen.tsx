@@ -71,6 +71,7 @@ export function WorkflowScreen() {
   }, [watching]);
 
   const update = (n: WfDraft) => { setD(n); keep(n); };
+  const [runSet, setRunSet] = useState<{ run: WfRun; index: number } | null>(null);  // before the early return: hooks keep their order
   if (!d) return <div className="page"><p className="muted">Loading…</p></div>;
 
   const ideas = stories && d.stories_on ? paragraphs(d.stories) : [];
@@ -105,7 +106,6 @@ export function WorkflowScreen() {
   const cancel = (r: WfRun) => call((c) => c.cancelWorkflow(r.id)).then(() => loadRuns()).catch((e) => say(errorText(e)));
   const act = (f: (c: NonNullable<typeof client>) => Promise<unknown>, done?: string) =>
     call(f).then(() => { if (done) say(done); loadRuns(); }).catch((e) => say(errorText(e)));
-  const [runSet, setRunSet] = useState<{ run: WfRun; index: number } | null>(null);
   const active = runs.filter(running);
   const tabs = (
     <div className="segmented" role="tablist">
