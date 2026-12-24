@@ -38,6 +38,13 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 /** Workflow: story ideas (one per paragraph), then picture sets, run one after the other on the server.
  *  The lists are kept on the server, so the phone shows the same. */
+/** Running first, then waiting (the next to start first), set for later, paused, and the finished ones (newest first). */
+const RANK: Record<string, number> = { running: 0, queued: 1, scheduled: 2, paused: 3 };
+function byStatus<T extends { status: string }>(runs: T[]): T[] {
+  const rank = (r: T) => RANK[r.status] ?? 4;
+  return runs.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || (rank(a.r) === 1 ? b.i - a.i : a.i - b.i)).map((x) => x.r);
+}
+
 export function WorkflowScreen() {
   const client = useApp((s) => s.client);
   const mode = useApp((s) => s.mode);
@@ -118,7 +125,7 @@ export function WorkflowScreen() {
     <div className="page">
       {tabs}
       {!runs.length && <p className="body muted">Nothing has run yet. Make a list on the Workflow tab and press Run.</p>}
-      {runs.map((r) => <RunCard key={r.id} r={r} onCancel={() => cancel(r)}
+      {byStatus(runs).map((r) => <RunCard key={r.id} r={r} onCancel={() => cancel(r)}
         onPause={() => act((c) => c.pauseWorkflow(r.id), r.status === "running" ? "It pauses when the set it is on is done." : "Paused.")}
         onStart={() => act((c) => c.resumeWorkflow(r.id), "Started.")}
         onRerun={() => act((c) => c.rerunWorkflow(r.id), "Added again as a new run.")}

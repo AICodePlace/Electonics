@@ -152,7 +152,7 @@ fun WorkflowScreen(vm: AppViewModel) {
         ) {
             if (vm.wfRuns.isEmpty()) Text("No workflow has run yet. Build one in the Workflow tab, then Run.",
                 Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            vm.wfRuns.forEach { r -> RunCard(r, { vm.cancelWorkflow(r.id) }, { vm.pauseWorkflow(r) }, { vm.resumeWorkflow(r.id) },
+            byStatus(vm.wfRuns).forEach { r -> RunCard(r, { vm.cancelWorkflow(r.id) }, { vm.pauseWorkflow(r) }, { vm.resumeWorkflow(r.id) },
                 { vm.rerunWorkflow(r.id) }, { vm.copyRunToNew(r) }) { i -> runSet = r to i } }
         }
     } else
@@ -490,4 +490,11 @@ private fun SavedDialog(vm: AppViewModel, onClose: () -> Unit, onLoad: (WfDraft)
             confirmButton = { TextButton({ vm.deleteSavedWorkflow(x.id); confirm = null }) { Text("Delete") } },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } })
     }
+}
+
+/** Running first, then waiting (the next to start first), set for later, paused, and the finished ones (newest first). */
+private fun byStatus(runs: List<WfRun>): List<WfRun> {
+    fun rank(r: WfRun) = when (r.status) { "running" -> 0; "queued" -> 1; "scheduled" -> 2; "paused" -> 3; else -> 4 }
+    return runs.withIndex().sortedWith(compareBy<IndexedValue<WfRun>> { rank(it.value) }
+        .thenBy { if (rank(it.value) == 1) -it.index else it.index }).map { it.value }
 }
