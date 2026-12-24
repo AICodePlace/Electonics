@@ -3008,6 +3008,25 @@ def _agent_lora_for(word, loras):
     return None, sug[:6]
 
 
+SET_KEYS = ("album", "model", "loras", "count", "shape", "prompt", "kind", "seconds")
+
+
+def _agent_set_keys(x):
+    """A set as the agent wrote it, with misspelled field names put right ("loaras", "lora", "Album" -> loras, album)."""
+    import difflib
+    out = {}
+    for k, v in dict(x).items():
+        key = str(k).strip().lower()
+        if key not in SET_KEYS:
+            key = "loras" if re.fullmatch(r"l[oa]{1,3}r[a]{0,2}s?|loras?_?list", key) else \
+                (difflib.get_close_matches(key, SET_KEYS, n=1, cutoff=0.8) or [key])[0]
+        if key not in out or k == key:
+            out[key] = v
+    if isinstance(out.get("loras"), (str, dict)):
+        out["loras"] = [out["loras"]]
+    return out
+
+
 PICKED_RE = re.compile(r"([\w.\-]+) [\d.]+ \[keywords: ([^\]]+)\]")
 
 
@@ -3029,7 +3048,7 @@ def _agent_fix_sets(sets, mode, drop_missing=False, picked=None):
     for n, x in enumerate(sets or [], 1):
         if not isinstance(x, dict):
             continue
-        x = dict(x)
+        x = _agent_set_keys(x)
         video = x.get("kind") == "video"
         models = _agent_models(mode, video)
         all_loras = [l for l in listing["loras"] if promptai.lora_in_mode(l, mode)]
@@ -3348,6 +3367,7 @@ def _run_agent(cid, opts):
                                                       for s in m["steps"]) + ")"
             msgs.append({"role": m["role"], "content": text})
         failed, done_calls, tried, bad = set(), set(), [], 0
+        dups = 0
         for _ in range(agent.MAX_STEPS):
             if AGENT_RUN[cid]["cancel"]:
                 raise RuntimeError("cancelled")
@@ -3384,6 +3404,11 @@ def _run_agent(cid, opts):
                 result, step["ok"] = {"error": str(e.detail)}, False
             except (promptai.PromptAIError, ValueError, TypeError, LookupError) as e:
                 result, step["ok"] = {"error": str(e)}, False
+            if not step["ok"] and "already has exactly these" in str(result.get("error", "")):
+                dups += 1
+                if dups >= 2 and any(good for good, _ in tried):  # it made the run, then keeps asking again
+                    reply["content"] = text or "Done."
+                    break
             if not step["ok"]:
                 if sig in failed:
                     result["error"] += " You already tried exactly this: change it, or reply to the owner and ask."

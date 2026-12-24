@@ -36,6 +36,13 @@ class Keywords(unittest.TestCase):
         it["loras"][0].pop("keywords")
         self.assertNotIn("keywords", app._wf_ideas(it)[0])
 
+    def test_misspelled_set_keys(self):
+        x = app._agent_set_keys({"loaras": [{"name": "pose-xl"}], "Album": "A", "modle": "m", "prompt": "p"})
+        self.assertEqual(x["loras"], [{"name": "pose-xl"}])
+        self.assertEqual((x["album"], x["model"]), ("A", "m"))
+        self.assertEqual(app._agent_set_keys({"lora": "pose-xl"})["loras"], ["pose-xl"])
+        self.assertEqual(app._agent_set_keys({"loras": [], "loaras": ["x"]})["loras"], [])  # the right key wins
+
 
 if __name__ == "__main__":
     unittest.main()
