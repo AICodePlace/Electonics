@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.horizontalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -172,7 +173,7 @@ fun InpaintScreen(vm: AppViewModel, name: String) {
                                     )
                                 }
                                 .pointerInput(source) {
-                                    androidx.compose.foundation.gestures.detectTapGestures { o ->
+                                    detectTapGestures { o: Offset ->
                                         strokes.add(MaskStroke(listOf(toPicture(o)), radius(), erase))
                                     }
                                 },
