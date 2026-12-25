@@ -391,6 +391,8 @@ class Backend:
             note = lambda t: job.update(progress=t)  # noqa: E731
             with TURNS.use("pictures", note=note):  # waits for a story or chat on the big chat model
                 _unload_chat_model(note)
+                if not video:
+                    _make_room_for_pictures(note)
                 if video:
                     _make_room_for_video(note)
                 LINK.wait_ready(job)
@@ -430,8 +432,9 @@ class Backend:
         try:
             if imggen.session_alive():
                 st = imggen.server_status()
-                # Any answer counts (also "generating" or "loading"): the VM is up and ours.
-                if not st.get("offline") and st.get("status") not in (None, "error"):
+                # Any answer counts (also "generating", "loading", or "error" after a model failed to load): the
+                # VM is up and ours, and it keeps costing units until it is stopped.
+                if not st.get("offline") and st.get("status") is not None:
                     self.remote, self.started_at = st, time.time()
                     self.gpu = self.gpu or gpu_from_name(st.get("gpu"))
                     self.last_activity = time.time()
@@ -1478,6 +1481,28 @@ def _big_loaded():
     return next((n for n, st in states.items() if (st or {}).get("state") in ON_GPU and _needs_whole_gpu(n)), None)
 
 
+def real_gpu(report):
+    """The card the VM reports is the one that counts: Colab sometimes gives a T4 when an L4 was asked for."""
+    real = gpu_from_name(report)
+    if real and B.gpu and real != B.gpu:
+        event("warn", "gpu", f"Colab gave a {real} instead of the {B.gpu} asked for: using it as a {real}.")
+        B.gpu = real
+    elif real and not B.gpu:
+        B.gpu = real
+
+
+def _make_room_for_pictures(note=None):
+    """On a T4 only the smallest prompt model fits beside a picture model: unload the other prompt models first
+    (the agent's bigger model loads again when it next thinks)."""
+    if str(B.gpu or "").upper() != "T4":
+        return
+    llms = {m["name"]: m for m in llm_view()}
+    small = min((m for m in llms.values() if m["role"] == "prompt"), key=lambda m: m.get("size_gb") or 99, default=None)
+    for n, m in llms.items():
+        if m["role"] == "prompt" and small and n != small["name"] and m["state"] in ON_GPU:
+            _stop_llm(n, note)
+
+
 def _make_room_for_video(note=None):
     """A video needs much more memory than a picture: stop big chat models that do not fit beside it."""
     cfg = _llm_cfg()
@@ -2265,6 +2290,7 @@ class VMLink:
                 self.warned = False
                 event("info", "colab", "The GPU answers again.")
             gpu_changes(B.remote, s["status"])
+            real_gpu(s["status"].get("gpu"))
             B.remote = s["status"]
             if s["status"].get("server_version") != VM_VERSION:
                 self.update_vm(f"version {s['status'].get('server_version')}")

@@ -385,6 +385,7 @@ The GPU must be on.
 |---|---|
 | **Can't connect** | Check the address (starts with `https://`) and the key in Settings. The server may be down: try `https://<your server>/api/health` in a browser; it should show `{"ok":true}`. |
 | **GPU won't start: "HTTP 503"** | Google has no free GPU of that type right now. Try another type or later. |
+| **Asked for an L4 but got a T4** | Colab sometimes gives a T4 when no L4 is free. Events says so, and the app then treats it as a T4: before a picture it unloads the bigger prompt model so the picture model fits. Pictures are slower; stop and start again later for an L4. |
 | **GPU won't start: out of units** | Buy compute units in your Colab account. |
 | **The first picture takes long** | The model loads first (1–3 min, longer the first time it downloads). Use Download to the VM next time. |
 | **"Waiting for the chat model to finish"** | A story or chat reply is being written on a big chat model; the picture starts by itself after. |
