@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.horizontalScroll
@@ -70,8 +71,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -140,11 +139,13 @@ fun InpaintScreen(vm: AppViewModel, name: String) {
         return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     }
 
-    Dialog(
-        onDismissRequest = { vm.inpaintFor = null },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).statusBarsPadding().navigationBarsPadding()) {
+    // A full-screen layer over the viewer, not a Dialog: some phones size a dialog window behind the
+    // navigation buttons, which hid the bottom of this screen (the button under the options).
+    androidx.activity.compose.BackHandler { vm.inpaintFor = null }
+    run {
+        Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .pointerInput(Unit) { detectTapGestures { } }  // taps never reach the viewer underneath
+            .statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.inpaintFor = null }) { Icon(Icons.Outlined.Close, "Close") }
                 Text("Inpaint", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))

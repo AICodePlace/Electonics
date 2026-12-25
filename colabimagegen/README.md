@@ -19,6 +19,8 @@ See [`backend/README.md`](backend/README.md).
 
 | doc | for |
 |---|---|
+| [`docs/TECHNICAL.md`](docs/TECHNICAL.md) | what it is, what you need, deploy on your own VM, the Colab CLI, how the parts talk, the code, building everything |
+| [`docs/APP_HELP.md`](docs/APP_HELP.md) | the user help for the Android app and the web app, screen by screen |
 | [`docs/GUIDE.md`](docs/GUIDE.md) | the complete guide: how it fits together, every tab, models and LoRAs, Prompt AI, Multi, stories, chat, configuration, examples |
 | [`docs/DEPLOY_AND_UPDATE.md`](docs/DEPLOY_AND_UPDATE.md) | install, update the server and the GPU code, publish the app, roll back, sell or share the setup |
 | [`docs/CHECKS.md`](docs/CHECKS.md) | the content checks: how they work, where they are, how to add more |

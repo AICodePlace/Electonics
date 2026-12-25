@@ -74,6 +74,11 @@ fun App(vm: AppViewModel) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.messages.collect { snack.showSnackbar(it) } }
 
+    if (vm.showModels && vm.client != null) {  // opened from Settings: drawn over it, Back returns there
+        BackHandler { vm.showModels = false }
+        ModelsScreen(vm, snack)
+        return
+    }
     if (vm.showSettings || vm.client == null) {
         BackHandler(enabled = vm.client != null) { vm.showSettings = false }
         SetupScreen(vm, snack)
@@ -87,11 +92,6 @@ fun App(vm: AppViewModel) {
     if (vm.showRules) {
         BackHandler { vm.showRules = false }
         RulesScreen(vm, snack)
-        return
-    }
-    if (vm.showModels) {
-        BackHandler { vm.showModels = false }
-        ModelsScreen(vm, snack)
         return
     }
     if (vm.showCatalog) {
