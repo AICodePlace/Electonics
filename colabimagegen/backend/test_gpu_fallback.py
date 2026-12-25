@@ -35,7 +35,7 @@ class Fallback(unittest.TestCase):
         self.addCleanup(lambda: (b.settings.clear(), b.settings.update(old[0]), setattr(b, "gpu", old[1]), setattr(b, "state", old[2])))
         b.settings.update(fallback=True, high_mem=False)
         b.stop_requested = False
-        with mock.patch.object(app.imggen, "session_alive", return_value=False), \
+        with mock.patch.object(app.imggen, "session_listed", return_value=False), \
                 mock.patch.object(app.imggen, "colab", side_effect=colab), \
                 mock.patch.object(app, "retry", side_effect=RuntimeError("stop here")):
             b._bring_up("G4")
@@ -49,11 +49,22 @@ class Fallback(unittest.TestCase):
         self.addCleanup(lambda: (b.settings.clear(), b.settings.update(old[0]), setattr(b, "gpu", old[1]), setattr(b, "state", old[2])))
         b.settings.update(fallback=True)
         b.stop_requested = False
-        with mock.patch.object(app.imggen, "session_alive", return_value=False), \
+        with mock.patch.object(app.imggen, "session_listed", return_value=False), \
                 mock.patch.object(app.imggen, "colab", return_value=SimpleNamespace(returncode=1, stdout="", stderr="Not logged in: run colab auth")) as c:
             b._bring_up("L4")
         self.assertEqual(c.call_count, 1)
         self.assertEqual(b.state, "error")
+
+
+class Listed(unittest.TestCase):
+    def test_slow_answer_is_not_yes(self):
+        with mock.patch.object(app.imggen, "colab", side_effect=app.imggen.ColabTimeout("slow")):
+            self.assertFalse(app.imggen.session_listed())
+        out = SimpleNamespace(returncode=0, stdout="[imggen] gpu-t4-s-x | Hardware: T4", stderr="")
+        with mock.patch.object(app.imggen, "colab", return_value=out):
+            self.assertTrue(app.imggen.session_listed())
+        with mock.patch.object(app.imggen, "colab", return_value=SimpleNamespace(returncode=0, stdout="", stderr="")):
+            self.assertFalse(app.imggen.session_listed())
 
 
 if __name__ == "__main__":

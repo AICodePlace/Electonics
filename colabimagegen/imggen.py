@@ -192,6 +192,19 @@ def session_alive():
         return True  # no answer is not proof it is gone; the next check decides
 
 
+def session_listed(tries=3):
+    """For a new start: is the session really on the account? `colab sessions` lists it ("[imggen] gpu-..."). Unlike
+    session_alive, a slow answer is not taken as yes: a session still being stopped must not be reused."""
+    for _ in range(tries):
+        try:
+            r = colab("sessions", capture=True, timeout=QUICK_TIMEOUT)
+        except ColabTimeout:
+            continue
+        if r.returncode == 0:
+            return f"[{SESSION}]" in (r.stdout or "")
+    return False
+
+
 def start_session(gpu=None):
     if session_alive():
         print(f"Session '{SESSION}' is already running.")

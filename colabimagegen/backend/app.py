@@ -255,16 +255,17 @@ class Backend:
             if join and not imggen.session_alive():
                 self.set("error", f"The session {imggen.SESSION} is not running any more.")
                 return
-            if not imggen.session_alive():
+            if not imggen.session_listed():  # not session_alive: a slow answer there counts as alive
                 high = bool(self.settings.get("high_mem"))
                 chain = fallback_chain(gpu, self.settings.get("fallback", True))
                 for n, g in enumerate(chain):
                     if self.stop_requested:
                         return
                     self.gpu = g
-                    self.set(message=f"Creating Colab session with {a_gpu(g)} GPU{' (high RAM)' if high else ''}...")
+                    self.set(message=f"Creating Colab session with {a_gpu(g)} GPU{' (high RAM)' if high else ''}..."
+                             + (" Colab can take a few minutes to hand out a big GPU." if g in ("A100", "A100-80", "G4") else ""))
                     r = imggen.colab("new", "-s", imggen.SESSION, *gpu_args(g, high), capture=True, timeout=900)
-                    if r.returncode == 0 or imggen.session_alive():
+                    if r.returncode == 0 or imggen.session_listed(1):
                         if g != gpu:
                             event("warn", "session", f"No {gpu} was free: started {a_gpu(g)} instead.")
                         break
