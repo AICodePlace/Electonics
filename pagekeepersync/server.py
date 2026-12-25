@@ -47,6 +47,8 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs, unquote, quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import utils.transport
+import utils.session
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$")
 _lock = threading.RLock()
 
