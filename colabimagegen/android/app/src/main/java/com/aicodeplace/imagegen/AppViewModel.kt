@@ -386,6 +386,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshState()
     }
 
+    // ------------------------------------------------------------ Models screen (Settings)
+    var showModels by mutableStateOf(false)
+    var modelsOverview by mutableStateOf<com.aicodeplace.imagegen.core.ModelsOverview?>(null)
+        private set
+    fun openModels() { showModels = true; refreshModels() }
+    fun refreshModels() = viewModelScope.launch { runCatching { modelsOverview = call { it.modelsOverview() } } }
+    fun modelAction(m: com.aicodeplace.imagegen.core.ModelRow, action: String) = viewModelScope.launch {
+        try {
+            modelsOverview = call { it.modelsAction(m.kind, m.name, action) }
+            say(when (action) { "download" -> "Downloading ${m.name}…"; "start" -> "Starting ${m.name}…"; else -> "Stopping ${m.name}…" })
+        } catch (e: Exception) { say(e.message ?: "That did not work") }
+    }
+
     // ------------------------------------------------------------ models & LoRAs (server catalog)
     var showCatalog by mutableStateOf(false)
     var catalog by mutableStateOf<Catalog?>(null)

@@ -85,7 +85,7 @@ Top bar:
 - the magnifier opens **Find models & LoRAs** (civitai.red, Civitai, Hugging Face);
 - the chip icon opens **GPU activity** (Events filtered to what the GPU did: starts, stops, models and LoRAs loaded or unloaded);
 - the bell opens **Events**;
-- the gear opens the server **Settings**.
+- the gear opens the server **Settings**; its **Models on the GPU** screen lists every model in four groups (Agent & Prompt AI, Chat / role play / stories, Video, Images) with its state (Running, Downloading, Downloaded, Not downloaded) and **Download**, **Start** and **Stop** buttons (`GET /api/models/overview`, `POST /api/models/action`). The app version (5.0.1) is at the bottom of Settings.
 
 ### Inpaint (redraw part of a picture)
 

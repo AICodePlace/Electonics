@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -59,6 +61,9 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 Text("They start and stop by themselves: pictures wait for a story or chat reply to finish, and the " +
                     "other way round.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.material3.OutlinedButton({ vm.openModels() }, Modifier.fillMaxWidth()) {
+                    IconLabel(Icons.Outlined.Memory, "Models on the GPU: download, start, stop")
+                }
                 LlmModelCard(vm, "Chat and story model", vm.llmsFor("chat"), vm.currentChatModel,
                     "Writes the chat replies and the stories. Uses the whole GPU while it is loaded.") { vm.selectChatModel(it) }
                 LlmModelCard(vm, "Prompt AI model", vm.llmsFor("prompt"), vm.currentPromptModel,
@@ -110,6 +115,11 @@ fun SetupScreen(vm: AppViewModel, snack: SnackbarHostState) {
             if (vm.client != null) {
                 TextButton(onClick = { vm.showSettings = false }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
             }
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val version = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() }
+            if (version != null) Text("ImageGen $version", style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.fillMaxWidth(),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
         SnackbarHost(snack, Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
     }

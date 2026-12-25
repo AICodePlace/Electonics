@@ -1769,7 +1769,7 @@ def llm_view(vm=None):
         out.append({"name": name, "role": m.get("role", "chat"), "title": m.get("title", ""),
                     "exclusive": _needs_whole_gpu(name, states, cfg=cfg), "size_gb": m.get("size_gb"),
                     "state": st.get("state", "off"), "progress": st.get("progress") or "",
-                    "error": st.get("error")})
+                    "error": st.get("error"), "downloaded": name in (vm.get("on_disk") or [])})
     return out
 
 
@@ -1859,6 +1859,94 @@ def _start_llm(name):
     event("info", "chat", f"Starting chat model {name}")
 
 
+@app.post("/api/llm/download", dependencies=[Depends(auth)])
+def llm_download(body: dict = Body(...)):
+    """{model} Puts a chat model on the GPU's disk without loading it, so a later start is quick."""
+    _need_gpu()
+    name = body["model"]
+    _llm_known(name)
+    _llm_mark(name, "downloading", "starting the download")
+    B.last_activity = time.time()
+
+    def go():
+        r = send_to_vm("POST", "/llm/pull", {"name": name}, "Downloading the chat model")
+        if r.get("state") == "error" or r.get("detail"):
+            _llm_mark(name, "error")
+            event("error", "chat", f"{name} did not download: {r.get('error') or r.get('detail')}")
+    background(go, f"Downloading {name}")
+    event("info", "gpu", f"Downloading chat model {name}")
+    return {"models": llm_view()}
+
+
+def _model_row(name, title, size_gb, state, progress="", error=None, downloaded=False, **extra):
+    return {"name": name, "title": title or "", "size_gb": size_gb, "state": state, "progress": progress or "",
+            "error": error, "downloaded": bool(downloaded), **extra}
+
+
+@app.get("/api/models/overview", dependencies=[Depends(auth)])
+def models_overview():
+    """Every model by what it is for, in this order: agent (and Prompt AI), chat (role play and stories), video,
+    images. state: off | queued | downloading | starting | loading | ready | error; downloaded: on the GPU's disk.
+    The apps' Models screen shows these with Download, Start and Stop (POST /api/models/action)."""
+    ready = B.state == "ready"
+    llms = llm_view() if ready else llm_view({})
+    remote = B.remote if ready else {}
+    disk, dls = set(remote.get("on_disk") or []), remote.get("downloads") or {}
+    loaded, status = remote.get("model"), str(remote.get("status") or "")
+    groups = {"agent": [], "chat": [], "video": [], "image": []}
+    for m in llms:
+        st = m["state"] if m["state"] in ("off", "starting", "downloading", "loading", "ready", "error") else "loading"
+        groups["agent" if m["role"] == "prompt" else "chat"].append(_model_row(
+            m["name"], m["title"], m["size_gb"], st, m["progress"], m["error"], m.get("downloaded") or st == "ready",
+            kind="llm", exclusive=m["exclusive"]))
+    for c in CATALOG.listing()["models"]:
+        name, key = c["name"], f"models/{c['name']}"
+        d = dls.get(key) or {}
+        if loaded == name:
+            st, prog = "ready", ""
+        elif status.startswith("loading") and name in status:
+            st, prog = "loading", status
+        elif d.get("state") in ("queued", "downloading"):
+            st = d["state"]
+            prog = f"downloading {d.get('done_mb') or 0} of {d['total_mb']} MB" if d.get("total_mb") else "downloading"
+        elif d.get("state") == "error":
+            st, prog = "error", ""
+        else:
+            st, prog = "off", ""
+        groups["video" if CATALOG.is_video_model(name) else "image"].append(_model_row(
+            name, c.get("title"), round(c["size_mb"] / 1024, 1) if c.get("size_mb") else None, st, prog,
+            d.get("error") if st == "error" else None, key in disk or loaded == name,
+            kind="picture", category=c.get("category") or "", arch=c.get("arch") or ""))
+    rank = {"ready": 0, "loading": 1, "starting": 1, "downloading": 2, "queued": 2, "error": 3}
+    for k in ("video", "image"):  # loaded first, then on the disk, then the rest by name
+        groups[k].sort(key=lambda r: (rank.get(r["state"], 4 if r["downloaded"] else 5), r["name"]))
+    return {"gpu": B.state, "groups": [{"id": k, "title": t, "models": groups[k]} for k, t in (
+        ("agent", "Agent & Prompt AI"), ("chat", "Chat, role play & stories"), ("video", "Video"), ("image", "Images"))]}
+
+
+@app.post("/api/models/action", dependencies=[Depends(auth)])
+def models_action(body: dict = Body(...)):
+    """{kind: llm | picture, name, action: download | start | stop} -> the new overview."""
+    kind, name, action = body.get("kind"), str(body.get("name") or ""), body.get("action")
+    if action not in ("download", "start", "stop"):
+        raise HTTPException(400, "action is download, start or stop.")
+    _need_gpu()
+    if kind == "llm":
+        {"download": llm_download, "start": llm_start, "stop": llm_stop}[action]({"model": name})
+    elif kind == "picture":
+        if not any(m["name"] == name for m in CATALOG.listing()["models"]):
+            raise HTTPException(400, f"Unknown model '{name}'.")
+        if action == "download":
+            start_downloads({"items": [{"kind": "models", "name": name}]})
+        elif action == "start":
+            load_model({"model": name})
+        elif B.remote.get("model") == name:
+            unload_image_model()
+    else:
+        raise HTTPException(400, "kind is llm or picture.")
+    return models_overview()
+
+
 @app.post("/api/llm/stop", dependencies=[Depends(auth)])
 def llm_stop(body: dict = Body(...)):
     """{model} Unload a chat model from the GPU. Returns at once."""
@@ -1929,7 +2017,7 @@ def gpu_changes(old, new):
     for n, m in (((new.get("llm") or {}).get("models")) or {}).items():
         st, was = (m or {}).get("state"), (om.get(n) or {}).get("state")
         if st != was and was and st in ("ready", "off", "error"):  # loading is told by "Starting chat model"
-            text = {"ready": "ready", "off": "stopped", "error": "failed"}[st]
+            text = "downloaded" if (st, was) == ("off", "downloading") else {"ready": "ready", "off": "stopped", "error": "failed"}[st]
             event("error" if st == "error" else "info", "gpu", f"Chat model {n} {text}")
 
 

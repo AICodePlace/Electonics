@@ -28,5 +28,18 @@ class GpuEvents(unittest.TestCase):
         self.assertTrue(app.EVENTS[-1]["gpu"])
 
 
+    def test_overview_off(self):
+        o = app.models_overview()
+        self.assertEqual([g["id"] for g in o["groups"]], ["agent", "chat", "video", "image"])
+        for g in o["groups"]:
+            for m in g["models"]:
+                self.assertEqual(m["state"], "off")
+
+    def test_download_event(self):
+        self.assertEqual(self.texts({"status": "ready", "llm": {"models": {"q": {"state": "downloading"}}}},
+                                    {"status": "ready", "llm": {"models": {"q": {"state": "off"}}}}),
+                         ["Chat model q downloaded"])
+
+
 if __name__ == "__main__":
     unittest.main()

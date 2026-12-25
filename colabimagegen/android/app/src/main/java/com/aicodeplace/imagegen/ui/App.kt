@@ -89,6 +89,11 @@ fun App(vm: AppViewModel) {
         RulesScreen(vm, snack)
         return
     }
+    if (vm.showModels) {
+        BackHandler { vm.showModels = false }
+        ModelsScreen(vm, snack)
+        return
+    }
     if (vm.showCatalog) {
         BackHandler { vm.showCatalog = false }
         CatalogScreen(vm, snack)

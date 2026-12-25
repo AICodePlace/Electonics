@@ -159,5 +159,13 @@ export const HELP: Record<string, { title: string; text: string[] }> = {
       "5. The picture's own model and LoRAs are used unless you pick another model. Make 1-4 results.",
       "The results are saved as new pictures; the original stays. Tap a result to inpaint it again. The mode's rules apply as in Create."
     ]
+  },
+  "MODELS": {
+    "title": "Models",
+    "text": [
+      "Every model, in four groups: Agent & Prompt AI, Chat (role play and stories), Video and Images. Tap a group's title to fold it; the search box finds a model by name.",
+      "Download puts a model on the GPU's disk without loading it, so it starts quickly later. Start loads it, Stop frees the GPU. Running, Downloaded and Not downloaded show where each one is.",
+      "Models also start and stop by themselves when a job needs them. A big chat model needs the whole GPU, so starting it unloads the picture model. The GPU must be on (GPU tab)."
+    ]
   }
 };

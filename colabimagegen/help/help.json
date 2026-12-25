@@ -87,7 +87,7 @@
     "text": [
       "Every picture and video, kept on your server. All, Photos, Videos and Favourites; albums, Today, Yesterday (made that day, from all albums) and the search box narrow the list; Best rated sorts by stars.",
       "Tap one to open the viewer. At the top: stars, heart, Save and Share. At the bottom: Animate (make a clip from it), Inpaint (redraw a part), Reuse (its settings in Create), Template, Story, Info and Delete.",
-      "Select several to delete them or put them in an album. Agent, Create and Prompt AI pictures start in no album. The Sort button (wand) files today\u2019s and yesterday\u2019s pictures into albums by your auto-album rules; Whole gallery in its result sorts everything."
+      "Select several to delete them or put them in an album. Agent, Create and Prompt AI pictures start in no album. The Sort button (wand) files today’s and yesterday’s pictures into albums by your auto-album rules; Whole gallery in its result sorts everything."
     ]
   },
   "LIBRARY": {
@@ -157,6 +157,14 @@
       "4. Only the masked area (on): the painted part and Padding pixels round it are cut out, drawn at full resolution (1024 px on SDXL) and blended back with a soft edge, so small details come out sharp. More padding gives the model more of the surroundings to match.",
       "5. The picture's own model and LoRAs are used unless you pick another model. Make 1-4 results.",
       "The results are saved as new pictures; the original stays. Tap a result to inpaint it again. The mode's rules apply as in Create."
+    ]
+  },
+  "MODELS": {
+    "title": "Models",
+    "text": [
+      "Every model, in four groups: Agent & Prompt AI, Chat (role play and stories), Video and Images. Tap a group's title to fold it; the search box finds a model by name.",
+      "Download puts a model on the GPU's disk without loading it, so it starts quickly later. Start loads it, Stop frees the GPU. Running, Downloaded and Not downloaded show where each one is.",
+      "Models also start and stop by themselves when a job needs them. A big chat model needs the whole GPU, so starting it unloads the picture model. The GPU must be on (GPU tab)."
     ]
   }
 }

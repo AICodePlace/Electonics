@@ -33,6 +33,7 @@ export function ModelsSettings() {
           until a story or chat reply is finished, and a chat or story waits until the pictures being made are done; then the right
           model is loaded and the other one unloaded. The first start in a GPU session also downloads the model (a few minutes).</p>
       </Card>
+      <Btn kind="outlined" icon={Cpu} full onClick={() => A.setPage("models")}>Models on the GPU: download, start, stop</Btn>
       <LlmModelCard title="Chat and story model" models={llms.filter((x) => x.role === "chat")} current={currentChatModel(st)}
         note="Writes the chat replies and the stories. Uses the whole GPU while it is loaded." onPick={A.selectChatModel} />
       <LlmModelCard title="Prompt AI model" models={llms.filter((m) => m.role === "prompt")} current={currentPromptModel(st)}
@@ -67,6 +68,7 @@ export function SetupScreen({ embedded }: { embedded?: boolean } = {}) {
       {client && <>
         {!embedded && <Btn kind="text" full onClick={() => A.setPage(null)}>Cancel</Btn>}
         <Btn kind="danger-outlined" icon={LogOut} full onClick={() => A.forget()}>Forget the key on this browser</Btn>
+        <p className="tiny muted" style={{ textAlign: "center" }}>ImageGen {__APP_VERSION__}</p>
       </>}
     </form>
   );

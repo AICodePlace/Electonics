@@ -405,3 +405,7 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .viewer-stars button.star { padding: 4px 1px; }
 .chat-page { flex: 1; }
 @media (max-width: 520px) { .topbar h1 { display: none; } }
+.models-group { display: flex; flex-direction: column; gap: 8px; }
+.models-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 2px; background: none; border: 0; color: inherit; cursor: pointer; text-align: left; }
+.card.model-row { display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 8px 6px 8px 14px; }
+.model-row .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }

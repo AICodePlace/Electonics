@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 11
+SERVER_VERSION = 12
 
 
 class Engine:
@@ -968,7 +968,57 @@ class ChatModels:
 
     def view(self):
         return {"models": {n: self.state(n) for n in CFG.get("llms", {})}, "exclusive": self.exclusive,
-                "vram_gb": self.vram()}
+                "vram_gb": self.vram(), "on_disk": self.on_disk()}
+
+    def on_disk(self):
+        """Names of the chat models already downloaded (Ollama's list, checked at most every 15 s)."""
+        t, names = getattr(self, "_disk", (0, []))
+        if time.time() - t > 15:
+            if self._ollama_up():  # no runtime yet (a new session): nothing has been downloaded
+                try:
+                    have = {x["name"] for x in requests.get(OLLAMA_URL + "/api/tags", timeout=5).json().get("models", [])}
+                    have |= {h.removesuffix(":latest") for h in have}
+                    names = [n for n, m in CFG.get("llms", {}).items() if m["source"] in have]
+                except Exception:
+                    pass  # keep the last list
+            else:
+                names = []
+            self._disk = (time.time(), names)
+        return names
+
+    def download(self, name):
+        """Puts a chat model on the VM's disk without loading it (the state goes back to off when done)."""
+        m = self.spec(name)
+        st = self.state(name)
+        if st["state"] in ("starting", "downloading", "loading", "ready"):
+            return st
+        st.update(state="downloading", progress="checking the download", error=None)
+
+        def go():
+            try:
+                self.ensure_server(st)
+                self._pull(m, st)
+                st.update(state="off", progress="", error=None)
+            except Exception as e:
+                traceback.print_exc()
+                st.update(state="error", progress="", error=str(e)[:300])
+            self._disk = (0, [])
+        threading.Thread(target=go, daemon=True).start()
+        return st
+
+    def _pull(self, m, st):
+        with self._req("POST", "/api/pull", {"model": m["source"], "stream": True}, stream=True, timeout=None) as r:
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                ev = json.loads(line)
+                if ev.get("error"):
+                    raise RuntimeError(ev["error"])
+                if ev.get("total"):
+                    st["progress"] = (f"downloading {int(ev.get('completed', 0) * 100 / ev['total'])}% "
+                                      f"of {ev['total'] / 1e9:.1f} GB")
+                else:
+                    st["progress"] = ev.get("status", "")
 
     @staticmethod
     def vram():
@@ -1073,19 +1123,8 @@ class ChatModels:
                     self.stop(n)
                 ENGINE.unload()
             st.update(state="downloading", progress="checking the download")
-            with self._req("POST", "/api/pull", {"model": m["source"], "stream": True}, stream=True,
-                           timeout=None) as r:
-                for line in r.iter_lines():
-                    if not line:
-                        continue
-                    ev = json.loads(line)
-                    if ev.get("error"):
-                        raise RuntimeError(ev["error"])
-                    if ev.get("total"):
-                        st["progress"] = (f"downloading {int(ev.get('completed', 0) * 100 / ev['total'])}% "
-                                          f"of {ev['total'] / 1e9:.1f} GB")
-                    else:
-                        st["progress"] = ev.get("status", "")
+            self._pull(m, st)
+            self._disk = (0, [])
             st.update(state="loading", progress="loading into the GPU")
             self._req("POST", "/api/generate", {"model": m["source"], "keep_alive": -1,
                                                 "options": self._options(m)}, timeout=1200)
@@ -1257,6 +1296,14 @@ def api_llm_start(body: dict = Body(...)):
         return {"state": "error", "error": "A LoRA is training on the GPU: wait for it or stop it first."}
     try:
         return LLM.start(body["name"])
+    except (ValueError, RuntimeError) as e:
+        return {"state": "error", "error": str(e)}
+
+
+@api.post("/llm/pull")
+def api_llm_pull(body: dict = Body(...)):
+    try:
+        return LLM.download(body["name"])
     except (ValueError, RuntimeError) as e:
         return {"state": "error", "error": str(e)}
 

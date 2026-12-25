@@ -197,6 +197,31 @@ data class CastMember(val id: String?, val name: String, val gender: String, val
 /** A Sort into albums: album -> pictures added, catch-all album -> taken out, pictures looked at, days (0: all). */
 data class SortResult(val added: Map<String, Int>, val moved: Map<String, Int>, val checked: Int, val days: Int)
 
+/** One model on the Models screen. kind: llm (agent, chat) | picture (video, images);
+ *  state: off | queued | downloading | starting | loading | ready | error; downloaded: on the GPU's disk. */
+data class ModelRow(val kind: String, val name: String, val title: String, val sizeGb: Double?, val state: String,
+                    val progress: String, val error: String?, val downloaded: Boolean, val category: String) {
+    val busy get() = state in listOf("queued", "downloading", "starting", "loading")
+    companion object {
+        fun parse(o: JSONObject) = ModelRow(o.optString("kind"), o.optString("name"), o.optString("title"),
+            if (o.isNull("size_gb")) null else o.optDouble("size_gb"), o.optString("state", "off"),
+            o.optString("progress"), if (o.isNull("error")) null else o.optString("error"), o.optBoolean("downloaded"),
+            o.optString("category"))
+    }
+}
+data class ModelGroup(val id: String, val title: String, val models: List<ModelRow>)
+data class ModelsOverview(val gpu: String, val groups: List<ModelGroup>) {
+    companion object {
+        fun parse(o: JSONObject): ModelsOverview {
+            val g = o.optJSONArray("groups") ?: JSONArray()
+            return ModelsOverview(o.optString("gpu"), (0 until g.length()).map { i ->
+                val x = g.getJSONObject(i); val m = x.optJSONArray("models") ?: JSONArray()
+                ModelGroup(x.optString("id"), x.optString("title"), (0 until m.length()).map { ModelRow.parse(m.getJSONObject(it)) })
+            })
+        }
+    }
+}
+
 data class PromptTemplate(val id: String?, val name: String, val kind: String, val mode: String, val prompt: String,
                           val slots: Map<String, List<String>> = emptyMap(), val negative: String? = null,
                           val model: String? = null, val loras: Map<String, Double> = emptyMap(),
@@ -1179,6 +1204,11 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun importChat(text: String) = SavedChatInfo.parse(request("POST", "/api/chats/import", JSONObject().put("text", text)))
     fun renameChat(id: String, title: String) = SavedChatInfo.parse(request("POST", "/api/chats/${enc(id)}", JSONObject().put("title", title)))
     fun deleteSavedChat(id: String) { request("DELETE", "/api/chats/${enc(id)}") }
+    /** Every model by use (agent, chat, video, images) with its state on the GPU. */
+    fun modelsOverview() = ModelsOverview.parse(request("GET", "/api/models/overview"))
+    /** action: download | start | stop. */
+    fun modelsAction(kind: String, name: String, action: String) = ModelsOverview.parse(request("POST", "/api/models/action",
+        JSONObject().put("kind", kind).put("name", name).put("action", action)))
     fun albums(): List<Album> = request("GET", "/api/albums").optJSONArray("albums")?.let { a ->
         (0 until a.length()).map { Album.parse(a.getJSONObject(it)) } } ?: emptyList()
     /** Sorts pictures into the albums of the owner's auto-album rules (days 2: today and yesterday; 0: the whole

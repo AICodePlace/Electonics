@@ -11,7 +11,7 @@ import {
 import { Character, STARTER, newId, systemPrompt } from "./characters";
 
 export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "LORAS" | "EVENTS";
-export type Page = null | "settings" | "search" | "rules" | "catalog";
+export type Page = null | "settings" | "search" | "rules" | "catalog" | "models";
 
 export interface Draft {
   prompt: string; negative: string | null; model: string | null; loras: Record<string, number>; size: string;

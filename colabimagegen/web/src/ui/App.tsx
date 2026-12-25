@@ -19,6 +19,7 @@ import { RulesScreen } from "./RulesScreen";
 import { Viewer } from "./Viewer";
 import { WorkflowScreen } from "./WorkflowScreen";
 import { AgentScreen } from "./AgentScreen";
+import { ModelsScreen } from "./ModelsScreen";
 
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "AI", Bot],
@@ -53,6 +54,7 @@ export function App() {
   if (page === "search") return <div className="app"><SearchScreen />{toasts}</div>;
   if (page === "rules") return <div className="app"><RulesScreen />{toasts}</div>;
   if (page === "catalog") return <div className="app"><CatalogScreen />{toasts}</div>;
+  if (page === "models") return <div className="app"><ModelsScreen />{toasts}</div>;
 
   const items = NAV;
   /** Where the Create icon goes: the last of Photo / Video / Multi (Multi only in God mode). */

@@ -216,6 +216,14 @@ const parseCatalog = (o: any): Catalog => ({ defaultModel: o.default_model ?? ""
   loras: (o.loras ?? []).map((x: any) => parseEntry("loras", x)) });
 
 /** gpu: what the GPU itself did (started, stopped, a model loaded or unloaded). */
+/** One model on the Models screen. kind: llm | picture; state: off | queued | downloading | starting | loading | ready | error. */
+export interface ModelRow { kind: string; name: string; title: string; sizeGb: number | null; state: string; progress: string; error: string | null; downloaded: boolean; category: string }
+export interface ModelsOverview { gpu: string; groups: { id: string; title: string; models: ModelRow[] }[] }
+const parseOverview = (o: any): ModelsOverview => ({
+  gpu: o.gpu ?? "", groups: (o.groups ?? []).map((g: any) => ({ id: g.id ?? "", title: g.title ?? "", models: (g.models ?? []).map((m: any) => ({
+    kind: m.kind ?? "", name: m.name ?? "", title: m.title ?? "", sizeGb: typeof m.size_gb === "number" ? m.size_gb : null, state: m.state ?? "off",
+    progress: m.progress ?? "", error: m.error ?? null, downloaded: !!m.downloaded, category: m.category ?? "" })) })),
+});
 export interface AppEvent { id: number; time: number; level: string; kind: string; text: string; gpu: boolean }
 export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; training: boolean }
 export interface ColabSessions { sessions: ColabSession[]; balance: number | null; ratePerHour: number | null }
@@ -443,6 +451,10 @@ export class ApiClient {
   }
 
   // -- LoRA training
+  /** Every model by use (agent, chat, video, images) with its state on the GPU. */
+  modelsOverview = async (): Promise<ModelsOverview> => parseOverview(await this.request("GET", "/api/models/overview"));
+  /** action: download | start | stop. */
+  modelsAction = async (kind: string, name: string, action: string) => parseOverview(await this.request("POST", "/api/models/action", { kind, name, action }));
   trains = async (): Promise<Train[]> => ((await this.request("GET", "/api/train")).trains ?? []).map(parseTrain);
   newTrain = async (f: TrainFields) => parseTrain(await this.request("POST", "/api/train", f));
   editTrain = async (id: string, f: TrainFields) => parseTrain(await this.request("PATCH", `/api/train/${enc(id)}`, f));
