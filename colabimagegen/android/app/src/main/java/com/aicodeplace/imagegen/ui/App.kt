@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Movie
@@ -116,7 +117,7 @@ fun App(vm: AppViewModel) {
                 },
                 actions = {
                     HelpButton(vm.tab.name)
-                    IconButton(onClick = { vm.showSearch = true }) { Icon(Icons.Outlined.Search, "Find models & LoRAs") }
+                    IconButton(onClick = { vm.manageView = "find"; vm.tab = Tab.MANAGE }) { Icon(Icons.Outlined.Search, "Find models & LoRAs") }
                     IconButton(onClick = { vm.eventsFilter = "gpu"; vm.tab = Tab.EVENTS }) {
                         Icon(Icons.Outlined.Memory, "GPU activity: starts, stops, model loads")
                     }
@@ -142,6 +143,7 @@ fun App(vm: AppViewModel) {
                     Triple(Tab.CHAT, "Chat", Icons.Outlined.Forum),
                     Triple(Tab.WORKFLOW, "Workflow", Icons.Outlined.AccountTree),
                     Triple(Tab.GALLERY, "Files", Icons.Outlined.FolderOpen),
+                    Triple(Tab.MANAGE, "Manage", Icons.Outlined.Tune),
                 )
                     .let { items -> items.map { it to (items.size < 8) } }.forEach { (item, labels) ->
                     val (t, label, icon) = item
@@ -178,6 +180,7 @@ fun App(vm: AppViewModel) {
                 Tab.WORKFLOW -> WorkflowScreen(vm)
                 Tab.GALLERY, Tab.LIBRARY, Tab.CAST, Tab.LORAS -> FilesScreen(vm)
                 Tab.EVENTS -> EventsScreen(vm)
+                Tab.MANAGE -> ManageScreen(vm, snack)
             }
         }
     }

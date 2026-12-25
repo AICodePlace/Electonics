@@ -13,6 +13,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
+import com.aicodeplace.imagegen.core.ManagedLlm
 import com.aicodeplace.imagegen.core.Album
 import com.aicodeplace.imagegen.core.SavedChatInfo
 import com.aicodeplace.imagegen.core.ApiClient
@@ -58,7 +59,7 @@ import java.net.URI
 /** Saves that must finish even when the app's screen is closed. */
 private val WF_SCOPE = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
-enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, AGENT, GALLERY, LIBRARY, CAST, LORAS, EVENTS }
+enum class Tab { SESSION, CREATE, VIDEO, PROMPT_AI, MULTI, STORY, CHAT, WORKFLOW, AGENT, GALLERY, LIBRARY, CAST, LORAS, EVENTS, MANAGE }
 
 /** What the user is writing on the Video screen. Null fields mean "server default". */
 data class VideoDraft(
@@ -865,6 +866,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoStop(minutes: Double) = action { state = call { it.setAutoStop(minutes) } }
     fun setStartWith(what: String) = action { state = call { it.setStartWith(what) } }
+    // Manage tab: which view is open (models, loras, chat, find), and the chat models with removed ones.
+    var manageView by mutableStateOf("models")
+    var managedLlms by mutableStateOf<List<ManagedLlm>?>(null)
+    fun loadManagedLlms() = action { managedLlms = call { it.llmManage() } }
+    fun editLlm(name: String, title: String? = null, removed: Boolean? = null) = action {
+        managedLlms = call { it.llmEdit(name, title, removed) }
+        say(when (removed) { true -> "Removed $name"; false -> "$name is back"; null -> "Saved" })
+        refreshState()
+    }
+
     fun setGpuSettings(highMem: Boolean? = null, fallback: Boolean? = null) =
         action { state = call { it.setGpuSettings(highMem, fallback) } }
     fun unloadModel() = action {

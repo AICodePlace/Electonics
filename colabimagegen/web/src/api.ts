@@ -224,6 +224,9 @@ const parseOverview = (o: any): ModelsOverview => ({
     kind: m.kind ?? "", name: m.name ?? "", title: m.title ?? "", sizeGb: typeof m.size_gb === "number" ? m.size_gb : null, state: m.state ?? "off",
     progress: m.progress ?? "", error: m.error ?? null, downloaded: !!m.downloaded, category: m.category ?? "" })) })),
 });
+export interface LlmManaged { name: string; role: string; title: string; sizeGb: number | null; source: string; removed: boolean }
+const parseManaged = (o: any): LlmManaged[] => (o?.models ?? []).map((m: any) => ({ name: String(m.name), role: String(m.role ?? "chat"),
+  title: String(m.title ?? ""), sizeGb: m.size_gb == null ? null : +m.size_gb, source: String(m.source ?? ""), removed: m.removed === true }));
 export type EditOp = "upscale" | "fix" | "vary" | "outpaint" | "pose";
 export interface AppEvent { id: number; time: number; level: string; kind: string; text: string; gpu: boolean }
 export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; training: boolean }
@@ -503,6 +506,10 @@ export class ApiClient {
     (await this.request("POST", "/api/inpaint", { image: p.image, mask: p.mask, prompt: p.prompt, negative_prompt: p.negativePrompt || undefined,
       strength: p.strength, only_masked: p.onlyMasked, padding: p.padding, count: p.count, model: p.model || undefined,
       loras: p.loras, seed: p.seed ?? undefined, mode: p.mode })).job as string;
+  /** Every chat model, also removed ones (Manage → Chat models). */
+  llmManage = async (): Promise<LlmManaged[]> => parseManaged(await this.request("GET", "/api/llm/manage"));
+  /** {title?: "" for the original, removed?: bool}: back comes the whole list. */
+  llmEdit = async (name: string, b: { title?: string; removed?: boolean }) => parseManaged(await this.request("PUT", `/api/llm/manage/${enc(name)}`, b));
   /** The picture tools (POST /api/edit): body {op, image, ...}; a job like generate's. */
   edit = async (body: Record<string, unknown>) => (await this.request("POST", "/api/edit", body)).job as string;
   jobs = async (): Promise<[string, string, Job][]> =>

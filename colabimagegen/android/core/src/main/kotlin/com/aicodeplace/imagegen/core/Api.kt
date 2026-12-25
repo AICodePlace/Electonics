@@ -326,6 +326,19 @@ fun manualSource(site: String, input: String, lora: Boolean): Result<String> {
 }
 
 /** A chat model on the server: "chat" (roleplay) or "prompt" (Prompt AI), and its state on the GPU. */
+/** A chat model on the Manage tab, with whether the owner removed it. */
+data class ManagedLlm(val name: String, val role: String, val title: String, val sizeGb: Double?, val source: String, val removed: Boolean) {
+    companion object {
+        fun list(o: JSONObject): List<ManagedLlm> {
+            val a = o.optJSONArray("models") ?: return emptyList()
+            return (0 until a.length()).map { i -> a.getJSONObject(i).let { m ->
+                ManagedLlm(m.optString("name"), m.optString("role", "chat"), m.optString("title"),
+                    if (m.isNull("size_gb")) null else m.optDouble("size_gb"), m.optString("source"), m.optBoolean("removed"))
+            } }
+        }
+    }
+}
+
 data class LlmModel(
     val name: String, val role: String, val title: String, val exclusive: Boolean, val sizeGb: Double?,
     val state: String, val progress: String, val error: String?,
@@ -952,6 +965,12 @@ class ApiClient(baseUrl: String, private val key: String) {
 
     // -- chat models
     fun llms(): List<LlmModel> = LlmModel.list(request("GET", "/api/llm").optJSONArray("models"))
+    /** Every chat model, also removed ones (Manage → Chat models). */
+    fun llmManage(): List<ManagedLlm> = ManagedLlm.list(request("GET", "/api/llm/manage"))
+    /** [title]: "" for the original text; [removed]: true leaves it out of every list. Back comes the whole list. */
+    fun llmEdit(name: String, title: String? = null, removed: Boolean? = null): List<ManagedLlm> =
+        ManagedLlm.list(request("PUT", "/api/llm/manage/${enc(name)}",
+            JSONObject().apply { title?.let { put("title", it) }; removed?.let { put("removed", it) } }))
     fun startLlm(name: String): List<LlmModel> =
         LlmModel.list(request("POST", "/api/llm/start", JSONObject().put("model", name)).optJSONArray("models"))
     fun stopLlm(name: String): List<LlmModel> =

@@ -59,12 +59,12 @@ The key is kept on the device. On the web, **Remember the key on this browser** 
 - the **mode** (Sex, BDSM, Hentai, PixG, Gore, God): tap it to change. The mode decides which models and LoRAs are
   listed, which rules apply, what Prompt AI writes, and the colours.
 - the **status dot**: green = GPU ready, yellow = starting or busy, grey = off, red = a problem.
-- **magnifier**: Find models & LoRAs.
+- **magnifier**: Find models & LoRAs (opens Manage → Find).
 - **chip**: GPU activity (what the GPU did).
 - **bell**: Events. The number counts problems you haven't seen.
 - **gear**: Settings.
 
-**Bottom bar** (six buttons):
+**Bottom bar** (seven buttons):
 
 | button | holds |
 |---|---|
@@ -74,6 +74,7 @@ The key is kept on the device. On the web, **Remember the key on this browser** 
 | **Chat** | Chat, Role play, Story |
 | **Workflow** | Workflow lists and Tasks |
 | **Files** | Gallery, Stories, Cast, LoRAs |
+| **Manage** | Picture models, LoRAs, Chat models, Find |
 
 A button with several views opens the one you used last; switch between them at the top of the screen.
 
@@ -244,6 +245,17 @@ Your characters: name, age (21 or over), looks, personality, clothing style. Use
 Every LoRA in the catalog for the current mode (or every mode), with search and a family filter. Each card shows its
 family, its keywords, a button to its Civitai page and that page's sample pictures.
 
+### Manage (bottom bar)
+Everything the server knows, in one tab; the chips on top switch the view:
+- **Picture models**: the checkpoints, with search. The star sets the default; edit changes keywords, the default
+  weight or the mode it shows in; the bin removes it. **Add from Civitai** and **Add by hand** are on the same view.
+- **LoRAs**: the same for LoRAs (search by name or trigger word).
+- **Chat models**: the models for chat, role play, stories, the agent and Prompt AI. **Edit** changes the description
+  shown with one. **Remove** leaves it out of every list and stops it if it's on the GPU; it then shows under
+  **Removed**, where **Put back** brings it back. The last model of a kind can't be removed. **Models on the GPU**
+  opens the screen that downloads, starts and stops them.
+- **Find**: search civitai.red, Civitai and Hugging Face and add what you pick (the same as the magnifier).
+
 ## 11. The viewer and the picture tools
 
 **Top:** close, the **stars** (rate 1–5), **♥** (favourite), **Save** (to the phone's Pictures, or a download on the
@@ -310,7 +322,7 @@ For Fix, Vary, Outpaint and Pose the picture's own **model** and **LoRAs** are u
 ## 12. Top bar: Find, GPU activity, Events, Settings
 
 ### Find models & LoRAs (magnifier)
-Searches civitai.red, Civitai and Hugging Face with your tokens. Pick a result and a version, then **add** it to the
+Opens Manage → Find. Searches civitai.red, Civitai and Hugging Face with your tokens. Pick a result and a version, then **add** it to the
 catalog with the mode it belongs to; the type, base model and keywords are read for you.
 
 ### GPU activity (chip)

@@ -410,3 +410,7 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .card.model-row { display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 8px 6px 8px 14px; }
 .model-row .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
 .viewer-bar .small-action { flex: none; min-width: 64px; }
+.manage-switch { padding-bottom: 0; }
+.manage-switch .chips { flex-wrap: wrap; }
+.model-line { padding: 6px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.15)); }
+.model-line:last-child { border-bottom: none; }

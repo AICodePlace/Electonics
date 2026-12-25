@@ -73,15 +73,17 @@ import com.aicodeplace.imagegen.core.isVideoArch
 /** The server's models and LoRAs: add from Civitai or by link, remove, set default, tokens. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
+/** [embedded]: the body of the Manage tab (no top bar); [show]: "all", "models" or "loras". */
+fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState, embedded: Boolean = false, show: String = "all") {
     var civitai by remember { mutableStateOf(false) }
     var byLink by remember { mutableStateOf(false) }
     var tokenFor by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<CatalogEntry?>(null) }
     var loraQuery by remember { mutableStateOf("") }
-    val cat = vm.catalog
 
-    Scaffold(
+    val body: @Composable (Modifier) -> Unit = { mod -> CatalogList(vm, mod, show, loraQuery, { loraQuery = it },
+        { civitai = true }, { byLink = true }, { tokenFor = it }, { deleting = it }) }
+    if (embedded) body(Modifier.fillMaxSize()) else Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Models & LoRAs") },
@@ -92,46 +94,7 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
             )
         },
         snackbarHost = { SnackbarHost(snack) },
-    ) { pad ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                SectionCard("Download tokens", icon = Icons.Outlined.Key) {
-                    TokenRow("Civitai", vm.tokens["civitai_token"] == true,
-                        "Needed for many Civitai downloads.") { tokenFor = "civitai" }
-                    TokenRow("civitai.red", vm.tokens["civitai_red_token"] == true,
-                        "Civitai's adult site. Optional: the Civitai key is used if not set.") { tokenFor = "civitai_red" }
-                    TokenRow("Hugging Face", vm.tokens["hf_token"] == true,
-                        "Only for gated Hugging Face models.") { tokenFor = "hf" }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ vm.civitaiPreview = null; civitai = true }, Modifier.weight(1f)) { IconLabel(Icons.Outlined.Add, "Add from Civitai") }
-                    OutlinedButton({ byLink = true }, Modifier.weight(1f)) { IconLabel(Icons.Outlined.Edit, "Add by hand") }
-                }
-            }
-            if (cat == null) {
-                item { CircularProgressIndicator(Modifier.padding(24.dp)) }
-            } else {
-                item { Text("Models", style = MaterialTheme.typography.titleMedium) }
-                items(cat.models, key = { "m/" + it.name }) { e ->
-                    EntryCard(e, isDefault = e.name == cat.defaultModel, vm = vm, onDelete = { deleting = e })
-                }
-                item { Text("LoRAs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-                if (cat.loras.isEmpty()) item { Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                val shownLoras = cat.loras.filter { loraMatches(it.name, it.triggerWords, loraQuery) }
-                if (cat.loras.isNotEmpty()) item { LoraSearch(loraQuery, { loraQuery = it }, shownLoras.size, cat.loras.size) }
-                items(shownLoras, key = { "l/" + it.name }) { e ->
-                    EntryCard(e, isDefault = false, vm = vm, onDelete = { deleting = e })
-                }
-            }
-            item { Spacer(Modifier.padding(24.dp)) }
-        }
-    }
+    ) { pad -> body(Modifier.fillMaxSize().padding(pad)) }
 
     if (civitai) CivitaiDialog(vm) { civitai = false }
     if (byLink) ManualAddDialog(vm) { byLink = false }
@@ -150,6 +113,57 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState) {
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CatalogList(vm: AppViewModel, mod: Modifier, show: String, query: String, onQuery: (String) -> Unit,
+                        onCivitai: () -> Unit, onByLink: () -> Unit, onToken: (String) -> Unit, onDelete: (CatalogEntry) -> Unit) {
+    val cat = vm.catalog
+        LazyColumn(
+            mod,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (show == "all") item {
+                SectionCard("Download tokens", icon = Icons.Outlined.Key) {
+                    TokenRow("Civitai", vm.tokens["civitai_token"] == true,
+                        "Needed for many Civitai downloads.") { onToken("civitai") }
+                    TokenRow("civitai.red", vm.tokens["civitai_red_token"] == true,
+                        "Civitai's adult site. Optional: the Civitai key is used if not set.") { onToken("civitai_red") }
+                    TokenRow("Hugging Face", vm.tokens["hf_token"] == true,
+                        "Only for gated Hugging Face models.") { onToken("hf") }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({ vm.civitaiPreview = null; onCivitai() }, Modifier.weight(1f)) { IconLabel(Icons.Outlined.Add, "Add from Civitai") }
+                    OutlinedButton({ onByLink() }, Modifier.weight(1f)) { IconLabel(Icons.Outlined.Edit, "Add by hand") }
+                }
+            }
+            if (cat == null) {
+                item { CircularProgressIndicator(Modifier.padding(24.dp)) }
+            } else {
+                if (show != "loras") {
+                    val shownModels = if (show == "models") cat.models.filter { loraMatches(it.name, it.triggerWords, query) } else cat.models
+                    item { Text(if (show == "models") "Models (${cat.models.size})" else "Models", style = MaterialTheme.typography.titleMedium) }
+                    if (show == "models") item { LoraSearch(query, onQuery, shownModels.size, cat.models.size) }
+                    items(shownModels, key = { "m/" + it.name }) { e ->
+                        EntryCard(e, isDefault = e.name == cat.defaultModel, vm = vm, onDelete = { onDelete(e) })
+                    }
+                }
+                if (show != "models") {
+                    item { Text(if (show == "loras") "LoRAs (${cat.loras.size})" else "LoRAs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
+                    if (cat.loras.isEmpty()) item { Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    val shownLoras = cat.loras.filter { loraMatches(it.name, it.triggerWords, query) }
+                    if (cat.loras.isNotEmpty()) item { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size) }
+                    items(shownLoras, key = { "l/" + it.name }) { e ->
+                        EntryCard(e, isDefault = false, vm = vm, onDelete = { onDelete(e) })
+                    }
+                }
+            }
+            item { Spacer(Modifier.padding(24.dp)) }
+        }
 }
 
 @Composable

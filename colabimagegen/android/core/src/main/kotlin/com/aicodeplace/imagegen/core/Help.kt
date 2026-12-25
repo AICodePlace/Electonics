@@ -83,6 +83,13 @@ val HELP: Map<String, HelpTopic> = mapOf(
         "The number on the bell counts problems you haven't seen yet.",
         "GPU (the chip icon next to the bell) shows only what the GPU did: started, stopped, picture and chat models and LoRAs loaded or unloaded.",
     )),
+    "MANAGE" to HelpTopic("Manage", listOf(
+        "Everything the server knows, in one tab (the last button of the bottom bar). The chips on top switch the view.",
+        "Picture models: the checkpoints. Search by name, set the default (the star), change keywords, the default weight or where it shows, or remove one. Add from Civitai or by hand from the same view.",
+        "LoRAs: the same for LoRAs: search by name or trigger word, edit, remove.",
+        "Chat models: the models for chat, role play, stories, the agent and Prompt AI. Edit changes the description shown with one. Remove leaves it out of every list (and stops it if it's on the GPU); it then shows under Removed, where Put back brings it back. The last model of a kind can't be removed. 'Models on the GPU' opens the screen that downloads, starts and stops them.",
+        "Find: search civitai.red, Civitai or Hugging Face for LoRAs and checkpoints and add them, the same as the magnifier at the top, which now opens this view.",
+    )),
     "SEARCH" to HelpTopic("Find models & LoRAs", listOf(
         "Searches civitai.red, Civitai and Hugging Face with your tokens, so every NSFW level shows.",
         "Pick a result and a version, then add it to the catalog with the mode (category) it belongs to. The type, base model and keywords are read for you.",

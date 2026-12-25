@@ -21,7 +21,7 @@ export function KeywordsField({ value, onChange }: { value: string; onChange: (v
 }
 
 /** The server's models and LoRAs: add from Civitai or by hand, remove, set default, tokens. */
-export function CatalogScreen() {
+export function CatalogScreen({ embedded = false, show = "all" }: { embedded?: boolean; show?: "all" | "models" | "loras" } = {}) {
   const cat = useApp((x) => x.catalog);
   const tokens = useApp((x) => x.tokens);
   const [civitai, setCivitai] = useState(false);
@@ -31,27 +31,32 @@ export function CatalogScreen() {
   const [q, setQ] = useState("");
   return (
     <>
-      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Models & LoRAs</h1><HelpButton topic="CATALOG" /></div>
-      <div className="content"><div className="page">
-        <Card title="Download tokens" icon={KeyRound}>
+      {!embedded && <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Models & LoRAs</h1><HelpButton topic="CATALOG" /></div>}
+      <Wrap embedded={embedded}>
+        {show === "all" && <Card title="Download tokens" icon={KeyRound}>
           <TokenRow label="Civitai" set={tokens.civitai_token} hint="Needed for many Civitai downloads." onEdit={() => setTokenFor("civitai")} />
           <TokenRow label="civitai.red" set={tokens.civitai_red_token} hint="Civitai's adult site. Optional: the Civitai key is used if not set." onEdit={() => setTokenFor("civitai_red")} />
           <TokenRow label="Hugging Face" set={tokens.hf_token} hint="Only for gated Hugging Face models." onEdit={() => setTokenFor("hf")} />
-        </Card>
+        </Card>}
         <div className="row even">
           <Btn icon={Plus} onClick={() => { A.setCivitaiPreview(null); setCivitai(true); }}>Add from Civitai</Btn>
           <Btn kind="outlined" icon={Pencil} onClick={() => setByLink(true)}>Add by hand</Btn>
         </div>
         {!cat ? <Spinner size={32} /> : <>
-          <h3 className="title-m">Models</h3>
-          {cat.models.map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} />)}
-          <h3 className="title-m" style={{ marginTop: 8 }}>LoRAs</h3>
-          {!cat.loras.length && <p className="muted">None yet.</p>}
-          {cat.loras.length > 0 && <LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} />}
-          {searchLoras(cat.loras, q).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} />)}
+          {show !== "loras" && <>
+            <h3 className="title-m">Models{show === "models" ? ` (${cat.models.length})` : ""}</h3>
+            {show === "models" && <LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.models, q).length} total={cat.models.length} />}
+            {(show === "models" ? searchLoras(cat.models, q) : cat.models).map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} />)}
+          </>}
+          {show !== "models" && <>
+            <h3 className="title-m" style={{ marginTop: 8 }}>LoRAs{show === "loras" ? ` (${cat.loras.length})` : ""}</h3>
+            {!cat.loras.length && <p className="muted">None yet.</p>}
+            {cat.loras.length > 0 && <LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} />}
+            {searchLoras(cat.loras, q).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} />)}
+          </>}
         </>}
         <div style={{ height: 24 }} />
-      </div></div>
+      </Wrap>
       {civitai && <CivitaiDialog onClose={() => setCivitai(false)} />}
       {byLink && <ManualAddDialog onClose={() => setByLink(false)} />}
       {tokenFor && <TokenDialog which={tokenFor} onClose={() => setTokenFor(null)} />}
@@ -63,6 +68,11 @@ export function CatalogScreen() {
       )}
     </>
   );
+}
+
+/** A page of its own (with its scroll area), or the body of a tab that already has one. */
+export function Wrap({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
+  return embedded ? <div className="page">{children}</div> : <div className="content"><div className="page">{children}</div></div>;
 }
 
 function TokenRow({ label, set, hint, onEdit }: { label: string; set?: boolean; hint: string; onEdit: () => void }) {

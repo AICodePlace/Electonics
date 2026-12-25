@@ -73,9 +73,11 @@ private fun nameFor(item: SearchItem, family: String?): String {
 /** Find LoRAs and checkpoints on civitai.red, Civitai or Hugging Face and add them to a group's catalog. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
+/** [embedded]: the Find view of the Manage tab (no top bar of its own). */
+fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState, embedded: Boolean = false) {
     var group by remember { mutableStateOf(defaultCategory(vm.mode)) }
-    Scaffold(
+    val body: @Composable (Modifier) -> Unit = { mod -> SearchList(vm, mod, group) { group = it } }
+    if (embedded) body(Modifier.fillMaxSize()) else Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Find models & LoRAs") },
@@ -86,9 +88,14 @@ fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
             )
         },
         snackbarHost = { SnackbarHost(snack) },
-    ) { pad ->
+    ) { pad -> body(Modifier.fillMaxSize().padding(pad)) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchList(vm: AppViewModel, mod: Modifier, group: String, onGroup: (String) -> Unit) {
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad),
+            mod,
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -107,7 +114,7 @@ fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
                         FilterChip(vm.searchKind == "loras", { vm.searchKind = "loras" }, label = { Text("LoRAs") })
                         FilterChip(vm.searchKind == "models", { vm.searchKind = "models" }, label = { Text("Checkpoints") })
                     }
-                    CategoryChips(group) { group = it }
+                    CategoryChips(group, onGroup)
                     Button({ vm.search() }, Modifier.fillMaxWidth(), enabled = !vm.searching) {
                         if (vm.searching) CircularProgressIndicator(Modifier.width(18.dp), strokeWidth = 2.dp) else IconLabel(Icons.Outlined.Search, "Search")
                     }
@@ -132,7 +139,6 @@ fun SearchScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 }
             }
         }
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

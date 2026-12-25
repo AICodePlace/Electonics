@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Bot, BookOpen, Cpu, Drama, MessageCircle, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
+import { SlidersHorizontal, Bell, Bot, BookOpen, Cpu, Drama, MessageCircle, Check, ChevronDown, FolderOpen, Lightbulb, MessagesSquare, Search, Settings, Sparkles, Workflow, Zap } from "lucide-react";
 import { useApp, A, Tab } from "../store";
 import { MODES, ServerState, modeLabel, noStories } from "../api";
 import { HelpButton, IconBtn } from "./common";
@@ -20,10 +20,12 @@ import { Viewer } from "./Viewer";
 import { WorkflowScreen } from "./WorkflowScreen";
 import { AgentScreen } from "./AgentScreen";
 import { ModelsScreen } from "./ModelsScreen";
+import { ManageScreen } from "./ManageScreen";
 
 const NAV: [Tab, string, typeof Zap][] = [
   ["SESSION", "GPU", Zap], ["CREATE", "Create", Sparkles], ["PROMPT_AI", "AI", Bot],
   ["CHAT", "Chat", MessagesSquare], ["WORKFLOW", "Workflow", Workflow], ["GALLERY", "Files", FolderOpen],
+  ["MANAGE", "Manage", SlidersHorizontal],
 ];
 
 export function App() {
@@ -67,7 +69,7 @@ export function App() {
         <StatusPill s={state} offline={connError != null} />
         <span className="grow" />
         <HelpButton topic={tab} />
-        <IconBtn icon={Search} label="Find models & LoRAs" onClick={() => A.setPage("search")} />
+        <IconBtn icon={Search} label="Find models & LoRAs" onClick={() => { localStorage.setItem("manage_view", "find"); useApp.setState({ manageView: "find" }); A.setTab("MANAGE"); }} />
         <IconBtn icon={Cpu} label="GPU activity: starts, stops, model loads" onClick={() => { useApp.setState({ eventsFilter: "gpu" }); A.setTab("EVENTS"); }} />
         <span style={{ position: "relative" }}>
           <IconBtn icon={Bell} label="Events" onClick={() => { useApp.setState({ eventsFilter: "all" }); A.setTab("EVENTS"); }} />
@@ -85,6 +87,7 @@ export function App() {
         {tab === "WORKFLOW" && <WorkflowScreen />}
         {(tab === "GALLERY" || tab === "LIBRARY" || tab === "CAST" || tab === "LORAS") && <FilesScreen />}
         {tab === "EVENTS" && <EventsScreen />}
+        {tab === "MANAGE" && <ManageScreen />}
       </main>
       <nav className={"bottom-nav" + (items.length >= 8 ? " many" : "")}>
         {items.map(([t, label, Icon]) => (

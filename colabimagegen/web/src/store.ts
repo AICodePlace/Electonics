@@ -10,7 +10,7 @@ import {
 } from "./api";
 import { Character, STARTER, newId, systemPrompt } from "./characters";
 
-export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "LORAS" | "EVENTS";
+export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "LORAS" | "EVENTS" | "MANAGE";
 export type Page = null | "settings" | "search" | "rules" | "catalog" | "models";
 
 export interface Draft {
@@ -51,6 +51,8 @@ interface S {
   gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; gallerySort: string; galleryQuery: string; galleryAlbum: string; albums: Album[]; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number; eventsFilter: "all" | "gpu" | "problems";
+  /** Manage tab: which view is open. */
+  manageView: "models" | "loras" | "chat" | "find";
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
   catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null;
   multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
@@ -87,7 +89,7 @@ export const useApp = create<S>(() => ({
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
   gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), gallerySort: load("gallery_sort", "new"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
-  events: [], unseenProblems: 0, lastEventId: -1, eventsFilter: "all",
+  events: [], unseenProblems: 0, lastEventId: -1, eventsFilter: "all", manageView: ((typeof localStorage !== "undefined" && localStorage.getItem("manage_view")) || "models") as "models" | "loras" | "chat" | "find",
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
   multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],
@@ -166,7 +168,7 @@ export const A = {
     const v = load<string>("files_view", "GALLERY");
     A.setTab(v === "CAST" ? "CAST" : v === "LORAS" ? "LORAS" : !noStories(get().mode) && v === "LIBRARY" ? "LIBRARY" : "GALLERY");
   },
-  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST" || t === "LORAS") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "LORAS") A.refreshCatalog(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "GALLERY") { if (!get().gallery.length) A.refreshGallery(); else A.loadAlbums(); } if (t === "LIBRARY") A.refreshStories(); },
+  setTab(t: Tab) { set({ tab: t }); if (t === "GALLERY" || t === "LIBRARY" || t === "CAST" || t === "LORAS") save("files_view", t); if (t === "CAST") A.loadExtras(); if (t === "LORAS") A.refreshCatalog(); if (t === "EVENTS") set({ unseenProblems: 0 }); if (t === "MANAGE") A.refreshCatalog(); if (t === "GALLERY") { if (!get().gallery.length) A.refreshGallery(); else A.loadAlbums(); } if (t === "LIBRARY") A.refreshStories(); },
   setPage(p: Page) { set({ page: p }); },
   selectMode(m: string) {
     if (!(MODES as readonly string[]).includes(m) || m === get().mode) return;

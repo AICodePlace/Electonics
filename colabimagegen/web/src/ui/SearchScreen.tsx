@@ -3,7 +3,7 @@ import { ArrowLeft, ChevronDown, ExternalLink, Search } from "lucide-react";
 import { useApp, A } from "../store";
 import { SearchItem, familyLabel, modeLabel } from "../api";
 import { Btn, Card, Chip, Chips, Field, HelpButton, IconBtn, Spinner } from "./common";
-import { CategoryChips, KeywordsField, defaultCategory } from "./CatalogScreen";
+import { CategoryChips, KeywordsField, Wrap, defaultCategory } from "./CatalogScreen";
 
 const SOURCES: [string, string][] = [["civitai_red", "civitai.red"], ["civitai", "Civitai"], ["hf", "Hugging Face"]];
 const count = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
@@ -16,13 +16,13 @@ function nameFor(item: SearchItem, family: string | null) {
 }
 
 /** Find LoRAs and checkpoints on civitai.red, Civitai or Hugging Face and add them to a group's catalog. */
-export function SearchScreen() {
+export function SearchScreen({ embedded = false }: { embedded?: boolean } = {}) {
   const st = useApp();
   const [group, setGroup] = useState(defaultCategory(st.mode));
   return (
     <>
-      <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Find models & LoRAs</h1><HelpButton topic="SEARCH" /></div>
-      <div className="content"><div className="page">
+      {!embedded && <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Find models & LoRAs</h1><HelpButton topic="SEARCH" /></div>}
+      <Wrap embedded={embedded}>
         <Card>
           <Field label="Search" value={st.searchQuery} onChange={(v) => A.setSearch({ searchQuery: v })} placeholder="e.g. shibari, latex, zombie, realistic" onEnter={() => A.search()} />
           <Chips>{SOURCES.map(([id, l]) => <Chip key={id} on={st.searchSource === id} onClick={() => A.setSearch({ searchSource: id })}>{l}</Chip>)}</Chips>
@@ -39,7 +39,7 @@ export function SearchScreen() {
         {st.searchResults.map((it) => <ResultCard key={`${it.source}/${it.kind}/${it.id}`} item={it} group={group} />)}
         {st.searchNext && <Btn kind="outlined" icon={ChevronDown} full disabled={st.searching} onClick={() => A.search(true)}>{st.searching ? "Loading…" : "Load more"}</Btn>}
         <div style={{ height: 24 }} />
-      </div></div>
+      </Wrap>
     </>
   );
 }

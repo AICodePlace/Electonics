@@ -1478,8 +1478,28 @@ def _llm_state(name):
 TURNS = gpu_turns.Turns()
 
 
-def _llm_cfg():
-    return json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text())
+LLM_EDITS_FILE = DATA / "llms.json"  # the owner's changes to the chat model list: {"hidden": [...], "titles": {...}}
+
+
+def _llm_edits():
+    try:
+        d = json.loads(LLM_EDITS_FILE.read_text())
+        return {"hidden": [str(x) for x in d.get("hidden") or []], "titles": dict(d.get("titles") or {})}
+    except Exception:
+        return {"hidden": [], "titles": {}}
+
+
+def _llm_cfg(all_models=False):
+    """config.json with the owner's edits: removed chat models left out (all_models keeps them), titles changed."""
+    cfg = json.loads((Path(__file__).resolve().parent.parent / "config.json").read_text())
+    ed = _llm_edits()
+    llms = {}
+    for n, m in (cfg.get("llms") or {}).items():
+        if n in ed["hidden"] and not all_models:
+            continue
+        llms[n] = {**m, "title": ed["titles"].get(n) or m.get("title", "")}
+    cfg["llms"] = llms
+    return cfg
 
 
 def _gpu_vram():
@@ -2142,6 +2162,49 @@ def models_action(body: dict = Body(...)):
     else:
         raise HTTPException(400, "kind is llm or picture.")
     return models_overview()
+
+
+@app.get("/api/llm/manage", dependencies=[Depends(auth)])
+def llm_manage_list():
+    """Every chat model, also removed ones: {models: [{name, role, title, size_gb, source, removed}]}."""
+    ed = _llm_edits()
+    return {"models": [{"name": n, "role": m.get("role", "chat"), "title": m.get("title", ""),
+                        "size_gb": m.get("size_gb"), "source": m.get("source", ""), "removed": n in ed["hidden"]}
+                       for n, m in _llm_cfg(all_models=True)["llms"].items()]}
+
+
+@app.put("/api/llm/manage/{name}", dependencies=[Depends(auth)])
+def llm_manage_edit(name: str, body: dict = Body(...)):
+    """{title?: text shown for it ("" = the original), removed?: true (left out of every list and never started)
+    | false (back)}. The last model of a role can't be removed; a removed model that is on the GPU is stopped."""
+    all_llms = _llm_cfg(all_models=True)["llms"]
+    if name not in all_llms:
+        raise HTTPException(404, f"No chat model {name}.")
+    ed = _llm_edits()
+    if "title" in body:
+        t = str(body.get("title") or "").strip()[:200]
+        if t:
+            ed["titles"][name] = t
+        else:
+            ed["titles"].pop(name, None)
+    if "removed" in body:
+        if body["removed"]:
+            role = all_llms[name].get("role", "chat")
+            left = [n for n, m in all_llms.items() if m.get("role", "chat") == role and n != name and n not in ed["hidden"]]
+            if not left:
+                raise HTTPException(400, f"{name} is the last {role} model: it can't be removed.")
+            if name not in ed["hidden"]:
+                ed["hidden"].append(name)
+            st = ((B.remote.get("llm") or {}).get("models") or {}).get(name) or {}
+            if B.state == "ready" and st.get("state") in ON_GPU:
+                background(lambda: _stop_llm(name), f"Stopping {name} (removed)")
+        else:
+            ed["hidden"] = [n for n in ed["hidden"] if n != name]
+    LLM_EDITS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LLM_EDITS_FILE.write_text(json.dumps(ed, indent=1))
+    event("info", "catalog", f"Chat model {name}: " + ("removed" if body.get("removed") else
+                                                       "back in the lists" if "removed" in body else "edited"))
+    return llm_manage_list()
 
 
 @app.post("/api/llm/stop", dependencies=[Depends(auth)])
