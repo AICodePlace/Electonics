@@ -67,7 +67,7 @@ The Colab VM never needs a public address: the backend reaches it only through t
 | **A domain name** | e.g. `img.example.com`, with a DNS **A record** pointing to the server's public IP. Caddy uses it to get an HTTPS certificate. |
 | **Open ports** | 80 and 443 from the internet (cloud firewall / security group, router port forwarding at home). Port 22 for SSH. |
 | **A sudo user** | a normal user with sudo, **not root**. The service runs as this user. |
-| **A Google account with Colab** | Pay-as-you-go or Colab Pro for an L4 or A100; the free tier gives only a T4 and it may be refused. Compute units are spent while a GPU is on. |
+| **A Google account with Colab** | Pay-as-you-go or Colab Pro for an L4, A100 or G4 (NVIDIA RTX PRO 6000, 96 GB); the free tier gives only a T4 and it may be refused. Compute units are spent while a GPU is on. |
 | **Tokens (optional)** | a Civitai API key (most Civitai downloads need it), a civitai.red key, a Hugging Face token for gated models. They are set in the app after the install. |
 | **A phone** | Android 10 or newer (minSdk 29) for the APK. Or any modern browser for the web app. |
 | **To build (only if you change code)** | Python 3.11+, Node 20+ and npm (web), JDK 17 and the Android SDK 35 (app). |
@@ -267,6 +267,7 @@ See [`../README.md`](../README.md).
 - **Chat models**: `server.py` runs Ollama on the VM and downloads models from Hugging Face on first use. A big chat
   model may need the whole GPU: then picture work waits, and the chat model is unloaded when pictures need the GPU
   (`backend/gpu_turns.py` keeps the order).
+- **GPU choice**: `colab new --gpu <T4|L4|A100|G4>` plus `--high-mem` when High RAM is on. If Colab refuses (no free GPU of that kind) and *Try a smaller GPU* is on, the backend tries the next one (G4 → A100 80GB → A100 → L4 → T4); a login or compute-unit error isn't retried. The card the VM reports then replaces the one asked for.
 - **Auto-stop**: the backend stops the VM after the idle minutes you set (`IMGGEN_AUTO_STOP_MINUTES`, or the GPU
   tab). A workflow that started the GPU stops it at its end.
 - **After a backend restart** the running GPU session is found again within about 30 s ("resumed"). Queued and paused

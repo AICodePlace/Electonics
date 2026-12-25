@@ -3,8 +3,9 @@ export const HELP: Record<string, { title: string; text: string[] }> = {
   "SESSION": {
     "title": "GPU",
     "text": [
-      "Server: start or stop a Colab GPU (T4, L4, A100, A100 80 GB). The price in compute units per hour shows beside each.",
+      "Server: start or stop a Colab GPU (T4, L4, A100, A100 80 GB, G4). The price in compute units per hour shows beside each.",
       "Start with: the picture model (pictures right away) or Agent model only (the agent's chat model loads, no picture model; the first picture loads its model then).",
+      "High RAM asks for a machine with more memory (Colab Pro or Pro+; not for L4). Try a smaller GPU if it isn't free: when Colab has none of the GPU you picked, the next one is tried (G4, A100 80GB, A100, L4, T4) and Events says which one started.",
       "Auto-stop stops an idle GPU after the minutes you set. A workflow only stops a GPU it started itself.",
       "Manage: the loaded model. Unload picture model frees the GPU for the agent or a chat model. Also Manage models & LoRAs, Rules & keywords, and Download to the VM (models and LoRAs ahead of time, so the first picture starts at once).",
       "Train: your own LoRA from 5-150 of your pictures. Pick a name, a made-up trigger word, a caption, the model and the strength. It trains on its own GPU, or on the running one (it stays on).",

@@ -220,7 +220,7 @@ private fun ServerSection(vm: AppViewModel, s: ServerState?, onStop: () -> Unit,
     ColabSessionsCard(vm, onDelete = onDelete, onJoin = onJoin)
 
     if (s != null) {
-        SectionCard("Start with", icon = Icons.Outlined.Layers) {
+        SectionCard("Start with and GPU options", icon = Icons.Outlined.Layers) {
             Text("What a new GPU loads first:", style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = s.startWith == "pictures", enabled = !vm.actionBusy,
@@ -231,6 +231,22 @@ private fun ServerSection(vm: AppViewModel, s: ServerState?, onStop: () -> Unit,
             if (s.startWith == "agent") {
                 Text("No picture model at start: the agent's chat model downloads and loads. The first picture loads its model then.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("High RAM")
+                    Text("A machine with more memory (Colab Pro or Pro+). Not for L4, which has one size.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(s.highMem, { vm.setGpuSettings(highMem = it) }, enabled = !vm.actionBusy)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Try a smaller GPU if it isn't free")
+                    Text("G4 → A100 80GB → A100 → L4 → T4: when Colab has none of the one you picked, the next one is tried. Events says which one started.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                androidx.compose.material3.Switch(s.fallback, { vm.setGpuSettings(fallback = it) }, enabled = !vm.actionBusy)
             }
         }
         SectionCard("Auto-stop", icon = Icons.Outlined.Timer) {

@@ -4,7 +4,7 @@ import {
 } from "lucide-react";
 import { useApp, A } from "../store";
 import { ColabSession, GpuOption, MODES, ServerState, familyLabel, familyOf, inMode, isBusy, isReady, isVideoArch, modeLabel, modelCategory, searchLoras } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, IconBtn, LoraSearch, Progress, Spinner, minutesText, ModelPicker } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, IconBtn, LoraSearch, Progress, Spinner, minutesText, ModelPicker, Switch } from "./common";
 import { stateColor } from "./App";
 import { TrainScreen } from "./TrainScreen";
 
@@ -57,13 +57,17 @@ export function SessionScreen() {
       {s && !["ready", "starting", "stopping"].includes(s.state) && <StartCard s={s} />}
       <ColabSessionsCard onDelete={setConfirmDelete} onJoin={setConfirmJoin} />
       {s && (
-        <Card title="Start with" icon={Layers}>
+        <Card title="Start with and GPU options" icon={Layers}>
           <p className="body">What a new GPU loads first:</p>
           <Chips>
             <Chip on={s.startWith === "pictures"} disabled={busy} onClick={() => A.setStartWith("pictures")}>Picture model</Chip>
             <Chip on={s.startWith === "agent"} disabled={busy} onClick={() => A.setStartWith("agent")}>Agent model only</Chip>
           </Chips>
           {s.startWith === "agent" && <p className="small muted">No picture model at start: the agent's chat model downloads and loads. The first picture loads its model then.</p>}
+          <Switch on={s.highMem} onChange={(v) => A.setGpuSettings({ high_mem: v })} label="High RAM"
+            hint="A machine with more memory (Colab Pro or Pro+). Not for L4, which has one size." />
+          <Switch on={s.fallback} onChange={(v) => A.setGpuSettings({ fallback: v })} label="Try a smaller GPU if it isn't free"
+            hint="G4 → A100 80GB → A100 → L4 → T4: when Colab has none of the one you picked, the next one is tried. Events says which one started." />
         </Card>
       )}
       {s && (

@@ -569,6 +569,9 @@ data class ServerState(
     val autoStopMinutes: Double,
     /** What a new GPU loads first: "pictures" or "agent" (the agent's chat model, no picture model). */
     val startWith: String = "pictures",
+    /** A high-RAM machine (`colab new --high-mem`), and whether smaller GPUs are tried when the one asked for isn't free. */
+    val highMem: Boolean = false,
+    val fallback: Boolean = true,
     val idleMinutes: Double,
     val stopsInMinutes: Double?,
     val model: String?,
@@ -653,6 +656,8 @@ data class ServerState(
                 gpus = o.optJSONArray("gpus").strings().ifEmpty { GpuOption.DEFAULTS.map { it.id } },
                 autoStopMinutes = o.optDouble("auto_stop_minutes", 30.0),
                 startWith = if (o.optString("start_with") == "agent") "agent" else "pictures",
+                highMem = o.optBoolean("high_mem", false),
+                fallback = o.optBoolean("fallback", true),
                 idleMinutes = o.optDouble("idle_minutes", 0.0),
                 stopsInMinutes = if (o.isNull("stops_in_minutes")) null else o.optDouble("stops_in_minutes"),
                 model = o.str("model"),
@@ -697,6 +702,7 @@ data class GpuOption(val id: String, val label: String, val vramGb: Int, val cuP
             GpuOption("L4", "L4", 24, "1.5–1.7", "Good speed for images and video, low cost. Recommended."),
             GpuOption("A100", "A100", 40, "5.3–5.4", "Fast; about 3× the cost of L4."),
             GpuOption("A100-80", "A100 80GB", 80, "6.8–7.5", "A100 with high RAM (80 GB), about 4–5× the cost of L4."),
+            GpuOption("G4", "G4", 96, "about 10", "NVIDIA RTX PRO 6000 (96 GB): the most room, about 6× the cost of L4."),
         )
 
         fun list(a: JSONArray?): List<GpuOption> {
@@ -1106,6 +1112,9 @@ class ApiClient(baseUrl: String, private val key: String) {
         request("PUT", "/api/secrets", JSONObject().put("${which}_token", value.trim())).let { o ->
             o.keys().asSequence().associateWith { o.optBoolean(it) }
         }
+
+    fun setGpuSettings(highMem: Boolean? = null, fallback: Boolean? = null) = ServerState.parse(request("PUT", "/api/settings",
+        JSONObject().apply { highMem?.let { put("high_mem", it) }; fallback?.let { put("fallback", it) } }))
 
     fun setStartWith(what: String) =
         ServerState.parse(request("PUT", "/api/settings", JSONObject().put("start_with", what)))

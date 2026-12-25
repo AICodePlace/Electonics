@@ -87,7 +87,7 @@ function parseLlms(a: any): LlmModel[] {
 }
 
 export interface ServerState {
-  state: string; message: string; gpu: string | null; gpus: string[]; autoStopMinutes: number; idleMinutes: number; startWith: "pictures" | "agent";
+  state: string; message: string; gpu: string | null; gpus: string[]; autoStopMinutes: number; idleMinutes: number; startWith: "pictures" | "agent"; highMem: boolean; fallback: boolean;
   stopsInMinutes: number | null; model: string | null; status: string | null; gpuInfo: string | null;
   models: Record<string, string>; loras: LoraInfo[]; defaults: Defaults; schedulers: string[];
   uiUrl: string | null; uiUser: string | null; uiPassword: string | null; jobsRunning: number; defaultModel: string | null;
@@ -115,7 +115,7 @@ export function parseState(o: any): ServerState {
   return {
     state: o.state ?? "off", message: o.message ?? "", gpu: str(o, "gpu"),
     gpus: strings(o.gpus).length ? strings(o.gpus) : GPU_DEFAULTS.map((g) => g.id),
-    autoStopMinutes: num(o.auto_stop_minutes, 30), idleMinutes: num(o.idle_minutes, 0), startWith: o.start_with === "agent" ? "agent" : "pictures",
+    autoStopMinutes: num(o.auto_stop_minutes, 30), idleMinutes: num(o.idle_minutes, 0), startWith: o.start_with === "agent" ? "agent" : "pictures", highMem: o.high_mem === true, fallback: o.fallback !== false,
     stopsInMinutes: o.stops_in_minutes == null ? null : +o.stops_in_minutes,
     model: str(o, "model"), status: str(o, "status"), gpuInfo: str(o, "gpu_info"), models, loras,
     defaults: { negativePrompt: d.negative_prompt ?? "", steps: num(d.steps, 30), cfg: num(d.cfg, 5.5), width: num(d.width, 832),
@@ -563,6 +563,8 @@ export class ApiClient {
   };
   tokens = async (): Promise<Record<string, boolean>> => this.request("GET", "/api/secrets");
   setToken = async (which: string, value: string): Promise<Record<string, boolean>> => this.request("PUT", "/api/secrets", { [`${which}_token`]: value.trim() });
+  /** high_mem: a high-RAM machine; fallback: try smaller GPUs when the one asked for isn't free. */
+  setGpuSettings = async (b: { high_mem?: boolean; fallback?: boolean }) => parseState(await this.request("PUT", "/api/settings", b));
   setStartWith = async (what: "pictures" | "agent") => parseState(await this.request("PUT", "/api/settings", { start_with: what }));
   unloadModel = async () => parseState(await this.request("POST", "/api/model/unload", {}));
   setAutoStop = async (minutes: number) => parseState(await this.request("PUT", "/api/settings", { auto_stop_minutes: minutes }));

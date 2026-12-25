@@ -64,8 +64,15 @@ GPU_OPTIONS = [
      "note": "Fast; 720p video and big chat models fit easily. About 3× the cost of L4."},
     {"id": "A100-80", "label": "A100 80GB", "vram_gb": 80, "cu_per_hour": "6.8–7.5",
      "args": ["--gpu", "A100", "--high-mem"],
-     "note": "A100 with high RAM (80 GB). The most room, about 4–5× the cost of L4."},
+     "note": "A100 with high RAM (80 GB). Lots of room, about 4–5× the cost of L4."},
+    {"id": "G4", "label": "G4", "vram_gb": 96, "cu_per_hour": "about 10", "args": ["--gpu", "G4"],
+     "note": "NVIDIA RTX PRO 6000 (96 GB): the most room and very fast, about 6× the cost of L4. "
+             "Colab doesn't publish its rate; about 10 units an hour has been measured."},
 ]
+# When Colab has no free GPU of the kind asked for, the next ones are tried in this order (biggest first).
+FALLBACK_ORDER = ["G4", "A100-80", "A100", "L4", "T4"]
+# Errors that another GPU type would not fix: no fallback for these.
+NO_FALLBACK = re.compile(r"auth|login|credential|token|compute unit|balance|quota exceeded|payment|subscription", re.I)
 GPUS = [g["id"] for g in GPU_OPTIONS]
 
 
@@ -75,8 +82,31 @@ def gpu_from_name(name):
     total = re.search(r"/\s*([\d.]+)\s*GB", str(name or ""))
     if "A100" in card:
         return "A100-80" if total and float(total.group(1)) > 50 else "A100"
+    if "RTX PRO 6000" in card or "RTX 6000" in card or card.strip() == "G4":
+        return "G4"
     return next((g for g in ("T4", "L4") if g in card), None)
 GPU_ARGS = {g["id"]: g["args"] for g in GPU_OPTIONS}
+SINGLE_SHAPE = ("L4",)  # the CLI ignores --high-mem for these
+
+
+def gpu_args(gpu, high_mem=False):
+    """The `colab new` options for a GPU id; high_mem adds --high-mem (high-RAM machine, Colab Pro or Pro+)."""
+    args = list(GPU_ARGS.get(gpu, ["--gpu", gpu]))
+    if high_mem and "--high-mem" not in args and gpu not in SINGLE_SHAPE:
+        args.append("--high-mem")
+    return args
+
+
+def a_gpu(g):
+    """"an A100", "an L4", "a G4", "a T4"."""
+    return ("an " if str(g)[:1] in "AEFHILMNORSX" else "a ") + str(g)
+
+
+def fallback_chain(gpu, enabled=True):
+    """The GPUs to try for a start: the one asked for, then (with fallback on) the smaller ones after it."""
+    if not enabled or gpu not in FALLBACK_ORDER:
+        return [gpu]
+    return FALLBACK_ORDER[FALLBACK_ORDER.index(gpu):]
 SCHEDULERS = ["dpmpp_2m_karras", "dpmpp_2m_sde_karras", "euler_a", "euler", "unipc"]
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.(png|mp4)$")  # images and videos in the gallery
 SETTINGS_FILE = DATA / "settings.json"
@@ -226,13 +256,28 @@ class Backend:
                 self.set("error", f"The session {imggen.SESSION} is not running any more.")
                 return
             if not imggen.session_alive():
-                self.set(message=f"Creating Colab session with a {gpu} GPU...")
-                r = imggen.colab("new", "-s", imggen.SESSION, *GPU_ARGS.get(gpu, ["--gpu", gpu]), capture=True, timeout=900)
-                if r.returncode != 0:
+                high = bool(self.settings.get("high_mem"))
+                chain = fallback_chain(gpu, self.settings.get("fallback", True))
+                for n, g in enumerate(chain):
+                    if self.stop_requested:
+                        return
+                    self.gpu = g
+                    self.set(message=f"Creating Colab session with {a_gpu(g)} GPU{' (high RAM)' if high else ''}...")
+                    r = imggen.colab("new", "-s", imggen.SESSION, *gpu_args(g, high), capture=True, timeout=900)
+                    if r.returncode == 0 or imggen.session_alive():
+                        if g != gpu:
+                            event("warn", "session", f"No {gpu} was free: started {a_gpu(g)} instead.")
+                        break
                     err = (r.stderr or r.stdout or "").strip()[-600:]
-                    self.set("error", f"Colab refused the session ({gpu}). {err or ''}\n"
-                                      "Your plan may not offer this GPU right now: try T4.")
-                    return
+                    last = n == len(chain) - 1
+                    if last or NO_FALLBACK.search(err):
+                        tried = ", ".join(chain[:n + 1])
+                        self.set("error", f"Colab refused the session ({tried}). {err or ''}\n" +
+                                 ("Your plan may not offer these GPUs right now: try again later."
+                                  if len(chain) > 1 else "Your plan may not offer this GPU right now: try another, "
+                                  "or turn on 'Try a smaller GPU' on the GPU tab."))
+                        return
+                    event("warn", "session", f"Colab has no {g} free ({err[-160:] or 'refused'}): trying {a_gpu(chain[n + 1])}.")
             if self.stop_requested:
                 return
             self.set(message="Uploading the image server...")
@@ -493,6 +538,7 @@ class Backend:
             "gpu_options": [{k: v for k, v in g.items() if k != "args"} for g in GPU_OPTIONS],
             "started_at": self.started_at, "auto_stop_minutes": minutes,
             "start_with": self.settings.get("start_with") or "pictures",
+            "high_mem": bool(self.settings.get("high_mem")), "fallback": self.settings.get("fallback", True) is not False,
             "idle_minutes": round(idle / 60, 1),
             "stops_in_minutes": round(max(0, minutes * 60 - idle) / 60, 1) if minutes > 0 and self.state == "ready"
             else None,
@@ -4086,7 +4132,8 @@ def _train_vm_up(j):
         j["progress"] = f"starting a {gpu} GPU for the training"
         TRAINS.save()
         with _cli_lock:  # creating a session writes the CLI's state files
-            r = _orig_colab("new", "-s", TRAIN_SESSION, *GPU_ARGS.get(gpu, ["--gpu", gpu]), capture=True, timeout=900)
+            r = _orig_colab("new", "-s", TRAIN_SESSION, *gpu_args(gpu, bool(B.settings.get("high_mem"))), capture=True,
+                            timeout=900)
         if r.returncode != 0:
             msg = (r.stderr or r.stdout or "").strip()[-300:]
             raise RuntimeError(f"Colab did not give a {gpu} for the training ({msg or 'no reason given'}). "
@@ -4456,6 +4503,9 @@ def put_settings(body: dict = Body(...)):
         if body["start_with"] not in START_WITH:
             raise HTTPException(400, "start_with is pictures or agent.")
         B.settings["start_with"] = body["start_with"]
+    for k in ("high_mem", "fallback"):  # high-RAM machine; try smaller GPUs when the one asked for isn't free
+        if k in body:
+            B.settings[k] = bool(body[k])
     SETTINGS_FILE.write_text(json.dumps(B.settings))
     return B.snapshot()
 

@@ -98,7 +98,9 @@ content, no sex mixed with gore. A request that breaks one is refused with the r
 
 ### Server
 - **Start / Stop** a Colab GPU: **T4** (cheapest, slow), **L4** (the usual choice), **A100** and **A100 80 GB** (for
-  the big chat models and the 14B video model). The price in compute units per hour shows beside each.
+  the big chat models and the 14B video model), and **G4** (NVIDIA RTX PRO 6000, 96 GB: the most room, about 10 units an hour). The price in compute units per hour shows beside each.
+- **High RAM**: a machine with more memory (Colab Pro or Pro+). Not for the L4, which has one size.
+- **Try a smaller GPU if it isn't free** (on by default): when Colab has none of the GPU you picked, the next one is tried, in the order G4 → A100 80GB → A100 → L4 → T4. Events says which one started. Turn it off to get only the GPU you picked.
 - **Start with**: the **picture model** (pictures right away) or **Agent model only** (the agent's chat model loads, no
   picture model; the first picture loads its model then).
 - **Auto-stop**: stops an idle GPU after the minutes you set (15 min to 4 h, or never). A workflow stops only a GPU it

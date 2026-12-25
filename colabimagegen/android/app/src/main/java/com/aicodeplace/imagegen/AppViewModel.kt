@@ -865,6 +865,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setAutoStop(minutes: Double) = action { state = call { it.setAutoStop(minutes) } }
     fun setStartWith(what: String) = action { state = call { it.setStartWith(what) } }
+    fun setGpuSettings(highMem: Boolean? = null, fallback: Boolean? = null) =
+        action { state = call { it.setGpuSettings(highMem, fallback) } }
     fun unloadModel() = action {
         state = call { it.unloadModel() }
         say("Unloading the picture model…")
