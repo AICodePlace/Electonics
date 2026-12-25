@@ -931,6 +931,10 @@ class ApiClient(baseUrl: String, private val key: String) {
         .put("loras", JSONArray().apply { r.loras.forEach { (n, w) -> put(JSONObject().put("name", n).put("weight", w)) } })
     ).getString("job")
 
+    /** The picture tools (POST /api/edit): [body] holds op (upscale|fix|vary|outpaint|pose), image and the
+     *  tool's options; a job like [generate]'s. */
+    fun edit(body: JSONObject): String = request("POST", "/api/edit", body).getString("job")
+
     /** The server's image/video queue of the last hour, newest first: (id, kind "image"|"video", job). */
     fun jobs(): List<Triple<String, String, Job>> {
         val a = request("GET", "/api/jobs").optJSONArray("jobs") ?: return emptyList()

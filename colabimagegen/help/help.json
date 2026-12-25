@@ -166,5 +166,17 @@
       "Download puts a model on the GPU's disk without loading it, so it starts quickly later. Start loads it, Stop frees the GPU. Running, Downloaded and Not downloaded show where each one is.",
       "Models also start and stop by themselves when a job needs them. A big chat model needs the whole GPU, so starting it unloads the picture model. The GPU must be on (GPU tab)."
     ]
+  },
+  "TOOLS": {
+    "title": "Picture tools",
+    "text": [
+      "In the viewer, under a picture: Upscale, Fix, Vary, Outpaint and Pose. Each makes new pictures on the GPU; the original stays. Tap a result to use the tool again on it.",
+      "Upscale: twice the size and sharper (Real-ESRGAN). Nothing in the picture changes. Works up to 2048 px.",
+      "Fix (faces & hands): finds the faces and hands and redraws each one at full resolution with the picture's prompt. Strength 0.3-0.5 touches up; higher redraws more.",
+      "Vary (variations): new pictures close to this one. Strength 0.3 stays close, 0.7 is loose. Change the prompt to steer them.",
+      "Outpaint: a bigger canvas. Choose how much to add on each side (25-100% of the picture); the new strips are drawn to match.",
+      "Pose: a new picture in the same pose. Describe who, clothes, place and light; Shape and How closely set the rest.",
+      "Fix, Vary, Outpaint and Pose use the picture's own model and LoRAs unless you pick another model. The first use of a tool on a GPU session downloads its small model (a minute or two). The mode's rules apply as in Create."
+    ]
   }
 }

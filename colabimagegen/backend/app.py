@@ -92,6 +92,30 @@ os.environ.setdefault("COLUMNS", "250")  # one line per session in `colab sessio
 EVENTS = deque(maxlen=1000)
 _ev_lock = threading.Lock()
 _ev_last = 0
+EVENTS_FILE = DATA / "events.jsonl"  # kept across restarts: one event per line, trimmed to the last 1000
+
+
+def _load_events():
+    global _ev_last
+    try:
+        lines = EVENTS_FILE.read_text().splitlines()[-1000:]
+    except Exception:
+        return
+    for line in lines:
+        try:
+            e = json.loads(line)
+            EVENTS.append(e)
+            _ev_last = max(_ev_last, int(e.get("id") or 0))
+        except Exception:
+            continue
+    if len(lines) >= 1000:  # trim the file now and then
+        try:
+            EVENTS_FILE.write_text("".join(json.dumps(e) + "\n" for e in EVENTS))
+        except Exception:
+            pass
+
+
+_load_events()
 
 
 GPU_KINDS = ("state", "colab", "session", "gpu")
@@ -104,8 +128,15 @@ def event(level, kind, text):
     global _ev_last
     with _ev_lock:
         _ev_last += 1
-        EVENTS.append({"id": _ev_last, "time": time.time(), "level": level, "kind": kind, "text": text,
-                       "gpu": kind in GPU_KINDS or bool(GPU_TEXT.search(text))})
+        e = {"id": _ev_last, "time": time.time(), "level": level, "kind": kind, "text": text,
+             "gpu": kind in GPU_KINDS or bool(GPU_TEXT.search(text))}
+        EVENTS.append(e)
+        try:
+            EVENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with open(EVENTS_FILE, "a") as f:
+                f.write(json.dumps(e) + "\n")
+        except OSError:
+            pass
     print(f"[event {level}] {kind}: {text}", flush=True)
 
 
@@ -341,6 +372,11 @@ class Backend:
                                      f"{' from ' + Path(params['image']).name if params.get('image') else ''}")
             else:
                 params.pop("image", None)
+            if params.get("edit_source"):  # a picture tool (Upscale, Fix, Variations, Outpaint, Pose)
+                job["progress"] = "sending the picture"
+                params["init_image"] = retry(lambda: upload_start_image(params["edit_source"]),
+                                             "Sending the picture", tries=3)
+                params["source_name"] = params.pop("edit_source")
             if params.get("inpaint_source"):  # Inpaint: the picture and its mask go to the GPU first
                 job["progress"] = "sending the picture and its mask"
                 params["init_image"] = retry(lambda: upload_start_image(params["inpaint_source"]),
@@ -633,6 +669,95 @@ def inpaint(body: dict = Body(...)):
         raise HTTPException(400, str(e))
     except (TypeError, ValueError):
         raise HTTPException(400, "strength, padding and count must be numbers.")
+    return {"job": B.generate(params)}
+
+
+EDIT_OPS = ("upscale", "fix", "vary", "outpaint", "pose")
+EDIT_WORDS = {"upscale": "Upscaling", "fix": "Fixing faces and hands in", "vary": "Making variations of",
+              "outpaint": "Extending", "pose": "Posing a new picture like"}
+
+
+def edit_params(body):
+    """The job for POST /api/edit: one of the picture tools on a gallery picture, checked like Create's."""
+    op = body.get("op")
+    if op not in EDIT_OPS:
+        raise HTTPException(400, "op is upscale, fix, vary, outpaint or pose.")
+    src = image_path(str(body.get("image") or ""))
+    if src.suffix != ".png":
+        raise HTTPException(400, "This works on pictures, not videos.")
+    meta = image_meta(src)
+    with Image.open(src) as im:
+        width, height = im.size
+    num = lambda k, d, lo, hi: max(lo, min(hi, float(body.get(k, d) if body.get(k) not in (None, "") else d)))  # noqa: E731
+    params = {"op": op, "edit_source": src.name, "count": 1}
+    if op == "upscale":
+        if max(width, height) > 2048:
+            raise HTTPException(400, "This picture is already large: upscale works up to 2048 px.")
+        params["prompt"] = str(meta.get("prompt") or "")[:2000]  # kept in the new picture's details
+        return params
+    prompt = str(body.get("prompt") if body.get("prompt") is not None else meta.get("prompt") or "").strip()
+    if not prompt:
+        raise HTTPException(400, "Write what the picture should show.")
+    model = body.get("model") or meta.get("model") or CATALOG.listing().get("default_model")
+    if CATALOG.is_video_model(model):
+        raise HTTPException(400, "Pick a picture model: this tool doesn't work with video models.")
+    params.update(prompt=prompt, model=model)
+    if body.get("keep_loras", True) and meta.get("loras") and "loras" not in body:
+        params["loras"] = [{"name": n, "weight": w} for n, w in (meta.get("loras") or []) if isinstance(n, str)]
+    for k in INPAINT_KEYS:
+        if body.get(k) not in (None, "", []):
+            params[k] = body[k]
+    if "negative_prompt" not in params and meta.get("negative_prompt") and op != "pose":
+        params["negative_prompt"] = meta["negative_prompt"]
+    if op == "fix":
+        parts = [p for p in (body.get("parts") or ["face", "hand"]) if p in ("face", "hand")]
+        if not parts:
+            raise HTTPException(400, "Choose faces, hands or both.")
+        params.update(parts=parts, strength=num("strength", 0.4, 0.1, 0.8), count=int(num("count", 1, 1, 2)))
+    elif op == "vary":
+        params.update(strength=num("strength", 0.5, 0.1, 0.9), count=int(num("count", 2, 1, 4)))
+    elif op == "outpaint":
+        sides = {k: num(k, 0, 0, 1) for k in ("left", "right", "top", "bottom")}
+        if not any(sides.values()):
+            raise HTTPException(400, "Choose at least one side to extend.")
+        if max(width * (1 + sides["left"] + sides["right"]), height * (1 + sides["top"] + sides["bottom"])) > 3072:
+            raise HTTPException(400, "That would be too big (over 3072 px): extend less.")
+        params.update(sides, count=int(num("count", 1, 1, 4)))
+    elif op == "pose":
+        shape = body.get("shape")
+        if shape in SHAPE_SIZES:
+            w, h = SHAPE_SIZES[shape]
+        else:  # the reference picture's shape
+            k = 1024 / max(width, height)
+            w, h = width * k, height * k
+        arch = next((m.get("arch") for m in CATALOG.listing()["models"] if m["name"] == model), "sdxl")
+        if arch == "sd15":
+            w, h = w * 768 / 1216 if shape else w * 0.75, h * 768 / 1216 if shape else h * 0.75
+        params.update(width=int(w) // 8 * 8, height=int(h) // 8 * 8, control=num("control", 0.8, 0.2, 1.5),
+                      count=int(num("count", 2, 1, 4)))
+    mode = str(body.get("mode") or "")
+    promptai.refuse_minors(prompt)
+    if mode in promptai.MODES:
+        promptai.refuse_for_mode(mode, prompt)
+    check_generate(params)
+    return params
+
+
+@app.post("/api/edit", dependencies=[Depends(auth)])
+def edit(body: dict = Body(...)):
+    """{op, image: a gallery picture, ...} -> {job}: the picture tools. The results are new pictures; the
+    original stays. op: upscale (twice the size, Real-ESRGAN) | fix {parts?: [face, hand], strength? 0.1-0.8 (0.4),
+    count? 1-2} | vary {strength? 0.1-0.9 (0.5), count? 1-4} | outpaint {left/right/top/bottom: 0-1 of the size,
+    count?} | pose {prompt (the new picture), shape? portrait|landscape|square (the picture's own), control? 0.2-1.5
+    (0.8), count?}. Fix, vary, outpaint and pose take prompt? (the picture's own), model?, keep_loras? (true),
+    negative_prompt?, steps?, cfg?, seed?, mode?; same checks as Create."""
+    try:
+        params = edit_params(body)
+    except promptai.PromptAIError as e:
+        raise HTTPException(400, str(e))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "The numbers are not right.")
+    event("info", "job", f"{EDIT_WORDS[params['op']]} {params['edit_source']}")
     return {"job": B.generate(params)}
 
 

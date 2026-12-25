@@ -224,6 +224,7 @@ const parseOverview = (o: any): ModelsOverview => ({
     kind: m.kind ?? "", name: m.name ?? "", title: m.title ?? "", sizeGb: typeof m.size_gb === "number" ? m.size_gb : null, state: m.state ?? "off",
     progress: m.progress ?? "", error: m.error ?? null, downloaded: !!m.downloaded, category: m.category ?? "" })) })),
 });
+export type EditOp = "upscale" | "fix" | "vary" | "outpaint" | "pose";
 export interface AppEvent { id: number; time: number; level: string; kind: string; text: string; gpu: boolean }
 export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; training: boolean }
 export interface ColabSessions { sessions: ColabSession[]; balance: number | null; ratePerHour: number | null }
@@ -502,6 +503,8 @@ export class ApiClient {
     (await this.request("POST", "/api/inpaint", { image: p.image, mask: p.mask, prompt: p.prompt, negative_prompt: p.negativePrompt || undefined,
       strength: p.strength, only_masked: p.onlyMasked, padding: p.padding, count: p.count, model: p.model || undefined,
       loras: p.loras, seed: p.seed ?? undefined, mode: p.mode })).job as string;
+  /** The picture tools (POST /api/edit): body {op, image, ...}; a job like generate's. */
+  edit = async (body: Record<string, unknown>) => (await this.request("POST", "/api/edit", body)).job as string;
   jobs = async (): Promise<[string, string, Job][]> =>
     ((await this.request("GET", "/api/jobs")).jobs ?? []).map((o: any) => [String(o.id), o.kind ?? "image", parseJob(o)]);
   loadModel = async (name: string) => { await this.request("POST", "/api/load", { model: name }); };

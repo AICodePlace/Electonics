@@ -1658,6 +1658,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ------------------------------------------------------------ Picture tools (viewer)
+    /** The open tool (upscale|fix|vary|outpaint|pose) and its picture, its job and the last error. */
+    var toolFor by mutableStateOf<Pair<String, String>?>(null)
+    var toolJob by mutableStateOf<Job?>(null)
+    var toolError by mutableStateOf<String?>(null)
+
+    fun openTool(op: String, name: String) { toolFor = op to name; toolJob = null; toolError = null }
+
+    fun runTool(body: org.json.JSONObject) = viewModelScope.launch {
+        toolError = null
+        try {
+            body.put("mode", mode)
+            val id = call { it.edit(body) }
+            toolJob = Job("queued", "Sending…", emptyList(), null, null, null)
+            while (true) {
+                delay(1_500)
+                val j = patient({ m -> toolJob = toolJob?.copy(progress = m) }) { it.job(id) }
+                toolJob = j
+                if (j.finished) { if (j.status == "done") refreshGallery(); break }
+            }
+        } catch (e: Exception) {
+            toolError = errorText(e); toolJob = null
+        }
+    }
+
     /** "Animate" in the viewer: use this image as the start of a video. */
     fun animate(name: String) {
         val info = info(name)

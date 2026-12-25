@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 12
+SERVER_VERSION = 13
 
 
 class Engine:
@@ -353,6 +353,8 @@ class Engine:
         self.pipe = None
         self.i2v = None  # image-to-video pipeline sharing the video model's parts
         self.inpaint = None  # inpainting pipeline sharing the image model's parts (made on first use)
+        self.img2img = None  # Variations: image-to-image sharing the same parts
+        self.cnets = {}      # Pose: ControlNet models by arch (freed with the image model)
         self.model = None
         self.arch = None
         self.base_sched = None
@@ -371,7 +373,8 @@ class Engine:
     def unload(self):
         """Free the GPU (for a chat model that needs all of it); the next generate loads the model again."""
         with self.lock:
-            self.pipe = self.i2v = self.inpaint = None
+            self.pipe = self.i2v = self.inpaint = self.img2img = None
+            self.cnets = {}
             self.model = self.arch = self.base_sched = None
             self.loaded_loras = {}
             gc.collect()
@@ -386,7 +389,8 @@ class Engine:
             self.status = f"loading model {name}"
             self.error = None
             try:
-                self.pipe = self.i2v = self.inpaint = None
+                self.pipe = self.i2v = self.inpaint = self.img2img = None
+                self.cnets = {}
                 gc.collect()
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
@@ -558,6 +562,8 @@ class Engine:
         if TRAIN.busy():
             raise RuntimeError("A LoRA is training on the GPU: wait for it or stop it (GPU tab → Train).")
         with self.lock:
+            if params.get("op") == "upscale":  # no picture model needed
+                return self._upscale(params, on_image)
             try:
                 want = params.get("model") or self.model or CFG["default_model"]
                 if self.pipe is None or want != self.model:
@@ -575,6 +581,10 @@ class Engine:
                     return self._video(d, loras)
                 sched_cls, sched_kw = SCHEDULERS.get(d.get("scheduler"), SCHEDULERS["dpmpp_2m_karras"])
                 self.pipe.scheduler = sched_cls.from_config(self.base_sched, **sched_kw)
+                if d.get("op") in ("fix", "vary", "outpaint", "pose"):
+                    if self.arch not in ("sdxl", "sd15"):
+                        raise ValueError("Pick a picture model for this, not a video model.")
+                    return getattr(self, "_" + d["op"])(d, loras, on_image)
                 if d.get("init_image") and d.get("mask"):
                     return self._inpaint(d, loras, on_image)
 
@@ -619,54 +629,199 @@ class Engine:
     def _inpaint(self, d, loras, on_image=None):
         """Redraws the masked part of a picture (white in the mask) with the same model. only_masked: the part
         and `padding` pixels round it are cut out, drawn at full resolution, and blended back (crop and stitch)."""
-        from diffusers import AutoPipelineForInpainting
         from PIL import Image
         src_p, mask_p = Path(d["init_image"]), Path(d["mask"])
         if not src_p.is_file() or not mask_p.is_file():
             raise ValueError("The picture or its mask did not reach the GPU.")
         src = Image.open(src_p).convert("RGB")
         mask = Image.open(mask_p).convert("L").resize(src.size)
-        if self.inpaint is None:
-            self.inpaint = AutoPipelineForInpainting.from_pipe(self.pipe)
-        pipe = self.inpaint
-        pipe.scheduler = self.pipe.scheduler
-        res = 1024 if self.arch == "sdxl" else 768
         only = str(d.get("only_masked", True)).lower() not in ("false", "0", "no")
-        box = inpaint_box(mask, int(d.get("padding", 64)), only)
-        if box is None:
+        if inpaint_box(mask, 0) is None:
             raise ValueError("The mask is empty: paint the part to redraw first.")
-        crop, mcrop = src.crop(box), mask.crop(box)
-        size = inpaint_size(crop.size, res)
         strength = max(0.05, min(1.0, float(d.get("strength", 0.7))))
-        seed = int(d.get("seed", -1))
-        if seed < 0:
-            seed = random.randint(0, 2**32 - 1)
-        count = max(1, min(int(d.get("count", 1)), 4))
-        steps = int(d["steps"])
+        seed, count = self._seed(d), max(1, min(int(d.get("count", 1)), 4))
         files = []
         for i in range(count):
             self.status = f"inpainting {i + 1}/{count}"
             s = (seed + i) % 2**32
-            out = pipe(prompt=d["prompt"], negative_prompt=d.get("negative_prompt") or None,
-                       image=crop.resize(size, Image.LANCZOS), mask_image=mcrop.resize(size, Image.LANCZOS),
-                       strength=strength, num_inference_steps=max(steps, int(round(10 / strength))),
-                       guidance_scale=float(d["cfg"]), width=size[0], height=size[1],
-                       generator=torch.Generator(DEVICE).manual_seed(s)).images[0]
-            img = inpaint_stitch(src, mask, out, box)
-            meta = {"prompt": d["prompt"], "negative_prompt": d.get("negative_prompt"), "model": self.model,
-                    "loras": loras, "seed": s, "steps": steps, "cfg": float(d["cfg"]), "width": src.width,
-                    "height": src.height, "scheduler": d.get("scheduler"), "inpainted_from": d.get("source_name"),
-                    "strength": strength, "only_masked": only}
-            info = PngInfo()
-            info.add_text("parameters", json.dumps(meta))
-            fn = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}_{s}_inp.png"
-            img.save(fn, pnginfo=info)
-            files.append(str(fn))
-            if on_image:
-                on_image(fn)
+            img = self._redraw(src, mask, d, strength, s, only, int(d.get("padding", 64)))
+            files.append(self._save(img, d, loras, s, "inp", on_image, inpainted_from=d.get("source_name"),
+                                    strength=strength, only_masked=only))
+        return self._done(files, seed)
+
+    # -- the picture tools (Upscale, Fix, Variations, Outpaint, Pose)
+    @staticmethod
+    def _seed(d):
+        seed = int(d.get("seed", -1))
+        return random.randint(0, 2**32 - 1) if seed < 0 else seed
+
+    def _res(self):
+        return 1024 if self.arch == "sdxl" else 768
+
+    def _source(self, d):
+        from PIL import Image
+        p = Path(d.get("init_image") or "")
+        if not p.is_file():
+            raise ValueError("The picture did not reach the GPU.")
+        return Image.open(p).convert("RGB")
+
+    def _save(self, img, d, loras, seed, tag, on_image, **extra):
+        meta = {"prompt": d.get("prompt") or "", "negative_prompt": d.get("negative_prompt"), "model": self.model,
+                "loras": loras, "seed": seed, "steps": int(d.get("steps") or 0), "cfg": float(d.get("cfg") or 0),
+                "width": img.width, "height": img.height, "scheduler": d.get("scheduler"), "tool": d.get("op"),
+                **extra}
+        info = PngInfo()
+        info.add_text("parameters", json.dumps(meta))
+        fn = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}_{seed}_{tag}.png"
+        img.save(fn, pnginfo=info)
+        if on_image:
+            on_image(fn)
+        return str(fn)
+
+    def _done(self, files, seed):
         self.status = "ready"
         self.last_activity = time.time()
         return {"files": files, "seed": seed, "model": self.model}
+
+    def _redraw(self, src, mask, d, strength, seed, only=True, padding=64):
+        """One inpaint pass: the masked part (and `padding` round it) redrawn and blended back."""
+        from diffusers import AutoPipelineForInpainting
+        from PIL import Image
+        if self.inpaint is None:
+            self.inpaint = AutoPipelineForInpainting.from_pipe(self.pipe)
+        pipe = self.inpaint
+        pipe.scheduler = self.pipe.scheduler
+        box = inpaint_box(mask, padding, only)
+        crop, mcrop = src.crop(box), mask.crop(box)
+        size = inpaint_size(crop.size, self._res())
+        steps = int(d["steps"])
+        out = pipe(prompt=d["prompt"], negative_prompt=d.get("negative_prompt") or None,
+                   image=crop.resize(size, Image.LANCZOS), mask_image=mcrop.resize(size, Image.LANCZOS),
+                   strength=strength, num_inference_steps=max(steps, int(round(10 / strength))),
+                   guidance_scale=float(d["cfg"]), width=size[0], height=size[1],
+                   generator=torch.Generator(DEVICE).manual_seed(seed)).images[0]
+        return inpaint_stitch(src, mask, out, box)
+
+    def _upscale(self, d, on_image=None):
+        """Twice the size with Real-ESRGAN (drawn at 4x in tiles, then scaled down for a clean result)."""
+        from PIL import Image
+        self.last_activity = time.time()
+        src = self._source(d)
+        if max(src.size) > 2048:
+            raise ValueError("The picture is already large (over 2048 px): upscale works up to 2048 px.")
+        self.status = "upscaling"
+        try:
+            up = upscale_esrgan(src)
+            img = up.resize((src.width * 2, src.height * 2), Image.LANCZOS)
+            seed = self._seed(d)
+            fn = self._save(img, {**d, "op": "upscale"}, [], seed, "up", on_image, upscaled_from=d.get("source_name"))
+            return self._done([fn], seed)
+        finally:
+            self.status = "ready"
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+    def _fix(self, d, loras, on_image=None):
+        """Faces and hands found by a detector are redrawn one by one at full resolution (like Inpaint)."""
+        from PIL import Image, ImageDraw
+        src = self._source(d)
+        self.status = "finding faces and hands"
+        boxes = detect_parts(src, d.get("parts") or ["face", "hand"])
+        if not boxes:
+            raise ValueError("No face or hand was found in this picture.")
+        strength = max(0.1, min(0.8, float(d.get("strength", 0.4))))
+        seed, count = self._seed(d), max(1, min(int(d.get("count", 1)), 2))
+        files = []
+        for i in range(count):
+            s = (seed + i) % 2**32
+            img = src
+            for n, (x0, y0, x1, y1) in enumerate(boxes, 1):
+                self.status = f"fixing {n}/{len(boxes)}" + (f" (version {i + 1}/{count})" if count > 1 else "")
+                mask = Image.new("L", src.size, 0)
+                mx, my = (x1 - x0) * 0.08, (y1 - y0) * 0.08
+                ImageDraw.Draw(mask).ellipse((x0 - mx, y0 - my, x1 + mx, y1 + my), fill=255)
+                img = self._redraw(img, mask, d, strength, s, True, 32)
+            files.append(self._save(img, d, loras, s, "fix", on_image, fixed_from=d.get("source_name"),
+                                    strength=strength, parts_fixed=len(boxes)))
+        return self._done(files, seed)
+
+    def _vary(self, d, loras, on_image=None):
+        """New pictures close to this one: image-to-image at `strength` (0.2 close, 0.8 loose)."""
+        from diffusers import AutoPipelineForImage2Image
+        from PIL import Image
+        src = self._source(d)
+        if self.img2img is None:
+            self.img2img = AutoPipelineForImage2Image.from_pipe(self.pipe)
+        pipe = self.img2img
+        pipe.scheduler = self.pipe.scheduler
+        size = inpaint_size(src.size, self._res())
+        strength = max(0.1, min(0.9, float(d.get("strength", 0.5))))
+        seed, count = self._seed(d), max(1, min(int(d.get("count", 2)), 4))
+        steps = int(d["steps"])
+        files = []
+        for i in range(count):
+            self.status = f"variation {i + 1}/{count}"
+            s = (seed + i) % 2**32
+            img = pipe(prompt=d["prompt"], negative_prompt=d.get("negative_prompt") or None,
+                       image=src.resize(size, Image.LANCZOS), strength=strength,
+                       num_inference_steps=max(steps, int(round(10 / strength))), guidance_scale=float(d["cfg"]),
+                       generator=torch.Generator(DEVICE).manual_seed(s)).images[0]
+            files.append(self._save(img, d, loras, s, "var", on_image, varied_from=d.get("source_name"),
+                                    strength=strength))
+        return self._done(files, seed)
+
+    def _outpaint(self, d, loras, on_image=None):
+        """A bigger canvas: the picture stays, the new strips (left/right/top/bottom, as parts of its size) are
+        drawn to match it."""
+        src = self._source(d)
+        canvas, mask = outpaint_canvas(src, *(float(d.get(k) or 0) for k in ("left", "right", "top", "bottom")))
+        seed, count = self._seed(d), max(1, min(int(d.get("count", 1)), 4))
+        files = []
+        for i in range(count):
+            self.status = f"outpainting {i + 1}/{count}"
+            s = (seed + i) % 2**32
+            img = self._redraw(canvas, mask, d, 1.0, s, False, 0)
+            files.append(self._save(img, d, loras, s, "out", on_image, outpainted_from=d.get("source_name")))
+        return self._done(files, seed)
+
+    def _pose(self, d, loras, on_image=None):
+        """A new picture in the pose of this one: OpenPose finds the pose, ControlNet holds the new one to it."""
+        from PIL import Image
+        src = self._source(d)
+        self.status = "finding the pose"
+        pose = detect_pose(src)
+        cn = self.cnets.get(self.arch)
+        if cn is None:
+            from diffusers import ControlNetModel
+            self.status = "loading the pose model (first time: a few minutes)"
+            repo = POSE_CONTROLNET[self.arch]
+            try:
+                cn = ControlNetModel.from_pretrained(repo, torch_dtype=DTYPE, variant="fp16", token=HF_TOKEN)
+            except Exception:
+                cn = ControlNetModel.from_pretrained(repo, torch_dtype=DTYPE, token=HF_TOKEN)
+            cn = self.cnets[self.arch] = cn.to(DEVICE)
+        if self.arch == "sdxl":
+            from diffusers import StableDiffusionXLControlNetPipeline as P
+        else:
+            from diffusers import StableDiffusionControlNetPipeline as P
+        pipe = P.from_pipe(self.pipe, controlnet=cn)
+        pipe.scheduler = self.pipe.scheduler
+        width, height = (int(d["width"]) // 8 * 8, int(d["height"]) // 8 * 8) if d.get("width") and d.get("height") \
+            else inpaint_size(src.size, self._res())
+        pose = pose.resize((width, height), Image.LANCZOS)
+        scale = max(0.2, min(1.5, float(d.get("control", 0.8))))
+        seed, count = self._seed(d), max(1, min(int(d.get("count", 2)), 4))
+        files = []
+        for i in range(count):
+            self.status = f"posing {i + 1}/{count}"
+            s = (seed + i) % 2**32
+            img = pipe(prompt=d["prompt"], negative_prompt=d.get("negative_prompt") or None, image=pose,
+                       controlnet_conditioning_scale=scale, num_inference_steps=int(d["steps"]),
+                       guidance_scale=float(d["cfg"]), width=width, height=height,
+                       generator=torch.Generator(DEVICE).manual_seed(s)).images[0]
+            files.append(self._save(img, d, loras, s, "pose", on_image, pose_from=d.get("source_name"),
+                                    control=scale))
+        return self._done(files, seed)
 
     def _video(self, d, loras):
         """One clip: text-to-video, or image-to-video when d['image'] is a picture on this VM."""
@@ -807,6 +962,107 @@ def inpaint_stitch(src, mask, out, box):
     img = src.copy()
     img.paste(Image.composite(part, src.crop(box), soft), box[:2])
     return img
+
+
+POSE_CONTROLNET = {"sdxl": "xinsir/controlnet-openpose-sdxl-1.0", "sd15": "lllyasviel/control_v11p_sd15_openpose"}
+ESRGAN_SOURCE = "hf:ai-forever/Real-ESRGAN/RealESRGAN_x4.pth"
+DETECTORS = {"face": "hf:Bingsu/adetailer/face_yolov8n.pt", "hand": "hf:Bingsu/adetailer/hand_yolov8n.pt"}
+_TOOLS = {}
+
+
+def _pip(*pkgs):
+    import importlib.util
+    missing = [p for p, mod in pkgs if importlib.util.find_spec(mod) is None]
+    if missing:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", *missing], check=True)
+
+
+def upscale_esrgan(img, tile=512, pad=16):
+    """Real-ESRGAN 4x, in tiles so a big picture fits on any GPU."""
+    import numpy as np
+    from PIL import Image
+    if "esrgan" not in _TOOLS:
+        _pip(("spandrel", "spandrel"))
+        from spandrel import ModelLoader
+        m = ModelLoader().load_from_file(str(fetch(ESRGAN_SOURCE, MODELS_DIR, "esrgan")))
+        m = m.to(DEVICE).eval()
+        if DEVICE == "cuda" and m.supports_half:
+            m = m.half()
+        _TOOLS["esrgan"] = m
+    m = _TOOLS["esrgan"]
+    scale = m.scale
+    x = torch.from_numpy(np.asarray(img, dtype=np.float32) / 255.0).permute(2, 0, 1)[None]
+    _, _, h, w = x.shape
+    out = torch.zeros((1, 3, h * scale, w * scale))
+    dtype = next(m.model.parameters()).dtype
+    with torch.no_grad():
+        for y0 in range(0, h, tile):
+            for x0 in range(0, w, tile):
+                ya, xa = max(0, y0 - pad), max(0, x0 - pad)
+                yb, xb = min(h, y0 + tile + pad), min(w, x0 + tile + pad)
+                part = m(x[:, :, ya:yb, xa:xb].to(DEVICE, dtype)).float().cpu()
+                cy, cx = (y0 - ya) * scale, (x0 - xa) * scale
+                th, tw = (min(h, y0 + tile) - y0) * scale, (min(w, x0 + tile) - x0) * scale
+                out[:, :, y0 * scale:y0 * scale + th, x0 * scale:x0 * scale + tw] = part[:, :, cy:cy + th, cx:cx + tw]
+    arr = (out[0].clamp(0, 1).permute(1, 2, 0).numpy() * 255).round().astype("uint8")
+    return Image.fromarray(arr)
+
+
+def detect_parts(img, parts, conf=0.3, most=8):
+    """Boxes (x0, y0, x1, y1) of the faces and/or hands in a picture, biggest first."""
+    _pip(("ultralytics", "ultralytics"))
+    from ultralytics import YOLO
+    boxes = []
+    for part in parts:
+        if part not in DETECTORS:
+            continue
+        key = "yolo_" + part
+        if key not in _TOOLS:
+            src = DETECTORS[part]
+            from huggingface_hub import hf_hub_download
+            bits = src[3:].split("/")
+            _TOOLS[key] = YOLO(hf_hub_download("/".join(bits[:2]), "/".join(bits[2:]), token=HF_TOKEN))
+        for r in _TOOLS[key](img, conf=conf, verbose=False):
+            boxes += [tuple(float(v) for v in b) for b in r.boxes.xyxy.tolist()]
+    boxes.sort(key=lambda b: -(b[2] - b[0]) * (b[3] - b[1]))
+    return [b for b in boxes if (b[2] - b[0]) >= 16 and (b[3] - b[1]) >= 16][:most]
+
+
+def detect_pose(img):
+    """The OpenPose skeleton (body, hands and face) of a picture, as a picture."""
+    if "openpose" not in _TOOLS:
+        _pip(("controlnet_aux", "controlnet_aux"))
+        from controlnet_aux import OpenposeDetector
+        _TOOLS["openpose"] = OpenposeDetector.from_pretrained("lllyasviel/Annotators")
+    pose = _TOOLS["openpose"](img, hand_and_face=True)
+    if pose is None or pose.convert("L").getbbox() is None:
+        raise ValueError("No person's pose was found in this picture.")
+    return pose.convert("RGB")
+
+
+def outpaint_canvas(src, left=0.0, right=0.0, top=0.0, bottom=0.0, feather=24):
+    """The bigger canvas for Outpaint and its mask (white = to draw). New strips start as the stretched,
+    blurred edge with a little noise, so the model continues the picture instead of starting from grey."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    sides = [max(0.0, min(1.0, v)) for v in (left, right, top, bottom)]
+    if not any(sides):
+        raise ValueError("Choose at least one side to extend.")
+    w, h = src.size
+    l, r, t, b = (int(round(v * (w if i < 2 else h) / 8)) * 8 for i, v in enumerate(sides))
+    W, H = w + l + r, h + t + b
+    if max(W, H) > 3072:
+        raise ValueError("That would be too big (over 3072 px): extend less.")
+    base = np.asarray(src)
+    padded = np.pad(base, ((t, b), (l, r), (0, 0)), mode="edge")
+    canvas = Image.fromarray(padded).filter(ImageFilter.GaussianBlur(24))
+    noise = np.random.default_rng().normal(0, 18, (H, W, 3))
+    canvas = Image.fromarray(np.clip(np.asarray(canvas, dtype=np.float32) + noise, 0, 255).astype("uint8"))
+    canvas.paste(src, (l, t))
+    mask = Image.new("L", (W, H), 255)
+    inner = (l + (feather if l else 0), t + (feather if t else 0), l + w - (feather if r else 0), t + h - (feather if b else 0))
+    mask.paste(0, inner)
+    return canvas, mask
 
 
 def _fit(img, width, height):

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight, Download, FileText, Film, Heart, Info, Paintbrush, RotateCcw, Share2, Star, Trash2, X } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, Download, Expand, FileText, Film, Heart, Info, Maximize2, Paintbrush, PersonStanding, ScanFace, Shuffle, RotateCcw, Share2, Star, Trash2, X } from "lucide-react";
 import { InpaintScreen } from "./InpaintScreen";
+import { ToolScreen } from "./ToolScreen";
 import { SaveTemplateDialog } from "./Extras";
 import { useApp, A } from "../store";
-import { infoSeconds, isVideoName, videoModels } from "../api";
+import { EditOp, infoSeconds, isVideoName, videoModels } from "../api";
 import { Btn, Dialog, IconBtn, SmallAction, Spinner, VideoPlayer, useBlob } from "./common";
 
 /** Full-screen viewer: arrows or swipe between images, wheel or pinch or double-click to zoom. */
@@ -13,6 +14,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
   const [saveTpl, setSaveTpl] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [inpaint, setInpaint] = useState(false);
+  const [tool, setTool] = useState<EditOp | null>(null);
   const hasVideo = useApp((x) => (x.state ? videoModels(x.state).length > 0 : false));
   const cache = useApp((x) => x.infoCache);
   useEffect(() => { setI((k) => Math.min(k, names.length - 1)); }, [names.length]);
@@ -22,7 +24,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (showInfo || confirmDelete || inpaint) return;
+      if (showInfo || confirmDelete || inpaint || tool) return;
       if (e.key === "Escape") A.closeViewer();
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key === "ArrowRight") go(1);
@@ -51,6 +53,11 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
       <div className="viewer-bar">
         {!isVideoName(current) && hasVideo && <SmallAction icon={Film} label="Animate" onClick={() => A.animate(current)} />}
         {!isVideoName(current) && <SmallAction icon={Paintbrush} label="Inpaint" onClick={() => setInpaint(true)} />}
+        {!isVideoName(current) && <SmallAction icon={Maximize2} label="Upscale" onClick={() => setTool("upscale")} />}
+        {!isVideoName(current) && <SmallAction icon={ScanFace} label="Fix" onClick={() => setTool("fix")} />}
+        {!isVideoName(current) && <SmallAction icon={Shuffle} label="Vary" onClick={() => setTool("vary")} />}
+        {!isVideoName(current) && <SmallAction icon={Expand} label="Outpaint" onClick={() => setTool("outpaint")} />}
+        {!isVideoName(current) && <SmallAction icon={PersonStanding} label="Pose" onClick={() => setTool("pose")} />}
         {info && <SmallAction icon={RotateCcw} label="Reuse" onClick={() => A.reuse(info, false)} />}
         {info && <SmallAction icon={FileText} label="Template" onClick={() => setSaveTpl(true)} />}
         {info && !isVideoName(current) && info.prompt && <SmallAction icon={BookOpen} label="Story" onClick={() => A.storyFromPicture(info.prompt)} />}
@@ -76,6 +83,7 @@ export function Viewer({ names, start }: { names: string[]; start: number }) {
         </Dialog>
       )}
       {inpaint && <InpaintScreen name={current} info={info} onClose={() => setInpaint(false)} />}
+      {tool && <ToolScreen key={tool + current} op={tool} name={current} info={info} onClose={() => setTool(null)} />}
       {confirmDelete && (
         <Dialog title={isVideoName(current) ? "Delete this video?" : "Delete this image?"} onClose={() => setConfirmDelete(false)} actions={<>
           <Btn kind="text" onClick={() => setConfirmDelete(false)}>Cancel</Btn>

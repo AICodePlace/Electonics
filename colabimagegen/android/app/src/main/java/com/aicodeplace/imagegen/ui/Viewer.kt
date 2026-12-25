@@ -32,6 +32,11 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Accessibility
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Description
@@ -163,7 +168,14 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
                     if (!isVideoName(current) && vm.state?.videoModels?.isNotEmpty() == true) {
                         Action(Icons.Outlined.Movie, "Animate") { vm.animate(current) }
                     }
-                    if (!isVideoName(current)) Action(Icons.Outlined.Brush, "Inpaint") { vm.openInpaint(current) }
+                    if (!isVideoName(current)) {
+                        Action(Icons.Outlined.Brush, "Inpaint") { vm.openInpaint(current) }
+                        Action(Icons.Outlined.ZoomIn, "Upscale") { vm.openTool("upscale", current) }
+                        Action(Icons.Outlined.Face, "Fix") { vm.openTool("fix", current) }
+                        Action(Icons.Outlined.Shuffle, "Vary") { vm.openTool("vary", current) }
+                        Action(Icons.Outlined.OpenInFull, "Outpaint") { vm.openTool("outpaint", current) }
+                        Action(Icons.Outlined.Accessibility, "Pose") { vm.openTool("pose", current) }
+                    }
                     vm.info(current)?.let { info ->
                         Action(Icons.Outlined.Replay, "Reuse") { vm.reuse(info, sameSeed = false) }
                         Action(Icons.Outlined.Description, "Template") { saveTpl = true }
@@ -176,6 +188,7 @@ fun Viewer(vm: AppViewModel, names: List<String>, start: Int) {
         }
 
         vm.inpaintFor?.let { InpaintScreen(vm, it) }
+        vm.toolFor?.let { (op, n) -> ToolScreen(vm, op, n) }
 
         if (showInfo && current != null) {
             val info = vm.info(current)
