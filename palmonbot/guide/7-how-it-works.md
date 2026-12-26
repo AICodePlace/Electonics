@@ -1,0 +1,36 @@
+# 7. How it works
+
+Every 3 seconds the bot takes a screenshot through ADB, compares it with your pictures, reads your numbers,
+checks your rules, and sends a tap if there is something to do. Everything runs on your computer. There is no
+AI player in it: it does exactly what your rules and pictures say.
+
+## What was built
+
+1. **Chore bot:** taps buttons it has been shown, stops on purchase screens, waits when the game is not in front.
+2. **Actions:** named series of taps, taught by showing each button.
+3. **Readings:** named numbers read from the screen with RapidOCR.
+4. **Rules:** your own logic in a text file.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `bot.py` | The commands, screenshots, matching and taps |
+| `logic.py` | Turns screen text into numbers, and `rules.txt` into rules |
+| `test_logic.py` | Automatic checks for `logic.py`: `python -m unittest` |
+| `rules.example.txt` | Rules to copy |
+| `templates/`, `actions/`, `readings.json`, `rules.txt` | What you teach it. Only on your computer, not on GitHub |
+
+## What has been tested
+
+Tested with a simulated device and a small fake game: matching, teaching and running actions, reading numbers,
+rules, having no speed-up, stopping on a purchase screen, and practice runs. Waiting when another app opens was
+tested in the first version.
+
+**Not tested yet:** the real game, BlueStacks, a real phone, and drawing boxes with the mouse. Expect some tuning.
+
+## What it does not do
+
+- Fight battles or plan upgrades by itself
+- Understand a screen you have not taught it
+- Hide from the game's bot detection, or run many accounts
