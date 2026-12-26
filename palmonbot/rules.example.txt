@@ -1,0 +1,8 @@
+# Copy this file to rules.txt and change it. One rule per line, most important first.
+# The names are the ones you chose with "learn", "read" and "crop".
+
+# No army: train soldiers, then use a speed-up if there is one.
+when army < 1 do train_soldiers, use_speedup every 10m
+
+# Army not full and enough money: train aircraft.
+when army < army_max and money > 50K do train_airplanes every 30m

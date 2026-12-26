@@ -1,2 +1,6 @@
 screen.png
 templates/
+actions/
+readings.json
+rules.txt
+__pycache__/

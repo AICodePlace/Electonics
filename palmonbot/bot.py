@@ -2,11 +2,16 @@
 """Tap known buttons in a mobile game through ADB. See README.md.
 
   bot.py shot                 save a screenshot to screen.png
-  bot.py crop 10_help         draw a box round a button, save it as a template
-  bot.py test                 show what matches on the screen now, tap nothing
-  bot.py run [--dry-run]      find buttons and tap them (Ctrl+C stops)
+  bot.py crop 10_help         draw a box round something, save it as a picture
+  bot.py learn train_soldiers teach an action by showing each button in turn
+  bot.py do train_soldiers    try one action now
+  bot.py read army            draw a box round a number, save it as a reading
+  bot.py list                 show everything you have taught it
+  bot.py test                 show what it sees and which rules hold, tap nothing
+  bot.py run [--dry-run]      play by your rules (Ctrl+C stops)
 """
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -16,10 +21,21 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from logic import NAME, parse_reading, parse_rules
+
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / "templates"
+ACTIONS = HERE / "actions"
+READINGS = HERE / "readings.json"
+RULES = HERE / "rules.txt"
 MAX_REPEATS = 5   # taps on one button with no other button in between
 REST = 300        # seconds a button is ignored after MAX_REPEATS
+STEP_WAIT = 8     # seconds an action waits for its next button to appear
+MIN_OCR = 0.8     # how sure the number reader must be
+
+
+class Halt(Exception):
+    """The bot must stop and hand over to the player."""
 
 
 def adb(args, *cmd):
@@ -50,16 +66,101 @@ def foreground(args):
     return m.group(1) if m else None
 
 
-def load_templates():
+def load_pictures(folder):
     found = {}
-    for p in sorted(TEMPLATES.glob("*.png")):
+    for p in sorted(folder.glob("*.png")):
         img = cv2.imread(str(p), cv2.IMREAD_COLOR)
         if img is None:
             sys.exit(f"Cannot read {p}")
         found[p.stem] = img
-    if not found:
-        sys.exit("No templates yet. Make one with: bot.py crop 10_help")
     return found
+
+
+def load_actions():
+    if not ACTIONS.is_dir():
+        return {}
+    return {d.name: load_pictures(d) for d in sorted(ACTIONS.iterdir()) if d.is_dir()}
+
+
+def load_readings():
+    return json.loads(READINGS.read_text()) if READINGS.exists() else {}
+
+
+def load_rules(readings, pictures, actions):
+    if not RULES.exists():
+        return []
+    try:
+        rules = parse_rules(RULES.read_text(encoding="utf-8-sig"), readings, pictures, actions)
+    except ValueError as e:
+        sys.exit(str(e))
+    if rules and "home" not in pictures:
+        sys.exit("Rules need a picture called 'home', so they only run on the main screen.\n"
+                 "Open the main screen and run: bot.py crop home")
+    return rules
+
+
+def is_stop(name):
+    return name.startswith("stop")
+
+
+def is_auto(name):
+    """Pictures that start with a digit are tapped whenever they are seen."""
+    return name[0].isdigit()
+
+
+def tap(args, x, y):
+    adb(args, "shell", "input", "tap", str(x), str(y))
+
+
+def choose_box(img):
+    scale = min(1.0, 900 / max(img.shape[:2]))
+    small = cv2.resize(img, None, fx=scale, fy=scale)
+    title = "Draw a box, then press Enter"
+    box = cv2.selectROI(title, small)
+    cv2.destroyAllWindows()
+    return [int(v / scale) for v in box]
+
+
+def cut(img, box):
+    """The part of img inside box, or None if the box is not usable."""
+    x, y, w, h = box
+    if x < 0 or y < 0 or w < 8 or h < 8 or x + w > img.shape[1] or y + h > img.shape[0]:
+        return None
+    return img[y:y + h, x:x + w]
+
+
+_ocr = None
+
+
+def read_number(screen, spec):
+    """Return (value, maximum, text). Value is None if it cannot be read safely."""
+    global _ocr
+    if [screen.shape[1], screen.shape[0]] != spec["screen"]:
+        sys.exit("The screen size changed since the readings were made. Make them again.")
+    if _ocr is None:
+        try:
+            from rapidocr import RapidOCR
+        except ImportError:
+            sys.exit("Readings need: pip install rapidocr onnxruntime")
+        _ocr = RapidOCR(params={"Global.log_level": "error"})
+    img = cut(screen, spec["box"])
+    if img.shape[0] < 40:
+        scale = 40 / img.shape[0]
+        img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    res = _ocr(img, use_det=False, use_cls=False, use_rec=True)
+    if not res.txts:
+        return None, None, ""
+    text = res.txts[0]
+    if res.scores[0] < MIN_OCR:
+        return None, None, text
+    return (*parse_reading(text), text)
+
+
+def read_all(screen, readings):
+    values = {}
+    for name, spec in readings.items():
+        values[name], values[name + "_max"], _ = read_number(screen, spec)
+    return values
 
 
 def match(screen, tpl):
@@ -81,53 +182,197 @@ def cmd_crop(args):
     if not re.fullmatch(r"[\w-]+", args.name):
         sys.exit("Use only letters, digits, _ and - in the name.")
     img = screenshot(args)
-    if args.box:
-        x, y, w, h = args.box
-    else:
-        scale = min(1.0, 900 / max(img.shape[:2]))
-        small = cv2.resize(img, None, fx=scale, fy=scale)
-        box = cv2.selectROI("Draw a box, then press Enter", small)
-        cv2.destroyAllWindows()
-        x, y, w, h = (int(v / scale) for v in box)
-    if x < 0 or y < 0 or w < 8 or h < 8 or x + w > img.shape[1] or y + h > img.shape[0]:
+    part = cut(img, args.box or choose_box(img))
+    if part is None:
         sys.exit("The box is empty, too small or off the screen. Nothing saved.")
     TEMPLATES.mkdir(exist_ok=True)
     out = TEMPLATES / f"{args.name}.png"
-    cv2.imwrite(str(out), img[y:y + h, x:x + w])
-    print("Saved", out)
+    cv2.imwrite(str(out), part)
+    use = ("the bot stops when it sees this" if is_stop(args.name) else
+           "the bot taps this whenever it sees it" if is_auto(args.name) else
+           "only looked at, for 'see' in rules")
+    print(f"Saved {out} ({use})")
+
+
+def check_name(name):
+    if not re.fullmatch(NAME, name) or name.lower() in ("see", "not", "and", "do", "when", "every"):
+        sys.exit("Start the name with a letter and use only letters, digits, _ and -.")
+
+
+def cmd_learn(args):
+    check_name(args.name)
+    folder = ACTIONS / args.name
+    if folder.exists():
+        sys.exit(f"'{args.name}' exists already. To teach it again, delete {folder}")
+    steps = []
+    print("Start on the main screen. Your boxes are really tapped, so the game moves on.")
+    while True:
+        q = f"Step {len(steps) + 1}: press Enter when the next button is showing, or type done: "
+        if input(q).strip().lower() == "done":
+            break
+        img = screenshot(args)
+        box = choose_box(img)
+        part = cut(img, box)
+        if part is None:
+            print("No usable box, so nothing was tapped. Try again.")
+            continue
+        steps.append(part)
+        tap(args, box[0] + box[2] // 2, box[1] + box[3] // 2)
+    if not steps:
+        sys.exit("No steps, so nothing was saved.")
+    folder.mkdir(parents=True)
+    for i, part in enumerate(steps, 1):
+        cv2.imwrite(str(folder / f"{i:02}.png"), part)
+    print(f"Saved action {args.name} with {len(steps)} steps.")
+
+
+def cmd_read(args):
+    check_name(args.name)
+    img = screenshot(args)
+    box = args.box or choose_box(img)
+    if cut(img, box) is None:
+        sys.exit("The box is empty, too small or off the screen. Nothing saved.")
+    spec = {"box": list(box), "screen": [img.shape[1], img.shape[0]]}
+    value, top, text = read_number(img, spec)
+    readings = load_readings()
+    readings[args.name] = spec
+    READINGS.write_text(json.dumps(readings, indent=2))
+    print(f"Saved reading {args.name}. It saw '{text}' and read it as {show(value, top)}")
+
+
+def show(value, top):
+    if value is None:
+        return "nothing it can use"
+    return f"{value:,}" + (f" of {top:,}" if top is not None else "")
+
+
+def cmd_list(args):
+    print("Pictures: " + (", ".join(load_pictures(TEMPLATES)) or "none"))
+    print("Actions:  " + (", ".join(f"{n} ({len(s)} steps)" for n, s in load_actions().items()) or "none"))
+    print("Readings: " + (", ".join(load_readings()) or "none"))
+    rules = RULES.read_text(encoding="utf-8-sig").splitlines() if RULES.exists() else []
+    print("Rules:")
+    for line in rules:
+        if line.split("#")[0].strip():
+            print("  " + line.strip())
 
 
 def cmd_test(args):
     screen = screenshot(args)
-    for name, tpl in load_templates().items():
+    pictures, readings = load_pictures(TEMPLATES), load_readings()
+    seen = {}
+    for name, tpl in pictures.items():
         score, x, y = match(screen, tpl)
-        print(f"{'MATCH' if score >= args.threshold else '  -  '} {score:.3f} {name} at {x},{y}")
+        seen[name] = score >= args.threshold
+        print(f"{'MATCH' if seen[name] else '  -  '} {score:.3f} {name} at {x},{y}")
+    values = {}
+    for name, spec in readings.items():
+        value, top, text = read_number(screen, spec)
+        values[name], values[name + "_max"] = value, top
+        print(f"READ  {name}: saw '{text}', {show(value, top)}")
+    for rule in load_rules(readings, pictures, load_actions()):
+        ok = seen["home"] and rule.holds(values, seen.get)
+        print(f"{'YES  ' if ok else 'no   '} {rule.text}")
 
 
-def cmd_run(args):
-    tpls = load_templates()
-    stops = {n: t for n, t in tpls.items() if n.startswith("stop")}
-    taps = {n: t for n, t in tpls.items() if n not in stops}
-    if not taps:
-        sys.exit("There are only stop templates, so there is nothing to tap.")
+def check_stops(args, screen, pictures):
+    for name, tpl in pictures.items():
+        if is_stop(name) and match(screen, tpl)[0] >= args.threshold:
+            raise Halt(f"Saw {name}: stopping so you can take over.")
+
+
+def do_action(args, name, steps, pictures, game):
+    """Tap each step's button in turn. False if a button never appeared."""
+    print(f"{time.strftime('%H:%M:%S')} action {name}", flush=True)
+    for step, tpl in steps.items():
+        deadline = time.monotonic() + STEP_WAIT
+        while True:
+            screen = screenshot(args)
+            check_stops(args, screen, pictures)
+            if foreground(args) != game:
+                print("  the game is not in front, giving up on this action")
+                return False
+            score, x, y = match(screen, tpl)
+            if score >= args.threshold:
+                break
+            if time.monotonic() > deadline:
+                print(f"  step {step} did not appear, giving up on this action")
+                return False
+            time.sleep(0.5)
+        print(f"  step {step}: tap {x},{y} ({score:.3f})", flush=True)
+        tap(args, x, y)
+        time.sleep(1.5)
+    return True
+
+
+def need_game(args):
     game = foreground(args)
     if not game:
         sys.exit("Cannot tell which app is open. Open the game and try again.")
+    return game
+
+
+def cmd_do(args):
+    actions = load_actions()
+    if args.name not in actions:
+        sys.exit(f"There is no action called '{args.name}'. You have: {', '.join(actions) or 'none'}")
+    ok = do_action(args, args.name, actions[args.name], load_pictures(TEMPLATES), need_game(args))
+    print("Done." if ok else "Not finished.")
+
+
+def cmd_run(args):
+    pictures, actions, readings = load_pictures(TEMPLATES), load_actions(), load_readings()
+    rules = load_rules(readings, pictures, actions)
+    taps = {n: t for n, t in pictures.items() if is_auto(n)}
+    if not taps and not rules:
+        sys.exit("Nothing to do yet: add rules, or a picture whose name starts with a number.")
+    game = need_game(args)
     print(f"Playing {game} for up to {args.minutes} minutes. Ctrl+C stops.")
     end = time.monotonic() + args.minutes * 60
     last, repeats, resting = None, 0, {}
+    ready = {}         # rule line -> time it may run again
+    held = set()       # rules that held on the previous look
+    at_home = True
     while time.monotonic() < end:
         screen = screenshot(args)
-        for name, tpl in stops.items():
-            if match(screen, tpl)[0] >= args.threshold:
-                print(f"Saw {name}: stopping so you can take over.")
-                return
+        check_stops(args, screen, pictures)
         # Checked after the screenshot, so a tap never lands in another app.
         if foreground(args) != game:
             print("The game is not in front. Waiting.")
+            held = set()
             time.sleep(args.interval)
             continue
         now = time.monotonic()
+
+        def sees(name):
+            return match(screen, pictures[name])[0] >= args.threshold
+
+        if rules:
+            was, at_home = at_home, sees("home")
+            if was and not at_home:
+                print("Not on the main screen, so rules are waiting.")
+        chosen = None
+        if rules and at_home:
+            values = read_all(screen, readings)
+            holding = {r.line for r in rules if ready.get(r.line, 0) <= now and r.holds(values, sees)}
+            # A rule must hold on two looks in a row, in case one number was misread.
+            chosen = next((r for r in rules if r.line in holding & held), None)
+            held = holding
+        else:
+            held = set()
+        if chosen:
+            seen = ", ".join(f"{k} {v:,}" for k, v in values.items() if v is not None)
+            print(f"{time.strftime('%H:%M:%S')} rule: {chosen.text}  [{seen}]", flush=True)
+            if args.dry_run:
+                print("  would do " + ", ".join(chosen.actions))
+            else:
+                for name in chosen.actions:
+                    if not do_action(args, name, actions[name], pictures, game):
+                        break
+            ready[chosen.line] = time.monotonic() + chosen.every
+            held = set()
+            time.sleep(args.interval)
+            continue
         for name, tpl in taps.items():
             if resting.get(name, 0) > now:
                 continue
@@ -137,7 +382,7 @@ def cmd_run(args):
             print(f"{time.strftime('%H:%M:%S')} {'would tap' if args.dry_run else 'tap'} "
                   f"{name} at {x},{y} ({score:.3f})", flush=True)
             if not args.dry_run:
-                adb(args, "shell", "input", "tap", str(x), str(y))
+                tap(args, x, y)
             repeats = repeats + 1 if name == last else 1
             last = name
             if repeats >= MAX_REPEATS:
@@ -158,6 +403,17 @@ def main():
     c.add_argument("name")
     c.add_argument("--box", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
     c.set_defaults(fn=cmd_crop)
+    n = sub.add_parser("learn")
+    n.add_argument("name")
+    n.set_defaults(fn=cmd_learn)
+    d = sub.add_parser("do")
+    d.add_argument("name")
+    d.set_defaults(fn=cmd_do)
+    m = sub.add_parser("read")
+    m.add_argument("name")
+    m.add_argument("--box", type=int, nargs=4, metavar=("X", "Y", "W", "H"))
+    m.set_defaults(fn=cmd_read)
+    sub.add_parser("list").set_defaults(fn=cmd_list)
     sub.add_parser("test").set_defaults(fn=cmd_test)
     r = sub.add_parser("run")
     r.add_argument("--dry-run", action="store_true")
@@ -167,6 +423,8 @@ def main():
     args = p.parse_args()
     try:
         args.fn(args)
+    except Halt as e:
+        print(e)
     except KeyboardInterrupt:
         print("\nStopped.")
 
