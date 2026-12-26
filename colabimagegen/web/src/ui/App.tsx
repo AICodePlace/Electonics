@@ -118,7 +118,7 @@ function StatusPill({ s, offline }: { s: ServerState | null; offline: boolean })
     style={{ background: color, width: 12, height: 12, display: "inline-block", flex: "none" }} />;
 }
 
-const MODE_HINT: Record<string, string> = { sex: "Adult content", bdsm: "Kink and bondage", hentai: "Adult anime art", god: "Everything, plus Multi" };
+const MODE_HINT: Record<string, string> = { sex: "Adult content", bdsm: "Kink and bondage", hentai: "Adult anime art", presex: "Your own sex plan", ansex: "Your own sex plan", hesex: "Your own sex plan", god: "Everything, plus Multi" };
 
 /** The content mode, as a small menu in the header (it tints the app and picks the LoRAs and checks). */
 function ModePicker() {

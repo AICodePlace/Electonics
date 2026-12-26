@@ -48,7 +48,7 @@ The server talks to the VM only through `colab exec` calls. The VM never needs a
 
 Everything here is the same in the Android app and the web app (`https://<your server>/app/`).
 
-The **mode switch** at the top (Sex · BDSM · Hentai · PixG · Gore · God) decides several things:
+The **mode switch** at the top (Sex · BDSM · Hentai · PixG · PreSex · AnSex · HeSex · Gore · God) decides several things:
 - which models and LoRAs are listed: each has a `category`;
 - what Prompt AI writes;
 - the colours: purple, black, dark red, black and gold.
@@ -62,7 +62,10 @@ Prompt AI's instructions for the mode, and the `PREFIX`, `POSITIVE` and `NEGATIV
 Hentai mode, or with a hentai model or LoRA, gets: the final prompt is PREFIX, the prompt, POSITIVE (adult tags), and
 the final negative prompt is the negative prompt, NEGATIVE (youth terms and quality faults).
 
-**PixG** (Pixel Gorgeous) holds your hi-res NSFW models and LoRAs (category `pixg`, Sex mode's rules). **Gore** holds
+**PixG** (Pixel Gorgeous) holds your hi-res NSFW models and LoRAs (category `pixg`, Sex mode's rules).
+**PreSex**, **AnSex** and **HeSex** (categories `presex`, `ansex`, `hesex`) are the owner's own sex modes: empty until
+models and LoRAs are set to them, with Sex mode's rules; Prompt AI uses the rules file's `PROMPT_AI` text for the mode
+when there is one, else Sex mode's. **Gore** holds
 your gore models and LoRAs (category `gore`): never sexual, and no stories. Both start empty.
 
 | tab | what it does |

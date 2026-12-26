@@ -27,7 +27,7 @@ private val Dark = darkColorScheme(
     error = Color(0xFFF2766B),
 )
 
-/** Sex: violet, BDSM: rose on black, PixG: cyan, Gore: blood red, God: gold. */
+/** Sex: violet, BDSM: rose on black, PixG: cyan, PreSex: pink, AnSex: orange, HeSex: blue, Gore: blood red, God: gold. */
 private fun modeScheme(mode: String) = when (mode) {
     "bdsm" -> Dark.copy(
         primary = Color(0xFFF0546F), onPrimary = Color(0xFF1D0208),
@@ -59,6 +59,12 @@ private fun modeScheme(mode: String) = when (mode) {
         surfaceContainerHighest = Color(0xFF261E1B),
         outline = Color(0xFF3D322E), outlineVariant = Color(0xFF2C2421),
     )
+    "presex" -> Dark.copy(primary = Color(0xFFFB7FA8), onPrimary = Color(0xFF2C0414),
+        primaryContainer = Color(0x29FB7FA8), onPrimaryContainer = Color(0xFFFFE1EC))
+    "ansex" -> Dark.copy(primary = Color(0xFFFB923C), onPrimary = Color(0xFF2B1200),
+        primaryContainer = Color(0x29FB923C), onPrimaryContainer = Color(0xFFFFE6D1))
+    "hesex" -> Dark.copy(primary = Color(0xFF60A5FA), onPrimary = Color(0xFF021A36),
+        primaryContainer = Color(0x2960A5FA), onPrimaryContainer = Color(0xFFDCEBFF))
     "gore" -> Dark.copy(
         primary = Color(0xFFE5484D), onPrimary = Color(0xFF2A0306),
         primaryContainer = Color(0x29E5484D), onPrimaryContainer = Color(0xFFFFDCDC),

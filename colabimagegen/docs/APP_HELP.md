@@ -56,7 +56,7 @@ The key is kept on the device. On the web, **Remember the key on this browser** 
 ## 3. The screen
 
 **Top bar** (left to right):
-- the **mode** (Sex, BDSM, Hentai, PixG, Gore, God): tap it to change. The mode decides which models and LoRAs are
+- the **mode** (Sex, BDSM, Hentai, PixG, PreSex, AnSex, HeSex, Gore, God): tap it to change. The mode decides which models and LoRAs are
   listed, which rules apply, what Prompt AI writes, and the colours.
 - the **status dot**: green = GPU ready, yellow = starting or busy, grey = off, red = a problem.
 - **magnifier**: Find models & LoRAs (opens Manage → Find).
@@ -82,6 +82,10 @@ A button with several views opens the one you used last; switch between them at 
 - **Sex, BDSM**: photo-real adult pictures, with those modes' models and LoRAs.
 - **Hentai**: adult anime art (only models and LoRAs marked hentai); the prompt gets an adult-only guard.
 - **PixG**: your hi-res models and LoRAs (Sex mode's rules).
+- **PreSex, AnSex, HeSex**: your own sex modes, for your own plans. They start empty: in **Manage**, tap the mode's
+  chip on the models and LoRAs you want there (only models and LoRAs marked **Every mode** show in them at first).
+  They follow Sex mode's rules, and Prompt AI uses Sex mode's instructions unless your rules file has its own text
+  for the mode.
 - **Gore**: gore models and LoRAs; never sexual; no stories.
 - **God**: everything listed, and Multi under Create.
 

@@ -27,12 +27,12 @@ fun loraMatches(name: String, keywords: List<String>, query: String): Boolean =
         .all { w -> name.lowercase().contains(w) || keywords.any { it.lowercase().contains(w) } }
 
 /** The app's modes: each shows its own LoRAs (plus the "any" ones) and has its own colours. */
-val MODES = listOf("sex", "bdsm", "hentai", "pixg", "gore", "god")
+val MODES = listOf("sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex", "gore", "god")
 /** Modes with violence and no sexual content: no sex stories there. */
 fun noStories(mode: String?) = mode == "gore"
 /** The categories a model or LoRA can have: a mode, or "any" (every mode). God mode shows everything. */
-val CATEGORIES = listOf("sex", "bdsm", "hentai", "pixg", "gore", "any")
-fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "hentai" -> "Hentai"; "pixg" -> "PixG"; "gore" -> "Gore"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
+val CATEGORIES = listOf("sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex", "gore", "any")
+fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "hentai" -> "Hentai"; "pixg" -> "PixG"; "presex" -> "PreSex"; "ansex" -> "AnSex"; "hesex" -> "HeSex"; "gore" -> "Gore"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
 
 /** The modes of a category: one ("sex") or several ("sex,bdsm"). */
 fun categoriesOf(category: String?): List<String> = category.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }

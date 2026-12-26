@@ -17,9 +17,24 @@ SHAPES = ("portrait", "landscape", "square")
 
 # Modes keep sex and violence apart: sex and BDSM modes refuse gore, killing, torture and non-consent;
 # gore mode refuses nudity and sexual content.
-MODES = ("sex", "bdsm", "hentai", "pixg", "gore", "god")  # god: every LoRA, but sex and gore are still never mixed
-SEXUAL_MODES = ("sex", "bdsm", "hentai", "pixg")  # hentai: adult anime art, its own models and LoRAs only;
+MODES = ("sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex", "gore", "god")  # god: every LoRA, but sex and gore are still never mixed
+SEXUAL_MODES = ("sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex")  # hentai: adult anime art, its own models and LoRAs only;
 # pixg (Pixel Gorgeous): the owner's hi-res NSFW models and LoRAs, with Sex mode's rules
+# presex, ansex, hesex: the owner's own sex modes (their own models and LoRAs), with Sex mode's rules; Prompt AI uses
+# the owner's text for the mode when the rules file has one, else Sex mode's (see mode_text).
+OWN_SEX_MODES = ("presex", "ansex", "hesex")
+
+
+def mode_text(mode):
+    """Prompt AI's instructions for a mode: the rules file's own text for it, or Sex mode's for the owner's own modes."""
+    mode = mode if mode in MODES else "sex"
+    if mode in OWN_SEX_MODES:
+        try:
+            t = rules.prompt_ai_text(mode)
+        except Exception:
+            t = ""
+        return t if (t or "").strip() else rules.prompt_ai_text("sex")
+    return rules.prompt_ai_text(mode)
 VIOLENCE_RE = rules.rule("violence")
 NONCONSENT_RE = rules.rule("nonconsent")
 SEX_RE = rules.rule("sexual")
@@ -158,7 +173,7 @@ def build(idea, target, catalog, default_model=None, mode="sex", expert=False):
                             for m in models)
     style = rules.style("video" if video else "image")
     system = (
-        f"{rules.prompt_ai_text(mode)}\n\n"
+        f"{mode_text(mode)}\n\n"
         + (f"{EXPERT_VIDEO if video else EXPERT_IMAGE}\n\n" if expert else "")
         + f"{style}\n\nChoose the model that suits the idea best from:\n{model_lines}\n\n"
         f"{rules.style('loras')}\n"
@@ -329,7 +344,7 @@ def plan_messages(idea, count, target, mode):
     refuse_minors(idea)
     refuse_for_mode(mode if mode in MODES else "sex", idea)
     system = (
-        f"{rules.prompt_ai_text(mode if mode in MODES else 'sex')}\n\n"
+        f"{mode_text(mode)}\n\n"
         f"You plan a set of {count} different {target}s from one idea. Write {count} variations, one line each "
         "(15 to 35 words), describing what is seen, not how it feels. Keep what the idea fixes the same in every line: the same person and their looks, any "
         "LoRA, model or keyword it names (copy those words exactly). Vary what the idea asks to vary, and otherwise "

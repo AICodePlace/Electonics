@@ -14,6 +14,9 @@
   --bg: #0b0b0c; --surface-variant: #1f1f22; --on-surface-variant: #a3a3ab; --container: #141416; --container-high: #19191c; --container-highest: #212125; --outline: #36363b; --outline-variant: #27272b; }
 .mode-pixg { --primary: #22d3ee; --on-primary: #00262c; --primary-container: rgba(34,211,238,.16); --on-primary-container: #d6f8ff;
   --bg: #100b0a; --surface-variant: #241b19; --on-surface-variant: #b2a39f; --container: #171211; --container-high: #1d1715; --container-highest: #261e1b; --outline: #3d322e; --outline-variant: #2c2421; }
+.mode-presex { --primary: #fb7fa8; --on-primary: #2c0414; --primary-container: rgba(251,127,168,.16); --on-primary-container: #ffe1ec; }
+.mode-ansex { --primary: #fb923c; --on-primary: #2b1200; --primary-container: rgba(251,146,60,.16); --on-primary-container: #ffe6d1; }
+.mode-hesex { --primary: #60a5fa; --on-primary: #021a36; --primary-container: rgba(96,165,250,.16); --on-primary-container: #dcebff; }
 .mode-gore { --primary: #e5484d; --on-primary: #2a0306; --primary-container: rgba(229,72,77,.16); --on-primary-container: #ffdcdc;
   --bg: #100b0a; --surface-variant: #241b19; --on-surface-variant: #b2a39f; --container: #171211; --container-high: #1d1715; --container-highest: #261e1b; --outline: #3d322e; --outline-variant: #2c2421; }
 .mode-hentai { --primary: #c58af9; --on-primary: #1d0630; --primary-container: rgba(197,138,249,.16); --on-primary-container: #f1e2ff;

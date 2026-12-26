@@ -18,7 +18,7 @@ val HELP: Map<String, HelpTopic> = mapOf(
         "The switch at the top picks Photo, Video or Multi (Multi in God mode only).",
         "Write a prompt, pick the model, the shape and 1-4 pictures. The LoRAs listed are the mode's LoRAs for that model's family (the coloured capsule). Tick one to see its keywords; tap a keyword to add it to the prompt.",
         "More options: negative prompt, steps, CFG, sampler and seed (-1 = random).",
-        "The mode switch at the top (Sex, BDSM, Hentai, PixG, Gore, God) decides which models and LoRAs show and which rules apply. Gore never allows sexual content.",
+        "The mode switch at the top (Sex, BDSM, Hentai, PixG, PreSex, AnSex, HeSex, Gore, God) decides which models and LoRAs show and which rules apply. PreSex, AnSex and HeSex are your own sex modes: they start empty, so set models and LoRAs to them in Manage (they follow Sex mode's rules). Gore never allows sexual content.",
         "Every picture is saved in the Gallery with its settings, so Reuse in the viewer brings them back.",
     )),
     "VIDEO" to HelpTopic("Create: video", listOf(

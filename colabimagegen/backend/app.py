@@ -3942,7 +3942,7 @@ def _train_check(j):
             if t:
                 promptai.refuse_minors(t)
                 promptai.check_mix(t, [j.get("category", "sex")])
-                if j.get("category") in ("sex", "bdsm", "pixg") and (m := story.FAMILY_RE.search(t)):
+                if j.get("category") in ("sex", "bdsm", "pixg", "presex", "ansex", "hesex") and (m := story.FAMILY_RE.search(t)):
                     raise promptai.PromptAIError(rules.message("story_family", m.group(0)))
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
@@ -4785,7 +4785,7 @@ def _clean_template(t):
     slots = {k: [str(v)[:200] for v in ((t.get("slots") or {}).get(k) or [])][:30] for k in story.slots_of(prompt)}
     out = {"name": name, "prompt": prompt, "slots": slots,
            "kind": t.get("kind") if t.get("kind") in ("image", "video") else "image",
-           "mode": t.get("mode") if t.get("mode") in ("sex", "bdsm", "hentai", "pixg", "gore", "god", "any") else "any"}
+           "mode": t.get("mode") if t.get("mode") in promptai.MODES + ("any",) else "any"}
     for k in ("negative", "model", "size", "shape"):
         if t.get(k):
             out[k] = str(t[k])[:1000]

@@ -6,12 +6,12 @@ export class ApiError extends Error {
   constructor(public code: number, message: string) { super(message); }
 }
 
-export const MODES = ["sex", "bdsm", "hentai", "pixg", "gore", "god"] as const;
+export const MODES = ["sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex", "gore", "god"] as const;
 /** Modes with violence and no sexual content: no sex stories there. */
 export const noStories = (m: string) => m === "gore";
-export const CATEGORIES = ["sex", "bdsm", "hentai", "pixg", "gore", "any"];
+export const CATEGORIES = ["sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex", "gore", "any"];
 export function modeLabel(m: string) {
-  return m === "bdsm" ? "BDSM" : m === "hentai" ? "Hentai" : m === "pixg" ? "PixG" : m === "gore" ? "Gore" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
+  return m === "bdsm" ? "BDSM" : m === "hentai" ? "Hentai" : m === "pixg" ? "PixG" : m === "presex" ? "PreSex" : m === "ansex" ? "AnSex" : m === "hesex" ? "HeSex" : m === "gore" ? "Gore" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
 }
 /** The modes of a category: one ("sex") or several ("sex,bdsm"). */
 export const categoriesOf = (c?: string | null) => String(c ?? "").split(",").map((x) => x.trim()).filter(Boolean);

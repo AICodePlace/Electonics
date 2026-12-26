@@ -48,5 +48,21 @@ class Categories(unittest.TestCase):
             c.update("loras", name, category="gore,sex")
 
 
+class OwnModes(unittest.TestCase):
+    def test_new_modes(self):
+        for m in ("presex", "ansex", "hesex"):
+            self.assertIn(m, promptai.MODES)
+            self.assertIn(m, promptai.SEXUAL_MODES)
+            self.assertEqual(catalog.clean_category(f"sex,{m}"), f"sex,{m}")
+            with self.assertRaises(ValueError):
+                catalog.clean_category(f"gore,{m}")
+            self.assertTrue(promptai.lora_in_mode({"category": m}, m))
+            self.assertFalse(promptai.lora_in_mode({"category": "sex"}, m))
+            self.assertTrue(promptai.lora_in_mode({"category": "any"}, m))
+            self.assertTrue(promptai.mode_text(m).strip())  # Sex mode's text when the rules have none for it
+            with self.assertRaises(promptai.PromptAIError):  # Sex mode's rules hold: violence is refused
+                promptai.refuse_for_mode(m, "covered in blood")
+
+
 if __name__ == "__main__":
     unittest.main()
