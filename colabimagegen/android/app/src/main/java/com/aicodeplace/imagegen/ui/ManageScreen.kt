@@ -13,6 +13,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.SmartToy
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Memory
@@ -66,7 +73,55 @@ fun ManageScreen(vm: AppViewModel, snack: SnackbarHostState) {
                 else -> CatalogScreen(vm, snack, embedded = true, show = "models")
             }
         }
+        AgentPickBar(vm)
     }
+    ChooseModel(vm)
+}
+
+/** What is gathered for the Agent: the model, its LoRAs, and the button that opens the Agent with them. */
+@Composable
+private fun AgentPickBar(vm: AppViewModel) {
+    val p = vm.agentPick ?: return
+    Surface(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh, tonalElevation = 2.dp) {
+        Row(Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.SmartToy, null)
+            Column(Modifier.weight(1f)) {
+                Text(p.model, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (p.loras.isEmpty()) "No LoRAs yet: tap the robot on a LoRA to add it (up to 4)"
+                    else p.loras.joinToString(", ") { "${it.first} ${it.second}" },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton({ vm.agentPickClear() }) { Icon(Icons.Outlined.Close, "Clear") }
+            Button({ vm.agentPickSend() }) { IconLabel(Icons.AutoMirrored.Outlined.Send, "Agent") }
+        }
+    }
+}
+
+/** A LoRA's models: the one picked goes with it into the Agent's message. */
+@Composable
+private fun ChooseModel(vm: AppViewModel) {
+    val c = vm.agentChoosing ?: return
+    val families = vm.state?.modelFamilies.orEmpty()
+    AlertDialog(
+        onDismissRequest = { vm.agentChoosing = null },
+        title = { Text("A model for ${c.lora}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("The picture models it works with. Then add more LoRAs with their robot button, and tap Agent to write what to make.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                c.models.forEach { m ->
+                    OutlinedButton({ vm.agentPickModel(m, c.lora to c.weight) }, Modifier.fillMaxWidth()) {
+                        Text(m + (families[m]?.let { " · $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton({ vm.agentChoosing = null }) { Text("Cancel") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

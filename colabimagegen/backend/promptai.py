@@ -6,7 +6,7 @@ allows names from it; check() then repairs what it got wrong before the app fill
 import json
 import re
 
-from catalog import family_of, lora_fits
+from catalog import categories, family_of, lora_fits
 import rules
 
 # The word lists and instruction texts are in builtin_rules.py (re-read when it changes, no restart).
@@ -40,17 +40,31 @@ def refuse_for_mode(mode, *texts):
 
 
 def lora_in_mode(lora, mode):
+    cs = categories(lora.get("category", "sex")) or ["sex"]  # one mode or several ("sex,bdsm")
     if mode == "god":  # an idea in God mode is either sexual or gore, never both (see build)
-        return lora.get("category", "sex") in SEXUAL_MODES + ("any",)
+        return any(c in SEXUAL_MODES + ("any",) for c in cs)
     if mode == "hentai":  # anime LoRAs only: the "any" ones are made for photo-real models
-        return lora.get("category", "sex") == "hentai"
-    return lora.get("category", "sex") in (mode, "any")
+        return "hentai" in cs
+    return mode in cs or "any" in cs
 
 
 def model_in_mode(model, mode):
+    cs = categories(model.get("category", "any")) or ["any"]
     if mode == "hentai":
-        return model.get("category", "any") == "hentai"
-    return mode == "god" or model.get("category", "any") in (mode, "any")
+        return "hentai" in cs
+    return mode == "god" or mode in cs or "any" in cs
+
+
+def needs_hentai_guard(mode, entries):
+    """Hentai mode, or a model or LoRA made for it: the picture gets the hentai adults-only guard. One that is also
+    in other modes ("sex,hentai") gets it in Hentai and God mode, and when the mode isn't known."""
+    if mode == "hentai":
+        return True
+    for e in entries:
+        cs = categories((e or {}).get("category"))
+        if "hentai" in cs and (cs == ["hentai"] or mode in (None, "", "god")):
+            return True
+    return False
 
 
 def hentai_guard(prompt, negative):
@@ -262,8 +276,7 @@ def check_obj(r, target, candidates):
     neg = str(r.get("negative_prompt") or "").strip()
     if mode == "gore" and target == "image" and "nsfw" not in neg.lower():
         neg = (neg + ", " if neg else "") + rules.style("gore_negative")
-    if mode == "hentai" or m.get("category") == "hentai" or any(
-            l.get("category") == "hentai" for l in candidates["loras"] if l["name"] in {x["name"] for x in loras}):
+    if needs_hentai_guard(mode, [m] + [l for l in candidates["loras"] if l["name"] in {x["name"] for x in loras}]):
         prompt, neg = hentai_guard(prompt, neg)
     out = {"target": target, "model": model, "loras": loras, "prompt": prompt,
            "negative_prompt": neg or None,

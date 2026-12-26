@@ -414,3 +414,7 @@ body { font-size: 15px; letter-spacing: -.005em; }
 .manage-switch .chips { flex-wrap: wrap; }
 .model-line { padding: 6px 0; border-bottom: 1px solid var(--line, rgba(127,127,127,.15)); }
 .model-line:last-child { border-bottom: none; }
+.sticky-search { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0; }
+.entry-pics .lora-pic { max-height: 260px; }
+.agent-pick-bar { position: sticky; bottom: 0; z-index: 6; display: flex; align-items: center; gap: 10px; margin: 0 12px 8px;
+  padding: 8px 12px; border-radius: 16px; background: var(--container-high, #1d1a22); border: 1px solid var(--outline-variant, #333); }

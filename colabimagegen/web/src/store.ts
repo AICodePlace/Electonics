@@ -4,7 +4,7 @@ import { create } from "zustand";
 import {
   ApiClient, ApiError, AppEvent, Batch, Catalog, CatalogEntry, ChatMsg, ColabSessions, ImageInfo, Job, LlmModel, MODES,
   PromptResult, Rules, SavedChatInfo, SearchItem, SearchVersion, ServerState, Story, StoryPatch, archOf, chatDone, closestPreset, closestVideoShape,
-  framesFor, imageModelsIn, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
+  framesFor, imageModelsIn, modelsForLora, isBusy, isReady, isVideoName, jobFinished, llmBusy, llmReady, lorasFor, modeLabel, presetSize,
   splitIdeas, storyAsText, storyParagraphs, storyRunning, videoModelsIn, videoShape, infoSeconds,
   CastMember, Template, Preset, Album, Plan, PlanItem, planRunning, StoryPlan, parseStoryPlan,
 } from "./api";
@@ -51,6 +51,12 @@ interface S {
   gallery: ImageInfo[]; galleryTotal: number; galleryLoading: boolean; galleryKind: string; gallerySort: string; galleryQuery: string; galleryAlbum: string; albums: Album[]; infoCache: Record<string, ImageInfo>;
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number; eventsFilter: "all" | "gpu" | "problems";
+  /** Manage → "Use with the Agent": a picture model and up to 4 LoRAs, gathered to go into the Agent's message. */
+  agentPick: { model: string; loras: { name: string; weight: number }[] } | null;
+  /** Manage → a LoRA whose model is still to be chosen (the model list dialog is open). */
+  agentChoosing: { lora: string; weight: number; models: string[] } | null;
+  /** Text the Agent screen puts into its message box when it opens. */
+  agentInsert: string | null;
   /** Manage tab: which view is open. */
   manageView: "models" | "loras" | "chat" | "find";
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
@@ -89,7 +95,7 @@ export const useApp = create<S>(() => ({
   gpu: load("gpu", "L4"), mode: (MODES as readonly string[]).includes(load("mode", "sex")) ? load("mode", "sex") : "sex", messages: [],
   draft: { ...EMPTY_DRAFT, ...load<Partial<Draft>>("draft", {}) }, job: null, results: [],
   gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), gallerySort: load("gallery_sort", "new"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
-  events: [], unseenProblems: 0, lastEventId: -1, eventsFilter: "all", manageView: ((typeof localStorage !== "undefined" && localStorage.getItem("manage_view")) || "models") as "models" | "loras" | "chat" | "find",
+  events: [], unseenProblems: 0, lastEventId: -1, eventsFilter: "all", agentPick: null, agentChoosing: null, agentInsert: null, manageView: ((typeof localStorage !== "undefined" && localStorage.getItem("manage_view")) || "models") as "models" | "loras" | "chat" | "find",
   colabSessions: null, sessionsLoading: false, sessionsError: null,
   catalog: null, tokens: {}, civitaiPreview: null,
   multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],
@@ -274,6 +280,41 @@ export const A = {
   setDefaultModel(name: string) { action(async () => { set({ catalog: await call((c) => c.setDefaultModel(name)) }); await A.refreshState(); }); },
   setModelCategory(name: string, cat: string) { action(async () => { await call((c) => c.updateModel(name, cat)); await afterCatalogChange(); }); },
   setLoraKeywords(name: string, kw: string) { action(async () => { await call((c) => c.updateLora(name, { triggerWords: splitWords(kw) })); await afterCatalogChange(); say("Keywords saved for " + name); }); },
+  setFamily(kind: string, name: string, family: string) { action(async () => { await call((c) => c.setFamily(kind, name, family)); await afterCatalogChange(); say(family === "auto" ? "Family: from Civitai" : "Family saved"); }); },
+  /** A LoRA for the Agent: added to the model picked already when it fits; else the models it fits are offered. */
+  agentPickLora(lora: string, weight: number) {
+    const s = get().state, p = get().agentPick;
+    if (!s) return say("Not connected to the server.");
+    if (p && p.loras.some((l) => l.name === lora)) return say(`${lora} is already in`);
+    if (p && lorasFor(s, p.model, null).some((l) => l.name === lora)) {
+      if (p.loras.length >= 4) return say("Up to 4 LoRAs");
+      set({ agentPick: { ...p, loras: [...p.loras, { name: lora, weight }] } });
+      return say(`Added ${lora}`);
+    }
+    const all = modelsForLora(s, lora, null), here = modelsForLora(s, lora, get().mode);
+    const models = here.length ? here : all;
+    if (!models.length) return say(`No picture model on the server fits ${lora}.`);
+    set({ agentChoosing: { lora, weight, models } });
+  },
+  /** The model for the Agent: keeps the LoRAs gathered so far that fit it. */
+  agentPickModel(model: string, first?: { name: string; weight: number }) {
+    const s = get().state, p = get().agentPick;
+    const fits = (n: string) => !!s && lorasFor(s, model, null).some((l) => l.name === n);
+    const loras = [...(p?.loras ?? []).filter((l) => fits(l.name)), ...(first ? [first] : [])].slice(0, 4);
+    const dropped = (p?.loras.length ?? 0) - loras.length + (first ? 1 : 0);
+    set({ agentPick: { model, loras }, agentChoosing: null });
+    say(`Agent: ${model}` + (dropped > 0 ? ` (${dropped} LoRA${dropped > 1 ? "s" : ""} that don't fit it left out)` : ""));
+  },
+  agentPickClear() { set({ agentPick: null, agentChoosing: null }); },
+  /** Opens the Agent with the gathered model and LoRAs in its message box, to add what to make and send. */
+  agentPickSend() {
+    const p = get().agentPick;
+    if (!p) return;
+    const text = `(model: ${p.model}${p.loras.length ? `; LoRAs: ${p.loras.map((l) => `${l.name} ${l.weight}`).join(", ")}` : ""}) `;
+    set({ agentInsert: text, agentPick: null });
+    localStorage.setItem("imagegen.ai_tab", "AGENT");  // the AI button opens the Agent from now on, as if picked there
+    A.setTab("AGENT");
+  },
   setLoraCategory(name: string, cat: string) { action(async () => { await call((c) => c.updateLora(name, { category: cat })); await afterCatalogChange(); }); },
   setLoraWeight(name: string, w: number) { action(async () => { await call((c) => c.updateLora(name, { weight: w })); await afterCatalogChange(); }); },
   setToken(which: string, value: string) { action(async () => { set({ tokens: await call((c) => c.setToken(which, value)) }); say(value.trim() ? "Token saved on the server" : "Token removed"); }); },

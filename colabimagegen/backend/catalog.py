@@ -24,6 +24,29 @@ EXTRA_FIELDS = ("base_model", "trigger_words", "title", "civitai_url", "size_mb"
 CATEGORIES = ("sex", "bdsm", "hentai", "pixg", "gore", "any")  # app modes; "any" shows in every mode (God mode shows all)
 
 
+SEXUAL_CATEGORIES = ("sex", "bdsm", "hentai", "pixg")
+
+
+def categories(c):
+    """The modes a model or LoRA shows in: its category, one mode or several ("sex,bdsm")."""
+    if isinstance(c, (list, tuple)):
+        c = ",".join(str(x) for x in c)
+    return [x for x in (p.strip() for p in str(c or "").split(",")) if x]
+
+
+def clean_category(c):
+    """A category to store: one or several modes ("sex,bdsm"), "any" alone; gore never with a sexual mode."""
+    cs = list(dict.fromkeys(categories(c)))
+    bad = [x for x in cs if x not in CATEGORIES]
+    if not cs or bad:
+        raise ValueError("category must be one or more of " + ", ".join(CATEGORIES) + ", separated by commas.")
+    if "any" in cs and len(cs) > 1:
+        raise ValueError("'any' (every mode) can't be combined with other modes.")
+    if "gore" in cs and any(x in SEXUAL_CATEGORIES for x in cs):
+        raise ValueError("Gore can't be combined with a sexual mode.")
+    return ",".join(cs)
+
+
 def category_of(kind, e):
     return e.get("category") or ("any" if kind == "models" else "sex")
 FAMILIES = ("sdxl", "pony", "illustrious", "sd15", "wan5b", "wan14b", "any")  # "any": a LoRA for every model of its arch
@@ -135,8 +158,8 @@ class Catalog:
         entry = {"source": check_source(source), "arch": arch}
         if kind == "loras":
             entry["default_weight"] = max(-2.0, min(2.0, float(weight)))
-        if extra.get("category") not in (None, "") and extra["category"] not in CATEGORIES:
-            raise ValueError("category must be one of " + ", ".join(CATEGORIES) + ".")
+        if extra.get("category") not in (None, "", []):
+            extra = {**extra, "category": clean_category(extra["category"])}
         for k in EXTRA_FIELDS:
             if extra.get(k) not in (None, "", []):
                 entry[k] = extra[k]
@@ -164,9 +187,7 @@ class Catalog:
                 else:
                     e["family"] = changes["family"]
             if "category" in changes:
-                if changes["category"] not in CATEGORIES:
-                    raise ValueError("category must be one of " + ", ".join(CATEGORIES) + ".")
-                e["category"] = changes["category"]
+                e["category"] = clean_category(changes["category"])
             if "arch" in changes:
                 if changes["arch"] not in ARCHS:
                     raise ValueError(ARCH_ERROR)

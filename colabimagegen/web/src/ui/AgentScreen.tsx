@@ -70,6 +70,14 @@ export function AgentScreen() {
     const pos = before.length + piece.length;
     window.setTimeout(() => { el?.focus(); el?.setSelectionRange(pos, pos); }, 0);
   };
+  // Manage → "Use with the Agent": the model and LoRAs gathered there go into the message box, to add what to make.
+  const pending = useApp((s) => s.agentInsert);
+  useEffect(() => {
+    if (!pending) return;
+    useApp.setState({ agentInsert: null });
+    setInput((v) => (v.trim() ? v.replace(/\s*$/, " ") : "") + pending);
+    window.setTimeout(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 0);
+  }, [pending]);
   const reuse = (t: string) => { setInput((v) => (v.trim() ? v.replace(/\s*$/, "\n") : "") + t); window.setTimeout(() => box.current?.focus(), 0); };
   const fresh = () => { setChat(null); localStorage.removeItem(CHAT_KEY); };
   const showList = () => { setOpen(true); setChats(null); call((c) => c.agentChats()).then(setChats).catch((e) => { setChats([]); say(errorText(e)); }); };

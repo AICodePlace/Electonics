@@ -60,6 +60,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import com.aicodeplace.imagegen.core.CatalogEntry
+import com.aicodeplace.imagegen.core.categoriesOf
+import com.aicodeplace.imagegen.core.categoryText
+import com.aicodeplace.imagegen.core.familiesFor
+import com.aicodeplace.imagegen.core.nextCategories
 import com.aicodeplace.imagegen.core.loraMatches
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -115,7 +119,13 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState, embedded: Boolean 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The search box over a list: it stays at the top while the list scrolls. */
+@Composable
+private fun SearchHeader(content: @Composable () -> Unit) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp)) { content() }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun CatalogList(vm: AppViewModel, mod: Modifier, show: String, query: String, onQuery: (String) -> Unit,
                         onCivitai: () -> Unit, onByLink: () -> Unit, onToken: (String) -> Unit, onDelete: (CatalogEntry) -> Unit) {
@@ -147,18 +157,19 @@ private fun CatalogList(vm: AppViewModel, mod: Modifier, show: String, query: St
                 if (show != "loras") {
                     val shownModels = if (show == "models") cat.models.filter { loraMatches(it.name, it.triggerWords, query) } else cat.models
                     item { Text(if (show == "models") "Models (${cat.models.size})" else "Models", style = MaterialTheme.typography.titleMedium) }
-                    if (show == "models") item { LoraSearch(query, onQuery, shownModels.size, cat.models.size) }
+                    if (show == "models") stickyHeader { SearchHeader { LoraSearch(query, onQuery, shownModels.size, cat.models.size) } }
                     items(shownModels, key = { "m/" + it.name }) { e ->
-                        EntryCard(e, isDefault = e.name == cat.defaultModel, vm = vm, onDelete = { onDelete(e) })
+                        EntryCard(e, isDefault = e.name == cat.defaultModel, vm = vm, onDelete = { onDelete(e) }, agent = show != "all")
                     }
                 }
                 if (show != "models") {
                     item { Text(if (show == "loras") "LoRAs (${cat.loras.size})" else "LoRAs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                     if (cat.loras.isEmpty()) item { Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     val shownLoras = cat.loras.filter { loraMatches(it.name, it.triggerWords, query) }
-                    if (cat.loras.isNotEmpty()) item { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size) }
+                    if (cat.loras.isNotEmpty()) { if (show == "loras") stickyHeader { SearchHeader { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size) } }
+                        else item { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size) } }
                     items(shownLoras, key = { "l/" + it.name }) { e ->
-                        EntryCard(e, isDefault = false, vm = vm, onDelete = { onDelete(e) })
+                        EntryCard(e, isDefault = false, vm = vm, onDelete = { onDelete(e) }, agent = show != "all")
                     }
                 }
             }
@@ -188,7 +199,7 @@ private fun Tag(text: String) {
 }
 
 @Composable
-private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onDelete: () -> Unit) {
+private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onDelete: () -> Unit, agent: Boolean = false) {
     val uri = LocalUriHandler.current
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -209,8 +220,13 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
                 }
             }
             e.civitaiUrl?.let { url -> IconButton({ runCatching { uri.openUri(url) } }) { Icon(Icons.Outlined.OpenInBrowser, "Open on Civitai") } }
+            if (agent && !isVideoArch(e.arch)) IconButton({ if (e.kind == "loras") vm.agentPickLora(e.name, e.defaultWeight) else vm.agentPickModel(e.name) }) {
+                Icon(Icons.Outlined.SmartToy, "Use with the Agent")
+            }
             IconButton(onDelete, enabled = !isDefault) { Icon(Icons.Outlined.Delete, "Remove") }
         }
+        if (e.civitaiUrl != null) LoraPictures(e, 220.dp)
+        FamilyPicker(e, vm)
         if (e.kind == "models") CategoryChips(e.category) { if (it != e.category) vm.setModelCategory(e.name, it) }
         if (e.kind == "loras") {
             var editing by remember { mutableStateOf(false) }
@@ -234,7 +250,7 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
     }
 }
 
-private fun categoryLabel(c: String) = if (c == "any") "every mode" else modeLabel(c)
+private fun categoryLabel(c: String) = categoryText(c)
 
 /** The words a LoRA needs in the prompt, comma-separated. */
 @Composable
@@ -263,12 +279,30 @@ fun defaultCategory(mode: String) = if (mode == "god") "sex" else mode
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CategoryChips(selected: String, onSelect: (String) -> Unit) {
-    Text("Shows in", style = MaterialTheme.typography.bodySmall)
+    val cs = categoriesOf(selected)
+    Text("Shows in (tap several for more than one mode)", style = MaterialTheme.typography.bodySmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         CATEGORIES.forEach { c ->
-            FilterChip(selected = c == selected, onClick = { onSelect(c) },
+            FilterChip(selected = c in cs, onClick = { nextCategories(selected, c)?.let(onSelect) },
                 label = { Text(if (c == "any") "Every mode" else modeLabel(c)) })
         }
+    }
+}
+
+/** The family a model or LoRA is made for: which LoRAs and models go together. Auto: from Civitai's base model. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FamilyPicker(e: CatalogEntry, vm: AppViewModel) {
+    val fams = familiesFor(e.arch, e.kind)
+    if (fams.isEmpty()) return
+    val cur = e.family ?: fams.first()
+    Text("Family (which ${if (e.kind == "loras") "models it works with" else "LoRAs go with it"})", style = MaterialTheme.typography.bodySmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        fams.forEach { f ->
+            FilterChip(selected = cur == f, onClick = { if (f != cur) vm.setFamily(e.kind, e.name, f) },
+                label = { Text(if (f == "any") "Every family" else familyLabel(f)) })
+        }
+        FilterChip(selected = false, onClick = { vm.setFamily(e.kind, e.name, "auto") }, label = { Text("Auto (from Civitai)") })
     }
 }
 

@@ -247,9 +247,15 @@ family, its keywords, a button to its Civitai page and that page's sample pictur
 
 ### Manage (bottom bar)
 Everything the server knows, in one tab; the chips on top switch the view:
-- **Picture models**: the checkpoints, with search. The star sets the default; edit changes keywords, the default
-  weight or the mode it shows in; the bin removes it. **Add from Civitai** and **Add by hand** are on the same view.
-- **LoRAs**: the same for LoRAs (search by name or trigger word).
+- **Picture models**: the checkpoints, with search (the box stays at the top while you scroll). The star sets the
+  default; the bin removes it. **Add from Civitai** and **Add by hand** are on the same view.
+- **LoRAs**: the same for LoRAs (search by name or trigger word), with keywords and the default weight.
+- On every card: the **sample pictures** of its Civitai page, its **family** (SDXL, Pony, Illustrious, SD 1.5, or
+  Every family for a LoRA; **Auto** takes it from Civitai again) and the **modes** it shows in. Tap several mode chips
+  to show it in more than one mode (Sex and BDSM, say); Every mode stands alone, and Gore never goes with a sexual mode.
+- **Use with the Agent** (the robot): on a LoRA, pick one of the picture models it works with, then tap the robot on
+  more LoRAs (up to 4 that fit that model); on a model, it starts with that model. The bar at the bottom shows what's
+  gathered; **Agent** opens the Agent with them in the message box. Write what to make and send.
 - **Chat models**: the models for chat, role play, stories, the agent and Prompt AI. **Edit** changes the description
   shown with one. **Remove** leaves it out of every list and stops it if it's on the GPU; it then shows under
   **Removed**, where **Put back** brings it back. The last model of a kind can't be removed. **Models on the GPU**

@@ -84,6 +84,14 @@ fun AgentScreen(vm: AppViewModel) {
     val thinking = chat?.thinking == true
     LaunchedEffect(chat?.id, thinking) { while (thinking) { delay(1500); vm.refreshAgent() } }
     var field by remember { mutableStateOf(TextFieldValue("")) }
+    // Manage → "Use with the Agent": the model and LoRAs gathered there go into the message box, to add what to make.
+    LaunchedEffect(vm.agentInsert) {
+        vm.agentInsert?.let { t ->
+            vm.agentInsert = null
+            val n = (if (field.text.isBlank()) "" else field.text.trimEnd() + " ") + t
+            field = TextFieldValue(n, TextRange(n.length))
+        }
+    }
     val input = field.text
     var picking by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf(false) }

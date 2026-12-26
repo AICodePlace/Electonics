@@ -1,7 +1,7 @@
 // Manage: everything the server knows, in one tab. Picture models and LoRAs (edit, remove, add), chat models
 // (rename, remove, put back) and Find (search civitai.red, Civitai and Hugging Face and add to the catalog).
 import { useEffect, useState } from "react";
-import { Cpu, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Bot, Cpu, Pencil, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { A, call, errorText, say, useApp } from "../store";
 import { LlmManaged } from "../api";
 import { Btn, Card, Chip, Chips, Dialog, Field, HelpButton, IconBtn, Spinner } from "./common";
@@ -28,6 +28,8 @@ export function ManageScreen() {
       {view === "loras" && <CatalogScreen embedded show="loras" />}
       {view === "chat" && <ChatModels />}
       {view === "find" && <SearchScreen embedded />}
+      <AgentPickBar />
+      <ChooseModel />
     </>
   );
 }
@@ -78,5 +80,36 @@ function ChatModels() {
         <Btn kind="danger" onClick={() => { const m = removing; setRemoving(null); edit(m, { removed: true }); }}>Remove</Btn>
       </>}><p className="body">It leaves every list and is stopped if it is on the GPU. It stays under Removed, so you can put it back.</p></Dialog>}
     </div>
+  );
+}
+
+/** What is gathered for the Agent, over the list: the model, its LoRAs, and the button that opens the Agent with them. */
+function AgentPickBar() {
+  const p = useApp((x) => x.agentPick);
+  if (!p) return null;
+  return (
+    <div className="agent-pick-bar">
+      <Bot size={18} />
+      <div className="grow col" style={{ gap: 0, minWidth: 0 }}>
+        <span className="body ellipsis">{p.model}</span>
+        <span className="small muted ellipsis">{p.loras.length ? p.loras.map((l) => `${l.name} ${l.weight}`).join(", ") : "No LoRAs yet: tap the robot on a LoRA to add it (up to 4)"}</span>
+      </div>
+      <IconBtn icon={X} label="Clear" onClick={() => A.agentPickClear()} />
+      <Btn icon={Send} onClick={() => A.agentPickSend()}>Agent</Btn>
+    </div>
+  );
+}
+
+/** A LoRA's models: the one picked goes with it into the Agent's message. */
+function ChooseModel() {
+  const c = useApp((x) => x.agentChoosing);
+  const families = useApp((x) => x.state?.modelFamilies ?? {});
+  if (!c) return null;
+  return (
+    <Dialog title={`A model for ${c.lora}`} onClose={() => useApp.setState({ agentChoosing: null })}
+      actions={<Btn kind="text" onClick={() => useApp.setState({ agentChoosing: null })}>Cancel</Btn>}>
+      <p className="small muted">The picture models it works with. Then add more LoRAs with their robot button, and tap Agent to write what to make.</p>
+      <div className="col">{c.models.map((m) => <Btn key={m} kind="outlined" full onClick={() => A.agentPickModel(m, { name: c.lora, weight: c.weight })}>{m}{families[m] ? ` · ${families[m]}` : ""}</Btn>)}</div>
+    </Dialog>
   );
 }

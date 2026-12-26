@@ -1,17 +1,43 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, ExternalLink, KeyRound, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, ExternalLink, KeyRound, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useApp, A } from "../store";
-import { CATEGORIES, CatalogEntry, MANUAL_SITES, familyLabel, isVideoArch, manualSource, modeLabel, searchLoras } from "../api";
+import { CATEGORIES, CatalogEntry, MANUAL_SITES, categoriesOf, categoryText, familiesFor, familyLabel, isVideoArch, manualSource, modeLabel, searchLoras } from "../api";
+import { LoraPictures } from "./LoraScreen";
 import { Btn, Card, Chip, Dialog, Field, HelpButton, IconBtn, LoraSearch, Picker, Slider, Spinner } from "./common";
 
-const categoryLabel = (c: string) => (c === "any" ? "every mode" : modeLabel(c));
+const categoryLabel = categoryText;
 /** Where something added in [mode] goes: that mode; in God mode, Sex. */
 export const defaultCategory = (mode: string) => (mode === "god" ? "sex" : mode);
 
+/** Tap one mode or several ("sex,bdsm"). Every mode stands alone, and Gore never goes with a sexual mode. */
+export function nextCategories(selected: string, c: string): string | null {
+  const cs = categoriesOf(selected);
+  if (c === "any") return "any";
+  let next = cs.filter((x) => x !== "any");
+  next = next.includes(c) ? next.filter((x) => x !== c) : [...next, c];
+  next = c === "gore" ? (next.includes("gore") ? ["gore"] : next) : next.filter((x) => x !== "gore");
+  return next.length ? CATEGORIES.filter((x) => next.includes(x)).join(",") : null;
+}
+
 export function CategoryChips({ selected, onSelect }: { selected: string; onSelect: (c: string) => void }) {
+  const cs = categoriesOf(selected);
   return <>
-    <span className="small">Shows in</span>
-    <div className="chips wrap">{CATEGORIES.map((c) => <Chip key={c} on={c === selected} onClick={() => onSelect(c)}>{c === "any" ? "Every mode" : modeLabel(c)}</Chip>)}</div>
+    <span className="small">Shows in <span className="muted">(tap several for more than one mode)</span></span>
+    <div className="chips wrap">{CATEGORIES.map((c) => <Chip key={c} on={cs.includes(c)} onClick={() => { const n = nextCategories(selected, c); if (n) onSelect(n); }}>{c === "any" ? "Every mode" : modeLabel(c)}</Chip>)}</div>
+  </>;
+}
+
+/** The family a model or LoRA is made for: picks which LoRAs and models go together. Auto: from Civitai's base model. */
+function FamilyPicker({ e }: { e: CatalogEntry }) {
+  const fams = familiesFor(e.arch, e.kind);
+  if (!fams.length) return null;
+  const cur = e.family ?? fams[0];
+  return <>
+    <span className="small">Family <span className="muted">(which {e.kind === "loras" ? "models it works with" : "LoRAs go with it"})</span></span>
+    <div className="chips wrap">
+      {fams.map((f) => <Chip key={f} on={cur === f} onClick={() => { if (f !== cur) A.setFamily(e.kind, e.name, f); }}>{f === "any" ? "Every family" : familyLabel(f)}</Chip>)}
+      <Chip on={false} onClick={() => A.setFamily(e.kind, e.name, "auto")}>Auto (from Civitai)</Chip>
+    </div>
   </>;
 }
 
@@ -45,14 +71,14 @@ export function CatalogScreen({ embedded = false, show = "all" }: { embedded?: b
         {!cat ? <Spinner size={32} /> : <>
           {show !== "loras" && <>
             <h3 className="title-m">Models{show === "models" ? ` (${cat.models.length})` : ""}</h3>
-            {show === "models" && <LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.models, q).length} total={cat.models.length} />}
-            {(show === "models" ? searchLoras(cat.models, q) : cat.models).map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} />)}
+            {show === "models" && <div className="sticky-search"><LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.models, q).length} total={cat.models.length} /></div>}
+            {(show === "models" ? searchLoras(cat.models, q) : cat.models).map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} agent={embedded} />)}
           </>}
           {show !== "models" && <>
             <h3 className="title-m" style={{ marginTop: 8 }}>LoRAs{show === "loras" ? ` (${cat.loras.length})` : ""}</h3>
             {!cat.loras.length && <p className="muted">None yet.</p>}
-            {cat.loras.length > 0 && <LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} />}
-            {searchLoras(cat.loras, q).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} />)}
+            {cat.loras.length > 0 && <div className={embedded ? "sticky-search" : ""}><LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} /></div>}
+            {searchLoras(cat.loras, q).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} agent={embedded} />)}
           </>}
         </>}
         <div style={{ height: 24 }} />
@@ -84,7 +110,7 @@ function TokenRow({ label, set, hint, onEdit }: { label: string; set?: boolean; 
   );
 }
 
-function EntryCard({ e, isDefault, onDelete }: { e: CatalogEntry; isDefault: boolean; onDelete: () => void }) {
+function EntryCard({ e, isDefault, onDelete, agent }: { e: CatalogEntry; isDefault: boolean; onDelete: () => void; agent?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [w, setW] = useState(e.defaultWeight);
   useEffect(() => setW(e.defaultWeight), [e.defaultWeight]);
@@ -102,8 +128,11 @@ function EntryCard({ e, isDefault, onDelete }: { e: CatalogEntry; isDefault: boo
         </div>
         {e.kind === "models" && <IconBtn icon={Star} label="Make default" className={isDefault ? "tert" : ""} onClick={() => { if (!isDefault) A.setDefaultModel(e.name); }} />}
         {e.civitaiUrl && <IconBtn icon={ExternalLink} label="Open on Civitai" onClick={() => window.open(e.civitaiUrl!, "_blank", "noopener,noreferrer")} />}
+        {agent && !isVideoArch(e.arch) && <IconBtn icon={Bot} label="Use with the Agent" onClick={() => (e.kind === "loras" ? A.agentPickLora(e.name, e.defaultWeight) : A.agentPickModel(e.name))} />}
         <IconBtn icon={Trash2} label="Remove" disabled={isDefault} onClick={onDelete} />
       </div>
+      {e.civitaiUrl && <div className="entry-pics"><LoraPictures l={e} /></div>}
+      <FamilyPicker e={e} />
       {e.kind === "models" && <CategoryChips selected={e.category} onSelect={(c) => { if (c !== e.category) A.setModelCategory(e.name, c); }} />}
       {e.kind === "loras" ? <>
         <div className="row nowrap"><span className="small grow">Keywords: {e.triggerWords.join(", ") || "none"}</span><Btn kind="text" onClick={() => setEditing(true)}>Edit</Btn></div>

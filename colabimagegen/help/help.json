@@ -122,11 +122,12 @@
   "MANAGE": {
     "title": "Manage",
     "text": [
-      "Everything the server knows, in one tab (the last button of the bottom bar). The chips on top switch the view.",
-      "Picture models: the checkpoints. Search by name, set the default (the star), change keywords, the default weight or where it shows, or remove one. Add from Civitai or by hand from the same view.",
-      "LoRAs: the same for LoRAs: search by name or trigger word, edit, remove.",
-      "Chat models: the models for chat, role play, stories, the agent and Prompt AI. Edit changes the description shown with one. Remove leaves it out of every list (and stops it if it's on the GPU); it then shows under Removed, where Put back brings it back. The last model of a kind can't be removed. 'Models on the GPU' opens the screen that downloads, starts and stops them.",
-      "Find: search civitai.red, Civitai or Hugging Face for LoRAs and checkpoints and add them, the same as the magnifier at the top, which now opens this view."
+      "Everything the server knows, in one tab (the last button of the bottom bar). The chips on top switch the view; the search box stays at the top while you scroll.",
+      "Picture models and LoRAs: each card shows the sample pictures of its Civitai page (arrows for more), its family and the modes it shows in. Tap several mode chips to show it in more than one mode (Sex and BDSM, say); Every mode stands alone, and Gore never goes with a sexual mode.",
+      "Family: which models and LoRAs go together (SDXL, Pony, Illustrious, SD 1.5; Every family for a LoRA that suits all of its kind). Auto takes it from Civitai's base model again.",
+      "Use with the Agent (the robot): on a LoRA, pick one of the picture models it works with; then tap the robot on more LoRAs (up to 4, only ones that fit that model). On a model, it starts with that model. The bar at the bottom shows what's gathered: Agent opens the Agent with them in the message box. Write what to make and send: the agent uses exactly that model and those LoRAs.",
+      "Chat models: Edit changes the description shown with one. Remove leaves it out of every list (and stops it if it's on the GPU); it then shows under Removed, where Put back brings it back. The last model of a kind can't be removed.",
+      "Find: search civitai.red, Civitai or Hugging Face for LoRAs and checkpoints and add them, the same as the magnifier at the top."
     ]
   },
   "SEARCH": {

@@ -34,9 +34,37 @@ fun noStories(mode: String?) = mode == "gore"
 val CATEGORIES = listOf("sex", "bdsm", "hentai", "pixg", "gore", "any")
 fun modeLabel(mode: String) = when (mode) { "bdsm" -> "BDSM"; "hentai" -> "Hentai"; "pixg" -> "PixG"; "gore" -> "Gore"; "god" -> "God"; "any" -> "Every mode"; else -> "Sex" }
 
+/** The modes of a category: one ("sex") or several ("sex,bdsm"). */
+fun categoriesOf(category: String?): List<String> = category.orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+
+/** "Sex, BDSM", or "every mode". */
+fun categoryText(category: String?): String {
+    val cs = categoriesOf(category)
+    return if (cs.isEmpty() || "any" in cs) "every mode" else cs.joinToString(", ") { modeLabel(it) }
+}
+
+/** Tap [c] on the mode chips of [selected]: several modes may be on; Every mode stands alone, and Gore never goes
+ *  with a sexual mode. Null: that would leave none on. */
+fun nextCategories(selected: String, c: String): String? {
+    if (c == "any") return "any"
+    var next = categoriesOf(selected).filter { it != "any" }
+    next = if (c in next) next - c else next + c
+    next = if (c == "gore") (if ("gore" in next) listOf("gore") else next) else next.filter { it != "gore" }
+    return if (next.isEmpty()) null else CATEGORIES.filter { it in next }.joinToString(",")
+}
+
+/** The families a model or LoRA of [arch] can be set to. */
+fun familiesFor(arch: String, kind: String): List<String> = when (arch) {
+    "sdxl" -> listOf("sdxl", "pony", "illustrious") + (if (kind == "loras") listOf("any") else emptyList())
+    "sd15" -> listOf("sd15") + (if (kind == "loras") listOf("any") else emptyList())
+    else -> emptyList()
+}
+
 /** Whether something of [category] shows in [mode]. Hentai mode shows only hentai models and LoRAs. */
-fun inMode(category: String, mode: String?) = if (mode == "hentai") category == "hentai" else
-    mode == null || mode == "god" || category == "any" || category == mode
+fun inMode(category: String, mode: String?): Boolean {
+    val cs = categoriesOf(category)
+    return if (mode == "hentai") "hentai" in cs else mode == null || mode == "god" || "any" in cs || mode in cs
+}
 
 /** A model or LoRA being put on the GPU VM's disk: queued, downloading, done or error. */
 data class DownloadInfo(val state: String, val doneMb: Int = 0, val totalMb: Int? = null, val error: String? = null) {
@@ -637,6 +665,9 @@ data class ServerState(
                 inMode(l.category, mode)
         }
     }
+    /** The picture models a LoRA works with (same arch and family); with a mode, only that mode's. */
+    fun modelsForLora(lora: String, mode: String? = null): List<String> =
+        imageModels.filter { m -> (mode == null || inMode(modelCategories[m] ?: "any", mode)) && lorasFor(m).any { it.name == lora } }
     val imageModels get() = models.filterValues { !isVideoArch(it) }.keys.toList()
     val videoModels get() = models.filterValues { isVideoArch(it) }.keys.toList()
 
@@ -1118,6 +1149,10 @@ class ApiClient(baseUrl: String, private val key: String) {
 
     fun updateModel(name: String, category: String) =
         CatalogEntry.parse("models", request("POST", "/api/catalog/models/${enc(name)}", JSONObject().put("category", category)))
+
+    /** [family]: sdxl, pony, illustrious, sd15, any, or "auto" (from Civitai's base model). */
+    fun setFamily(kind: String, name: String, family: String) =
+        CatalogEntry.parse(kind, request("POST", "/api/catalog/$kind/${enc(name)}", JSONObject().put("family", family)))
 
     fun removeEntry(kind: String, name: String) { request("DELETE", "/api/catalog/$kind/${enc(name)}") }
     fun setDefaultModel(name: String) = Catalog.parse(request("PUT", "/api/catalog/default", JSONObject().put("model", name)))

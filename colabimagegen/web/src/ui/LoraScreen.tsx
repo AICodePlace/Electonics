@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { useApp, A } from "../store";
-import { CatalogEntry, civitaiPictures, familyKey, familyLabel, inMode, modeLabel } from "../api";
+import { CatalogEntry, categoryText, civitaiPictures, familyKey, familyLabel, inMode, modeLabel } from "../api";
 import { Chip, FamilyTag, IconBtn, Spinner } from "./common";
 
 const pictureCache = new Map<string, Promise<string[]>>();
@@ -41,6 +41,24 @@ export function LoraScreen() {
 }
 
 function LoraCard({ l }: { l: CatalogEntry }) {
+  return (
+    <div className="lora-card">
+      <LoraPictures l={l} />
+      <div className="row nowrap" style={{ gap: 6, alignItems: "center" }}>
+        <span className="grow ellipsis body" title={l.name}>{l.title || l.name}</span>
+        <FamilyTag family={l.family} />
+      </div>
+      <div className="row nowrap" style={{ gap: 6, alignItems: "center" }}>
+        <span className="small muted grow ellipsis" title={l.name}>{l.name} · {categoryText(l.category)}</span>
+        {l.civitaiUrl && <a className="btn-link small" href={l.civitaiUrl} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Page</a>}
+      </div>
+      {l.triggerWords.length > 0 && <span className="small muted ellipsis" title={l.triggerWords.join(", ")}>{l.triggerWords.join(", ")}</span>}
+    </div>
+  );
+}
+
+/** The sample pictures of a LoRA's or model's Civitai page, loaded when it scrolls into view, with arrows. */
+export function LoraPictures({ l }: { l: CatalogEntry }) {
   const ref = useRef<HTMLDivElement>(null);
   const [seen, setSeen] = useState(false);
   const [pics, setPics] = useState<string[] | null>(null);
@@ -60,7 +78,7 @@ function LoraCard({ l }: { l: CatalogEntry }) {
   }, [seen, l.civitaiUrl]);
   const n = pics?.length ?? 0;
   return (
-    <div className="lora-card" ref={ref}>
+    <div ref={ref}>
       <div className="lora-pic">
         {!l.civitaiUrl ? <span className="small muted">No Civitai page</span>
           : pics == null ? <Spinner />
@@ -72,15 +90,6 @@ function LoraCard({ l }: { l: CatalogEntry }) {
           <span className="lora-count small">{(i % n) + 1}/{n}</span>
         </>}
       </div>
-      <div className="row nowrap" style={{ gap: 6, alignItems: "center" }}>
-        <span className="grow ellipsis body" title={l.name}>{l.title || l.name}</span>
-        <FamilyTag family={l.family} />
-      </div>
-      <div className="row nowrap" style={{ gap: 6, alignItems: "center" }}>
-        <span className="small muted grow ellipsis" title={l.name}>{l.name} · {l.category === "any" ? "every mode" : modeLabel(l.category)}</span>
-        {l.civitaiUrl && <a className="btn-link small" href={l.civitaiUrl} target="_blank" rel="noreferrer noopener"><ExternalLink size={14} /> Page</a>}
-      </div>
-      {l.triggerWords.length > 0 && <span className="small muted ellipsis" title={l.triggerWords.join(", ")}>{l.triggerWords.join(", ")}</span>}
     </div>
   );
 }

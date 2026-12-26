@@ -849,6 +849,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         say("Keywords saved for $name")
     }
 
+    fun setFamily(kind: String, name: String, family: String) = action {
+        call { it.setFamily(kind, name, family) }
+        afterCatalogChange()
+        say(if (family == "auto") "Family: from Civitai" else "Family saved")
+    }
+
+    // Manage → "Use with the Agent": a picture model and up to 4 LoRAs, gathered to go into the Agent's message.
+    data class AgentPick(val model: String, val loras: List<Pair<String, Double>>)
+    data class AgentChoosing(val lora: String, val weight: Double, val models: List<String>)
+    var agentPick by mutableStateOf<AgentPick?>(null)
+    var agentChoosing by mutableStateOf<AgentChoosing?>(null)
+    /** Text the Agent screen puts into its message box when it opens. */
+    var agentInsert by mutableStateOf<String?>(null)
+
+    /** A LoRA for the Agent: added to the model picked already when it fits; else the models it fits are offered. */
+    fun agentPickLora(lora: String, weight: Double) {
+        val s = state ?: return say("Not connected to the server.")
+        val p = agentPick
+        if (p != null && p.loras.any { it.first == lora }) return say("$lora is already in")
+        if (p != null && s.lorasFor(p.model).any { it.name == lora }) {
+            if (p.loras.size >= 4) return say("Up to 4 LoRAs")
+            agentPick = p.copy(loras = p.loras + (lora to weight))
+            return say("Added $lora")
+        }
+        val here = s.modelsForLora(lora, mode)
+        val models = here.ifEmpty { s.modelsForLora(lora) }
+        if (models.isEmpty()) return say("No picture model on the server fits $lora.")
+        agentChoosing = AgentChoosing(lora, weight, models)
+    }
+
+    /** The model for the Agent: keeps the LoRAs gathered so far that fit it. */
+    fun agentPickModel(model: String, first: Pair<String, Double>? = null) {
+        val s = state
+        val before = agentPick?.loras.orEmpty()
+        val kept = before.filter { l -> s?.lorasFor(model)?.any { it.name == l.first } == true }
+        val loras = (kept + listOfNotNull(first)).take(4)
+        val dropped = before.size - kept.size
+        agentPick = AgentPick(model, loras)
+        agentChoosing = null
+        say("Agent: $model" + if (dropped > 0) " ($dropped LoRA${if (dropped > 1) "s" else ""} that don't fit it left out)" else "")
+    }
+
+    fun agentPickClear() { agentPick = null; agentChoosing = null }
+
+    /** Opens the Agent with the gathered model and LoRAs in its message box, to add what to make and send. */
+    fun agentPickSend() {
+        val p = agentPick ?: return
+        agentInsert = "(model: ${p.model}" + (if (p.loras.isEmpty()) "" else "; LoRAs: " +
+            p.loras.joinToString(", ") { "${it.first} ${it.second}" }) + ") "
+        agentPick = null
+        prefs.edit().putString("ai_view", "AGENT").apply()  // the AI icon opens the Agent from now on
+        tab = Tab.AGENT
+    }
+
     fun setLoraCategory(name: String, category: String) = action {
         call { it.updateLora(name, category = category) }
         afterCatalogChange()

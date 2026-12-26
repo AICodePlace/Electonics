@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.CatalogEntry
+import com.aicodeplace.imagegen.core.categoryText
 import com.aicodeplace.imagegen.core.civitaiPictures
 import com.aicodeplace.imagegen.core.familyLabel
 import com.aicodeplace.imagegen.core.inMode
@@ -106,6 +107,29 @@ fun LoraScreen(vm: AppViewModel) {
 private fun LoraCard(l: CatalogEntry) {
     val uri = LocalUriHandler.current
     val url = l.civitaiUrl
+    Card {
+        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LoraPictures(l)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(l.title?.takeIf { it.isNotBlank() } ?: l.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                FamilyTag(familyKey(l.family))
+            }
+            Text("${l.name} · ${categoryText(l.category)}", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (l.triggerWords.isNotEmpty()) Text(l.triggerWords.joinToString(", "), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (url != null) TextButton({ runCatching { uri.openUri(url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(16.dp)); Text("  Open page")
+            }
+        }
+    }
+}
+
+/** The sample pictures of a LoRA's or model's Civitai page, with arrows; they load when the card is on screen. */
+@Composable
+fun LoraPictures(l: CatalogEntry, height: androidx.compose.ui.unit.Dp = 200.dp) {
+    val url = l.civitaiUrl
     var pics by remember(url) { mutableStateOf(url?.let { pictureCache[it] }) }
     var i by remember(url) { mutableIntStateOf(0) }
     LaunchedEffect(url) {  // the grid composes only the cards on screen, so pictures load as you scroll
@@ -116,41 +140,25 @@ private fun LoraCard(l: CatalogEntry) {
         }
     }
     val n = pics?.size ?: 0
-    Card {
-        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center) {
-                when {
-                    url == null -> Text("No Civitai page", style = MaterialTheme.typography.bodySmall)
-                    pics == null -> CircularProgressIndicator(Modifier.size(24.dp))
-                    n == 0 -> Text("No pictures", style = MaterialTheme.typography.bodySmall)
-                    else -> AsyncImage(pics!![i % n], "${l.title ?: l.name}, picture ${i % n + 1} of $n",
-                        Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-                if (n > 1) {
-                    val shade = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
-                    IconButton({ i = (i - 1 + n) % n }, Modifier.align(Alignment.CenterStart).then(shade).size(36.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous picture", tint = Color.White)
-                    }
-                    IconButton({ i = (i + 1) % n }, Modifier.align(Alignment.CenterEnd).then(shade).size(36.dp)) {
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next picture", tint = Color.White)
-                    }
-                    Text("${i % n + 1}/$n", style = MaterialTheme.typography.labelSmall, color = Color.White,
-                        modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).then(shade).padding(horizontal = 8.dp))
-                }
+    Box(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center) {
+        when {
+            url == null -> Text("No Civitai page", style = MaterialTheme.typography.bodySmall)
+            pics == null -> CircularProgressIndicator(Modifier.size(24.dp))
+            n == 0 -> Text("No pictures", style = MaterialTheme.typography.bodySmall)
+            else -> AsyncImage(pics!![i % n], "${l.title ?: l.name}, picture ${i % n + 1} of $n",
+                Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        if (n > 1) {
+            val shade = Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.55f))
+            IconButton({ i = (i - 1 + n) % n }, Modifier.align(Alignment.CenterStart).then(shade).size(36.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous picture", tint = Color.White)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(l.title?.takeIf { it.isNotBlank() } ?: l.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                FamilyTag(familyKey(l.family))
+            IconButton({ i = (i + 1) % n }, Modifier.align(Alignment.CenterEnd).then(shade).size(36.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "Next picture", tint = Color.White)
             }
-            Text("${l.name} · ${if (l.category == "any") "every mode" else modeLabel(l.category)}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (l.triggerWords.isNotEmpty()) Text(l.triggerWords.joinToString(", "), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (url != null) TextButton({ runCatching { uri.openUri(url) } }, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(16.dp)); Text("  Open page")
-            }
+            Text("${i % n + 1}/$n", style = MaterialTheme.typography.labelSmall, color = Color.White,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).then(shade).padding(horizontal = 8.dp))
         }
     }
 }

@@ -49,7 +49,7 @@ import train  # noqa: E402
 import gpu_turns  # noqa: E402
 import agent  # noqa: E402
 import contextlib  # noqa: E402
-from catalog import VIDEO_ARCHS, WAN14_FIELDS, family_of, lora_fits  # noqa: E402
+from catalog import VIDEO_ARCHS, WAN14_FIELDS, categories, family_of, lora_fits  # noqa: E402
 
 API_KEY = os.environ.get("IMGGEN_API_KEY", "")
 if len(API_KEY) < 16:
@@ -696,7 +696,7 @@ def inpaint_params(body):
     promptai.refuse_minors(prompt)
     if mode in promptai.MODES:
         promptai.refuse_for_mode(mode, prompt)
-    check_generate(params)
+    check_generate(params, mode)
     MASKS.mkdir(parents=True, exist_ok=True)
     for old in MASKS.glob("*.png"):  # masks are only needed until their job has sent them
         if time.time() - old.stat().st_mtime > 86400:
@@ -789,7 +789,7 @@ def edit_params(body):
     promptai.refuse_minors(prompt)
     if mode in promptai.MODES:
         promptai.refuse_for_mode(mode, prompt)
-    check_generate(params)
+    check_generate(params, mode)
     return params
 
 
@@ -822,16 +822,17 @@ def generate(params: dict = Body(...)):
     return {"job": B.generate(params)}
 
 
-def check_generate(params):
+def check_generate(params, mode=None):
     """Every image or video job: nothing about minors, and no sexual content mixed with gore."""
     loras = {l["name"]: l for l in CATALOG.listing()["loras"]}
     names = [x.get("name") if isinstance(x, dict) else (x[0] if isinstance(x, (list, tuple)) and x else x)
              for x in params.get("loras") or []]
     promptai.refuse_minors(str(params.get("prompt")))
     model = next((m for m in CATALOG.listing()["models"] if m["name"] == params.get("model")), {})
-    promptai.check_mix(str(params.get("prompt")), [loras[n].get("category", "sex") for n in names if n in loras] +
-                       ([model["category"]] if model.get("category") == "gore" else []))  # a gore model counts too
-    if model.get("category") == "hentai" or any(loras[n].get("category") == "hentai" for n in names if n in loras):
+    promptai.check_mix(str(params.get("prompt")),
+                       [c for n in names if n in loras for c in (categories(loras[n].get("category", "sex")) or ["sex"])] +
+                       (["gore"] if "gore" in categories(model.get("category")) else []))  # a gore model counts too
+    if promptai.needs_hentai_guard(mode or params.get("mode"), [model] + [loras[n] for n in names if n in loras]):
         params["prompt"], params["negative_prompt"] = promptai.hentai_guard(params.get("prompt"), params.get("negative_prompt"))
 
 
@@ -1073,7 +1074,7 @@ def _run_batch(bid):
                 secs = b.get("seconds") or res.get("seconds") or 3
                 it["seconds"] = secs
                 params.update(frames=video_frames(secs), fps=24)
-            check_generate(params)
+            check_generate(params, b["mode"])
             it["status"] = "generating"
             gid = B.generate(params)
             g = _wait(lambda: B.jobs.get(gid), lambda g: g["status"] in ("done", "error"), (60 if video else 30) * 60)

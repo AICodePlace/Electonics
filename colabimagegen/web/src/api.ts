@@ -13,11 +13,19 @@ export const CATEGORIES = ["sex", "bdsm", "hentai", "pixg", "gore", "any"];
 export function modeLabel(m: string) {
   return m === "bdsm" ? "BDSM" : m === "hentai" ? "Hentai" : m === "pixg" ? "PixG" : m === "gore" ? "Gore" : m === "god" ? "God" : m === "any" ? "Every mode" : "Sex";
 }
+/** The modes of a category: one ("sex") or several ("sex,bdsm"). */
+export const categoriesOf = (c?: string | null) => String(c ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+/** "Sex, BDSM", or "every mode". */
+export const categoryText = (c?: string | null) => { const cs = categoriesOf(c); return !cs.length || cs.includes("any") ? "every mode" : cs.map(modeLabel).join(", "); };
 /** Whether something of [category] shows in [mode]. Hentai mode shows only hentai models and LoRAs. */
 export function inMode(category: string, mode: string | null) {
-  if (mode === "hentai") return category === "hentai";
-  return mode == null || mode === "god" || category === "any" || category === mode;
+  const cs = categoriesOf(category);
+  if (mode === "hentai") return cs.includes("hentai");
+  return mode == null || mode === "god" || cs.includes("any") || cs.includes(mode);
 }
+/** The families a model or LoRA of [arch] can be set to ("" = worked out from Civitai's base model). */
+export const familiesFor = (arch: string, kind: string): string[] =>
+  arch === "sdxl" ? ["sdxl", "pony", "illustrious", ...(kind === "loras" ? ["any"] : [])] : arch === "sd15" ? ["sd15", ...(kind === "loras" ? ["any"] : [])] : [];
 export function familyLabel(f?: string | null) {
   if (f === "pony") return "Pony";
   if (f === "illustrious") return "Illustrious";
@@ -143,6 +151,11 @@ export const videoModelsIn = (s: ServerState, mode: string) => videoModels(s).fi
 export function lorasFor(s: ServerState, model: string | null, mode: string | null): LoraInfo[] {
   const arch = archOf(s, model), family = familyOf(s, model);
   return s.loras.filter((l) => l.arch === arch && (family == null || l.family == null || l.family === "any" || l.family === family) && inMode(l.category, mode));
+}
+
+/** The picture models a LoRA works with (same arch and family) that show in this mode. */
+export function modelsForLora(s: ServerState, lora: string, mode: string | null): string[] {
+  return (mode ? imageModelsIn(s, mode) : imageModels(s)).filter((m) => lorasFor(s, m, null).some((l) => l.name === lora));
 }
 
 /** LoRAs whose name or keywords hold every typed word (any case); the ones in `keep` (turned on) always stay. */
@@ -558,6 +571,8 @@ export class ApiClient {
     parseEntry("loras", await this.request("POST", `/api/catalog/loras/${enc(name)}`, {
       ...(o.weight != null ? { default_weight: o.weight } : {}), ...(o.category ? { category: o.category } : {}), ...(o.triggerWords ? { trigger_words: o.triggerWords } : {}) }));
   updateModel = async (name: string, category: string) => parseEntry("models", await this.request("POST", `/api/catalog/models/${enc(name)}`, { category }));
+  /** family: sdxl, pony, illustrious, sd15, any, or "auto" (from Civitai's base model). */
+  setFamily = async (kind: string, name: string, family: string) => parseEntry(kind, await this.request("POST", `/api/catalog/${kind}/${enc(name)}`, { family }));
   removeEntry = async (kind: string, name: string) => { await this.request("DELETE", `/api/catalog/${kind}/${enc(name)}`); };
   setDefaultModel = async (name: string) => parseCatalog(await this.request("PUT", "/api/catalog/default", { model: name }));
   addFromHf = async (repo: string, kind: string, name: string, category: string, triggerWords?: string[] | null) =>
