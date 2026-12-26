@@ -1,6 +1,8 @@
 package com.aicodeplace.imagegen.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,7 +92,7 @@ private fun AgentPickBar(vm: AppViewModel) {
             Column(Modifier.weight(1f)) {
                 Text(p.model, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (p.loras.isEmpty()) "No LoRAs yet: tap the robot on a LoRA to add it (up to 4)"
-                    else p.loras.joinToString(", ") { "${it.first} ${it.second}" },
+                    else p.loras.joinToString(", ") { "${it.name} ${it.weight}" + if (it.words.isEmpty()) "" else " (${it.words.joinToString(", ")})" },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -100,110 +102,36 @@ private fun AgentPickBar(vm: AppViewModel) {
     }
 }
 
-/** A LoRA's models: the one picked goes with it into the Agent's message. */
+/** The robot on a LoRA: a model it works with (a drop-down list) and the keywords to use (tap several; none: the
+ *  agent picks). Add puts it with the others gathered for the Agent. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChooseModel(vm: AppViewModel) {
     val c = vm.agentChoosing ?: return
     val families = vm.state?.modelFamilies.orEmpty()
+    var model by remember(c) { mutableStateOf(c.model) }
+    var words by remember(c) { mutableStateOf(c.picked) }
     AlertDialog(
         onDismissRequest = { vm.agentChoosing = null },
-        title = { Text("A model for ${c.lora}") },
+        title = { Text("${c.lora} for the Agent") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("The picture models it works with. Then add more LoRAs with their robot button, and tap Agent to write what to make.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                c.models.forEach { m ->
-                    OutlinedButton({ vm.agentPickModel(m, c.lora to c.weight) }, Modifier.fillMaxWidth()) {
-                        Text(m + (families[m]?.let { " · $it" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Picker("Model (${c.models.size} work with it)", model, c.models, Modifier.fillMaxWidth(),
+                    text = { it }, family = { families[it] }) { model = it }
+                Text(if (words.isEmpty()) "Keywords (none picked: the agent picks)" else "Keywords · ${words.size} picked",
+                    style = MaterialTheme.typography.labelLarge)
+                if (c.words.isEmpty()) Text("This LoRA has no keywords.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    c.words.forEach { w ->
+                        FilterChip(w in words, { words = if (w in words) words - w else words + w }, label = { Text(w) })
                     }
                 }
+                Text("Then tap the robot on more LoRAs (up to 4), and Agent in the bar to write what to make.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        confirmButton = {},
+        confirmButton = { Button({ vm.agentAddLora(model, AppViewModel.AgentLora(c.lora, c.weight, words)) }) { Text("Add") } },
         dismissButton = { TextButton({ vm.agentChoosing = null }) { Text("Cancel") } },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ChatModelList(vm: AppViewModel) {
-    LaunchedEffect(Unit) { vm.loadManagedLlms() }
-    var editing by remember { mutableStateOf<ManagedLlm?>(null) }
-    var removing by remember { mutableStateOf<ManagedLlm?>(null) }
-    val list = vm.managedLlms
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Text("The chat models the server offers. Rename one, or remove it from every list (Settings, the agent, " +
-                "stories, Models on the GPU). Removed keeps it, so you can put it back.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        item {
-            OutlinedButton({ vm.showModels = true }, Modifier.fillMaxWidth()) { IconLabel(Icons.Outlined.Memory, "Models on the GPU: download, start, stop") }
-        }
-        if (list == null) item { CircularProgressIndicator(Modifier.padding(24.dp)) } else {
-            ROLES.forEach { (role, title) ->
-                val rows = list.filter { !it.removed && it.role == role }
-                if (rows.isNotEmpty()) item {
-                    SectionCard(title) {
-                        rows.forEach { m ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(m.name + (m.sizeGb?.let { " · $it GB" } ?: ""), style = MaterialTheme.typography.bodyMedium)
-                                    if (m.title.isNotBlank()) Text(m.title, style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                IconButton({ editing = m }) { Icon(Icons.Outlined.Edit, "Edit") }
-                                IconButton({ removing = m }) { Icon(Icons.Outlined.Delete, "Remove") }
-                            }
-                        }
-                    }
-                }
-            }
-            val removed = list.filter { it.removed }
-            if (removed.isNotEmpty()) item {
-                SectionCard("Removed (${removed.size})") {
-                    removed.forEach { m ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(m.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(ROLES.toMap()[m.role] ?: m.role, style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            TextButton({ vm.editLlm(m.name, removed = false) }) { IconLabel(Icons.Outlined.Restore, "Put back") }
-                        }
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.padding(24.dp)) }
-    }
-    editing?.let { m ->
-        var title by remember(m.name) { mutableStateOf(m.title) }
-        AlertDialog(
-            onDismissRequest = { editing = null },
-            title = { Text("Edit ${m.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), minLines = 2,
-                        label = { Text("Description shown with it") }, supportingText = { Text("Empty brings back the original text.") })
-                    Text("Source: ${m.source.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            confirmButton = { Button({ editing = null; vm.editLlm(m.name, title = title) }) { Text("Save") } },
-            dismissButton = { TextButton({ editing = null }) { Text("Cancel") } },
-        )
-    }
-    removing?.let { m ->
-        AlertDialog(
-            onDismissRequest = { removing = null },
-            title = { Text("Remove ${m.name}?") },
-            text = { Text("It leaves every list and is stopped if it is on the GPU. It stays under Removed, so you can put it back.") },
-            confirmButton = {
-                Button({ removing = null; vm.editLlm(m.name, removed = true) },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("Remove") }
-            },
-            dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
-        )
-    }
 }

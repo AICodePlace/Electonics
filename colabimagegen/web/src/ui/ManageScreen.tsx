@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Bot, Cpu, Pencil, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { A, call, errorText, say, useApp } from "../store";
 import { LlmManaged } from "../api";
-import { Btn, Card, Chip, Chips, Dialog, Field, HelpButton, IconBtn, Spinner } from "./common";
+import { Btn, Card, Chip, Chips, Dialog, Field, HelpButton, IconBtn, Picker, Spinner } from "./common";
 import { CatalogScreen } from "./CatalogScreen";
 import { SearchScreen } from "./SearchScreen";
 
@@ -92,7 +92,7 @@ function AgentPickBar() {
       <Bot size={18} />
       <div className="grow col" style={{ gap: 0, minWidth: 0 }}>
         <span className="body ellipsis">{p.model}</span>
-        <span className="small muted ellipsis">{p.loras.length ? p.loras.map((l) => `${l.name} ${l.weight}`).join(", ") : "No LoRAs yet: tap the robot on a LoRA to add it (up to 4)"}</span>
+        <span className="small muted ellipsis">{p.loras.length ? p.loras.map((l) => `${l.name} ${l.weight}${l.words.length ? ` (${l.words.join(", ")})` : ""}`).join(", ") : "No LoRAs yet: tap the robot on a LoRA to add it (up to 4)"}</span>
       </div>
       <IconBtn icon={X} label="Clear" onClick={() => A.agentPickClear()} />
       <Btn icon={Send} onClick={() => A.agentPickSend()}>Agent</Btn>
@@ -100,16 +100,29 @@ function AgentPickBar() {
   );
 }
 
-/** A LoRA's models: the one picked goes with it into the Agent's message. */
+/** The robot on a LoRA: a model it works with (a drop-down list) and the keywords to use (tap several; none: the
+ *  agent picks). Add puts it with the others gathered for the Agent. */
 function ChooseModel() {
   const c = useApp((x) => x.agentChoosing);
   const families = useApp((x) => x.state?.modelFamilies ?? {});
+  const [model, setModel] = useState("");
+  const [words, setWords] = useState<string[]>([]);
+  useEffect(() => { if (c) { setModel(c.model); setWords(c.picked); } }, [c]);
   if (!c) return null;
+  const close = () => useApp.setState({ agentChoosing: null });
+  const m = c.models.includes(model) ? model : c.model;
   return (
-    <Dialog title={`A model for ${c.lora}`} onClose={() => useApp.setState({ agentChoosing: null })}
-      actions={<Btn kind="text" onClick={() => useApp.setState({ agentChoosing: null })}>Cancel</Btn>}>
-      <p className="small muted">The picture models it works with. Then add more LoRAs with their robot button, and tap Agent to write what to make.</p>
-      <div className="col">{c.models.map((m) => <Btn key={m} kind="outlined" full onClick={() => A.agentPickModel(m, { name: c.lora, weight: c.weight })}>{m}{families[m] ? ` · ${families[m]}` : ""}</Btn>)}</div>
+    <Dialog title={`${c.lora} for the Agent`} onClose={close} actions={<>
+      <Btn kind="text" onClick={close}>Cancel</Btn>
+      <Btn icon={Bot} onClick={() => A.agentAddLora(m, { name: c.lora, weight: c.weight, words })}>Add</Btn>
+    </>}>
+      <div className="col">
+        <Picker label={`Model (${c.models.length} work with it)`} value={m} options={c.models} text={(x) => (families[x] ? `${x} · ${families[x]}` : x)} onPick={setModel} />
+        <span className="field-label">Keywords {words.length ? `· ${words.length} picked` : "(none picked: the agent picks)"}</span>
+        {c.words.length ? <div className="chips wrap">{c.words.map((w) => <Chip key={w} on={words.includes(w)} onClick={() => setWords((x) => (x.includes(w) ? x.filter((y) => y !== w) : [...x, w]))}>{w}</Chip>)}</div>
+          : <p className="small muted">This LoRA has no keywords.</p>}
+        <p className="small muted">Then tap the robot on more LoRAs (up to 4), and Agent in the bar to write what to make.</p>
+      </div>
     </Dialog>
   );
 }

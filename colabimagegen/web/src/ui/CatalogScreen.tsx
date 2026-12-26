@@ -128,7 +128,7 @@ function EntryCard({ e, isDefault, onDelete, agent }: { e: CatalogEntry; isDefau
         </div>
         {e.kind === "models" && <IconBtn icon={Star} label="Make default" className={isDefault ? "tert" : ""} onClick={() => { if (!isDefault) A.setDefaultModel(e.name); }} />}
         {e.civitaiUrl && <IconBtn icon={ExternalLink} label="Open on Civitai" onClick={() => window.open(e.civitaiUrl!, "_blank", "noopener,noreferrer")} />}
-        {agent && !isVideoArch(e.arch) && <IconBtn icon={Bot} label="Use with the Agent" onClick={() => (e.kind === "loras" ? A.agentPickLora(e.name, e.defaultWeight) : A.agentPickModel(e.name))} />}
+        {agent && !isVideoArch(e.arch) && <IconBtn icon={Bot} label="Use with the Agent" onClick={() => (e.kind === "loras" ? A.agentPickLora(e.name, e.defaultWeight, e.triggerWords) : A.agentPickModel(e.name))} />}
         <IconBtn icon={Trash2} label="Remove" disabled={isDefault} onClick={onDelete} />
       </div>
       {e.civitaiUrl && <div className="entry-pics"><LoraPictures l={e} /></div>}

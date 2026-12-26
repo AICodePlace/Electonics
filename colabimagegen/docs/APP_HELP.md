@@ -253,8 +253,9 @@ Everything the server knows, in one tab; the chips on top switch the view:
 - On every card: the **sample pictures** of its Civitai page, its **family** (SDXL, Pony, Illustrious, SD 1.5, or
   Every family for a LoRA; **Auto** takes it from Civitai again) and the **modes** it shows in. Tap several mode chips
   to show it in more than one mode (Sex and BDSM, say); Every mode stands alone, and Gore never goes with a sexual mode.
-- **Use with the Agent** (the robot): on a LoRA, pick one of the picture models it works with, then tap the robot on
-  more LoRAs (up to 4 that fit that model); on a model, it starts with that model. The bar at the bottom shows what's
+- **Use with the Agent** (the robot): on a LoRA, a dialog shows a drop-down list of the picture models it works with
+  and its **keywords as pills**: tap the ones to use, several if you like (none picked: the agent picks). **Add** puts
+  it in the bar; tap the robot on more LoRAs the same way (up to 4). On a model, it starts with that model. The bar at the bottom shows what's
   gathered; **Agent** opens the Agent with them in the message box. Write what to make and send.
 - **Chat models**: the models for chat, role play, stories, the agent and Prompt AI. **Edit** changes the description
   shown with one. **Remove** leaves it out of every list and stops it if it's on the GPU; it then shows under

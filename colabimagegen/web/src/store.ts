@@ -10,6 +10,11 @@ import {
 } from "./api";
 import { Character, STARTER, newId, systemPrompt } from "./characters";
 
+/** A LoRA gathered for the Agent, with the keywords picked for it (none: the agent picks). */
+export interface AgentLora { name: string; weight: number; words: string[] }
+/** "name 0.8 [keywords: a, b]", as the Agent's + picker writes it. */
+export const loraText = (l: AgentLora) => `${l.name} ${l.weight}${l.words.length ? ` [keywords: ${l.words.join(", ")}]` : ""}`;
+
 export type Tab = "SESSION" | "CREATE" | "VIDEO" | "PROMPT_AI" | "MULTI" | "STORY" | "CHAT" | "WORKFLOW" | "AGENT" | "GALLERY" | "LIBRARY" | "CAST" | "LORAS" | "EVENTS" | "MANAGE";
 export type Page = null | "settings" | "search" | "rules" | "catalog" | "models";
 
@@ -52,9 +57,9 @@ interface S {
   viewer: { names: string[]; index: number } | null;
   events: AppEvent[]; unseenProblems: number; lastEventId: number; eventsFilter: "all" | "gpu" | "problems";
   /** Manage → "Use with the Agent": a picture model and up to 4 LoRAs, gathered to go into the Agent's message. */
-  agentPick: { model: string; loras: { name: string; weight: number }[] } | null;
-  /** Manage → a LoRA whose model is still to be chosen (the model list dialog is open). */
-  agentChoosing: { lora: string; weight: number; models: string[] } | null;
+  agentPick: { model: string; loras: AgentLora[] } | null;
+  /** Manage → the robot on a LoRA: the dialog to choose its model and keywords is open. */
+  agentChoosing: { lora: string; weight: number; words: string[]; picked: string[]; models: string[]; model: string } | null;
   /** Text the Agent screen puts into its message box when it opens. */
   agentInsert: string | null;
   /** Manage tab: which view is open. */
@@ -282,26 +287,35 @@ export const A = {
   setLoraKeywords(name: string, kw: string) { action(async () => { await call((c) => c.updateLora(name, { triggerWords: splitWords(kw) })); await afterCatalogChange(); say("Keywords saved for " + name); }); },
   setFamily(kind: string, name: string, family: string) { action(async () => { await call((c) => c.setFamily(kind, name, family)); await afterCatalogChange(); say(family === "auto" ? "Family: from Civitai" : "Family saved"); }); },
   /** A LoRA for the Agent: added to the model picked already when it fits; else the models it fits are offered. */
-  agentPickLora(lora: string, weight: number) {
+  /** The robot on a LoRA: opens the dialog with the models it works with (the one picked already first, if it
+   *  fits) and its keywords to pick. */
+  agentPickLora(lora: string, weight: number, words: string[]) {
     const s = get().state, p = get().agentPick;
     if (!s) return say("Not connected to the server.");
-    if (p && p.loras.some((l) => l.name === lora)) return say(`${lora} is already in`);
-    if (p && lorasFor(s, p.model, null).some((l) => l.name === lora)) {
-      if (p.loras.length >= 4) return say("Up to 4 LoRAs");
-      set({ agentPick: { ...p, loras: [...p.loras, { name: lora, weight }] } });
-      return say(`Added ${lora}`);
-    }
     const all = modelsForLora(s, lora, null), here = modelsForLora(s, lora, get().mode);
     const models = here.length ? here : all;
     if (!models.length) return say(`No picture model on the server fits ${lora}.`);
-    set({ agentChoosing: { lora, weight, models } });
+    const had = p?.loras.find((l) => l.name === lora);
+    if (!had && p && p.loras.length >= 4 && models.includes(p.model)) return say("Up to 4 LoRAs");
+    const model = p && models.includes(p.model) ? p.model : models[0];
+    set({ agentChoosing: { lora, weight, words, picked: had?.words ?? [], models, model } });
   },
-  /** The model for the Agent: keeps the LoRAs gathered so far that fit it. */
-  agentPickModel(model: string, first?: { name: string; weight: number }) {
+  /** The dialog's Add: the LoRA with its keywords, on that model; LoRAs gathered before that don't fit it go. */
+  agentAddLora(model: string, l: AgentLora) {
+    const s = get().state, p = get().agentPick;
+    const fits = (n: string) => !!s && lorasFor(s, model, null).some((x) => x.name === n);
+    const before = p && p.model === model ? p.loras : (p?.loras ?? []).filter((x) => fits(x.name));
+    const dropped = (p?.loras.filter((x) => x.name !== l.name).length ?? 0) - before.filter((x) => x.name !== l.name).length;
+    const loras = [...before.filter((x) => x.name !== l.name), l].slice(-4);
+    set({ agentPick: { model, loras }, agentChoosing: null });
+    say(`${l.name} on ${model}` + (dropped > 0 ? ` (${dropped} LoRA${dropped > 1 ? "s" : ""} that don't fit it left out)` : ""));
+  },
+  /** The robot on a model: the Agent starts with it; LoRAs gathered so far that fit it stay. */
+  agentPickModel(model: string) {
     const s = get().state, p = get().agentPick;
     const fits = (n: string) => !!s && lorasFor(s, model, null).some((l) => l.name === n);
-    const loras = [...(p?.loras ?? []).filter((l) => fits(l.name)), ...(first ? [first] : [])].slice(0, 4);
-    const dropped = (p?.loras.length ?? 0) - loras.length + (first ? 1 : 0);
+    const loras = (p?.loras ?? []).filter((l) => fits(l.name));
+    const dropped = (p?.loras.length ?? 0) - loras.length;
     set({ agentPick: { model, loras }, agentChoosing: null });
     say(`Agent: ${model}` + (dropped > 0 ? ` (${dropped} LoRA${dropped > 1 ? "s" : ""} that don't fit it left out)` : ""));
   },
@@ -310,7 +324,7 @@ export const A = {
   agentPickSend() {
     const p = get().agentPick;
     if (!p) return;
-    const text = `(model: ${p.model}${p.loras.length ? `; LoRAs: ${p.loras.map((l) => `${l.name} ${l.weight}`).join(", ")}` : ""}) `;
+    const text = `(model: ${p.model}${p.loras.length ? `; LoRAs: ${p.loras.map(loraText).join(", ")}` : ""}) `;
     set({ agentInsert: text, agentPick: null });
     localStorage.setItem("imagegen.ai_tab", "AGENT");  // the AI button opens the Agent from now on, as if picked there
     A.setTab("AGENT");

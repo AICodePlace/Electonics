@@ -220,7 +220,7 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
                 }
             }
             e.civitaiUrl?.let { url -> IconButton({ runCatching { uri.openUri(url) } }) { Icon(Icons.Outlined.OpenInBrowser, "Open on Civitai") } }
-            if (agent && !isVideoArch(e.arch)) IconButton({ if (e.kind == "loras") vm.agentPickLora(e.name, e.defaultWeight) else vm.agentPickModel(e.name) }) {
+            if (agent && !isVideoArch(e.arch)) IconButton({ if (e.kind == "loras") vm.agentPickLora(e.name, e.defaultWeight, e.triggerWords) else vm.agentPickModel(e.name) }) {
                 Icon(Icons.Outlined.SmartToy, "Use with the Agent")
             }
             IconButton(onDelete, enabled = !isDefault) { Icon(Icons.Outlined.Delete, "Remove") }
