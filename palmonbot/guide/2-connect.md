@@ -34,9 +34,13 @@ Keep the phone unlocked with the game open, and do not use it while the bot runs
 
       python bot.py --serial 127.0.0.1:5555 test
 
-- The screens differ in size, so each device needs its own lessons. Make a second copy of the `palmonbot`
-  folder, delete `templates`, `actions` and `readings.json` in it, and teach that copy on the phone.
-  You can keep `rules.txt` if you use the same names.
+- The screens differ in size, so each device needs its own lessons. Give each a profile, also straight after
+  `bot.py`. Without one, the profile is `main`:
+
+      python bot.py --profile phone --serial PHONE_NAME test
+
+  Lessons are saved in `profiles/main`, `profiles/phone` and so on. If you use the same names in both, you can
+  copy `rules.txt` from one to the other.
 - With one game account, run one device at a time: logging in on one will probably disconnect the other.
 
 Next: [Teach it](3-teach.md)

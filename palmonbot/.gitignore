@@ -1,6 +1,3 @@
 screen.png
-templates/
-actions/
-readings.json
-rules.txt
+profiles/
 __pycache__/

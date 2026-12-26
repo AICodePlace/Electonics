@@ -24,10 +24,7 @@ import numpy as np
 from logic import NAME, parse_reading, parse_rules
 
 HERE = Path(__file__).resolve().parent
-TEMPLATES = HERE / "templates"
-ACTIONS = HERE / "actions"
-READINGS = HERE / "readings.json"
-RULES = HERE / "rules.txt"
+PROFILES = HERE / "profiles"   # one folder of lessons per device
 MAX_REPEATS = 5   # taps on one button with no other button in between
 REST = 300        # seconds a button is ignored after MAX_REPEATS
 STEP_WAIT = 8     # seconds an action waits for its next button to appear
@@ -36,6 +33,19 @@ MIN_OCR = 0.8     # how sure the number reader must be
 
 class Halt(Exception):
     """The bot must stop and hand over to the player."""
+
+
+def use_profile(name):
+    """Choose whose lessons to use. Sets the paths everything below reads."""
+    global TEMPLATES, ACTIONS, READINGS, RULES
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", name):
+        sys.exit("Use only letters, digits, _ and - in the profile name.")
+    base = PROFILES / name
+    TEMPLATES, ACTIONS = base / "templates", base / "actions"
+    READINGS, RULES = base / "readings.json", base / "rules.txt"
+
+
+use_profile("main")
 
 
 def adb(args, *cmd):
@@ -178,32 +188,66 @@ def cmd_shot(args):
     print("Saved", HERE / "screen.png")
 
 
-def cmd_crop(args):
-    if not re.fullmatch(r"[\w-]+", args.name):
-        sys.exit("Use only letters, digits, _ and - in the name.")
-    img = screenshot(args)
-    part = cut(img, args.box or choose_box(img))
-    if part is None:
-        sys.exit("The box is empty, too small or off the screen. Nothing saved.")
-    TEMPLATES.mkdir(exist_ok=True)
-    out = TEMPLATES / f"{args.name}.png"
-    cv2.imwrite(str(out), part)
-    use = ("the bot stops when it sees this" if is_stop(args.name) else
-           "the bot taps this whenever it sees it" if is_auto(args.name) else
-           "only looked at, for 'see' in rules")
-    print(f"Saved {out} ({use})")
+BAD_BOX = "The box is empty, too small or off the screen. Nothing saved."
+RESERVED = ("see", "not", "and", "do", "when", "every")
 
 
 def check_name(name):
-    if not re.fullmatch(NAME, name) or name.lower() in ("see", "not", "and", "do", "when", "every"):
+    if not re.fullmatch(NAME, name) or name.lower() in RESERVED:
         sys.exit("Start the name with a letter and use only letters, digits, _ and -.")
 
 
+def save_picture(name, img, box):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+        sys.exit("Use only letters, digits, _ and - in the name.")
+    part = cut(img, box)
+    if part is None:
+        sys.exit(BAD_BOX)
+    TEMPLATES.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(TEMPLATES / f"{name}.png"), part)
+    use = ("the bot stops when it sees this" if is_stop(name) else
+           "the bot taps this whenever it sees it" if is_auto(name) else
+           "only looked at, for 'see' in rules")
+    return f"Saved picture {name} ({use})."
+
+
+def check_new_action(name):
+    check_name(name)
+    if (ACTIONS / name).exists():
+        sys.exit(f"There is already an action called '{name}'. Delete it first: {ACTIONS / name}")
+
+
+def save_action(name, steps):
+    check_new_action(name)
+    if not steps:
+        sys.exit("No steps, so nothing was saved.")
+    folder = ACTIONS / name
+    folder.mkdir(parents=True)
+    for i, part in enumerate(steps, 1):
+        cv2.imwrite(str(folder / f"{i:02}.png"), part)
+    return f"Saved action {name} with {len(steps)} steps."
+
+
+def save_reading(name, img, box):
+    check_name(name)
+    if cut(img, box) is None:
+        sys.exit(BAD_BOX)
+    spec = {"box": list(box), "screen": [img.shape[1], img.shape[0]]}
+    value, top, text = read_number(img, spec)
+    readings = load_readings()
+    readings[name] = spec
+    READINGS.parent.mkdir(parents=True, exist_ok=True)
+    READINGS.write_text(json.dumps(readings, indent=2))
+    return f"Saved reading {name}. It saw '{text}' and read it as {show(value, top)}."
+
+
+def cmd_crop(args):
+    img = screenshot(args)
+    print(save_picture(args.name, img, args.box or choose_box(img)))
+
+
 def cmd_learn(args):
-    check_name(args.name)
-    folder = ACTIONS / args.name
-    if folder.exists():
-        sys.exit(f"'{args.name}' exists already. To teach it again, delete {folder}")
+    check_new_action(args.name)
     steps = []
     print("Start on the main screen. Your boxes are really tapped, so the game moves on.")
     while True:
@@ -218,26 +262,13 @@ def cmd_learn(args):
             continue
         steps.append(part)
         tap(args, box[0] + box[2] // 2, box[1] + box[3] // 2)
-    if not steps:
-        sys.exit("No steps, so nothing was saved.")
-    folder.mkdir(parents=True)
-    for i, part in enumerate(steps, 1):
-        cv2.imwrite(str(folder / f"{i:02}.png"), part)
-    print(f"Saved action {args.name} with {len(steps)} steps.")
+    print(save_action(args.name, steps))
 
 
 def cmd_read(args):
     check_name(args.name)
     img = screenshot(args)
-    box = args.box or choose_box(img)
-    if cut(img, box) is None:
-        sys.exit("The box is empty, too small or off the screen. Nothing saved.")
-    spec = {"box": list(box), "screen": [img.shape[1], img.shape[0]]}
-    value, top, text = read_number(img, spec)
-    readings = load_readings()
-    readings[args.name] = spec
-    READINGS.write_text(json.dumps(readings, indent=2))
-    print(f"Saved reading {args.name}. It saw '{text}' and read it as {show(value, top)}")
+    print(save_reading(args.name, img, args.box or choose_box(img)))
 
 
 def show(value, top):
@@ -257,22 +288,35 @@ def cmd_list(args):
             print("  " + line.strip())
 
 
-def cmd_test(args):
-    screen = screenshot(args)
+def look(args, screen):
+    """Everything the bot can tell from one screenshot."""
     pictures, readings = load_pictures(TEMPLATES), load_readings()
-    seen = {}
+    seen, values = {}, {}
+    found = {"pictures": [], "readings": [], "rules": []}
     for name, tpl in pictures.items():
         score, x, y = match(screen, tpl)
         seen[name] = score >= args.threshold
-        print(f"{'MATCH' if seen[name] else '  -  '} {score:.3f} {name} at {x},{y}")
-    values = {}
+        h, w = tpl.shape[:2]
+        found["pictures"].append({"name": name, "match": seen[name], "score": round(score, 3),
+                                  "x": x, "y": y, "w": w, "h": h})
     for name, spec in readings.items():
         value, top, text = read_number(screen, spec)
         values[name], values[name + "_max"] = value, top
-        print(f"READ  {name}: saw '{text}', {show(value, top)}")
+        found["readings"].append({"name": name, "text": text, "value": show(value, top)})
     for rule in load_rules(readings, pictures, load_actions()):
-        ok = seen["home"] and rule.holds(values, seen.get)
-        print(f"{'YES  ' if ok else 'no   '} {rule.text}")
+        found["rules"].append({"line": rule.line, "text": rule.text,
+                               "holds": seen["home"] and rule.holds(values, seen.get)})
+    return found
+
+
+def cmd_test(args):
+    found = look(args, screenshot(args))
+    for p in found["pictures"]:
+        print(f"{'MATCH' if p['match'] else '  -  '} {p['score']:.3f} {p['name']} at {p['x']},{p['y']}")
+    for r in found["readings"]:
+        print(f"READ  {r['name']}: saw '{r['text']}', {r['value']}")
+    for r in found["rules"]:
+        print(f"{'YES  ' if r['holds'] else 'no   '} {r['text']}")
 
 
 def check_stops(args, screen, pictures):
@@ -395,6 +439,7 @@ def cmd_run(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--profile", default="main", help="whose lessons to use, such as emulator or phone")
     p.add_argument("--serial", help="device name from 'adb devices', if there are several")
     p.add_argument("--threshold", type=float, default=0.95, help="how close a match must be, 0 to 1")
     sub = p.add_subparsers(required=True)
@@ -421,6 +466,7 @@ def main():
     r.add_argument("--interval", type=float, default=3, help="seconds between looks")
     r.set_defaults(fn=cmd_run)
     args = p.parse_args()
+    use_profile(args.profile)
     try:
         args.fn(args)
     except Halt as e:

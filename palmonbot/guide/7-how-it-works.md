@@ -10,6 +10,7 @@ AI player in it: it does exactly what your rules and pictures say.
 2. **Actions:** named series of taps, taught by showing each button.
 3. **Readings:** named numbers read from the screen with RapidOCR.
 4. **Rules:** your own logic in a text file.
+5. **Web page:** all of the above in the browser, and profiles for several devices.
 
 ## Files
 
@@ -17,17 +18,20 @@ AI player in it: it does exactly what your rules and pictures say.
 |---|---|
 | `bot.py` | The commands, screenshots, matching and taps |
 | `logic.py` | Turns screen text into numbers, and `rules.txt` into rules |
+| `web.py`, `web.html` | The web page. It uses `bot.py` for all the work |
 | `test_logic.py` | Automatic checks for `logic.py`: `python -m unittest` |
 | `rules.example.txt` | Rules to copy |
-| `templates/`, `actions/`, `readings.json`, `rules.txt` | What you teach it. Only on your computer, not on GitHub |
+| `profiles/` | What you teach it. Only on your computer, not on GitHub |
 
 ## What has been tested
 
 Tested with a simulated device and a small fake game: matching, teaching and running actions, reading numbers,
 rules, having no speed-up, stopping on a purchase screen, and practice runs. Waiting when another app opens was
-tested in the first version.
+tested in the first version. The web page was tested in Chromium: drawing boxes, teaching, rules, a practice
+run, a real run and stopping.
 
-**Not tested yet:** the real game, BlueStacks, a real phone, and drawing boxes with the mouse. Expect some tuning.
+**Not tested yet:** the real game, BlueStacks, a real phone, Windows, and drawing boxes in the
+command-line version. Expect some tuning.
 
 ## What it does not do
 

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Palmon bot</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10201f);--ink:light-dark(#10302e,#e6f2ef);--soft:light-dark(#54706d,#9dbab6);
+--deep:#0c4a4a;--panel:light-dark(#e8f3f0,#18302e);--line:light-dark(#bcd5d0,#2f4f4c);--go:light-dark(#c8420f,#ff8a55);--goink:light-dark(#fff,#2a0f02);
+--ok:light-dark(#0a6b4f,#6fdcb4);--bad:light-dark(#b3151f,#ff9a9a)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Trebuchet MS","Segoe UI",system-ui,sans-serif}
+h1,h2,h3,p{margin:0}h1{font-size:24px}h2{font-size:20px}h3{font-size:16px}
+header{background:var(--deep);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end}
+header h1{margin-right:auto;align-self:center}
+label{display:grid;gap:3px;font-size:14px}
+input,select,textarea,button{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:8px 10px;min-height:42px}
+input,select,textarea{width:100%}
+header input,header select,header button{color:#fff;background:#0a3a3a;border-color:#4b8582}
+header label{width:170px}
+button{cursor:pointer;font-weight:700;white-space:nowrap}
+button:hover{border-color:currentColor}
+button:disabled{opacity:.45;cursor:default}
+button.go{background:var(--go);color:var(--goink);border-color:transparent}
+button.small{min-height:34px;padding:4px 10px;font-size:14px}
+:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end}
+#msg{position:sticky;top:0;z-index:5;padding:10px 20px;background:var(--ok);color:var(--bg);font-weight:700}
+#msg.bad{background:var(--bad)}
+main{display:grid;grid-template-columns:minmax(280px,440px) minmax(0,1fr);gap:28px;padding:20px;max-width:1300px;margin:auto;align-items:start}
+#device{display:grid;gap:10px;position:sticky;top:56px}
+#screen{position:relative;background:#061d1d;border-radius:14px;overflow:hidden;min-height:260px;touch-action:none;cursor:crosshair;user-select:none;border:6px solid #061d1d}
+#screen img{display:block;width:100%;pointer-events:none}
+#screen p{color:#b9d6d1;padding:90px 24px;text-align:center}
+#box,.hit{position:absolute;pointer-events:none}
+#box{border:3px solid #ff7a3d;box-shadow:0 0 0 9999px #0006}
+.hit{border:2px solid #4dffc0}
+.hit b{position:absolute;left:-2px;bottom:100%;background:#4dffc0;color:#03211a;font-size:13px;padding:0 5px;white-space:nowrap}
+nav{display:flex;gap:4px;border-bottom:2px solid var(--line);margin-bottom:18px}
+nav button{border:0;background:none;border-radius:8px 8px 0 0;font-size:18px;padding:8px 18px}
+nav button[aria-selected=true]{background:var(--deep);color:#fff}
+section{display:grid;gap:18px}
+.panel{background:var(--panel);border-radius:12px;padding:16px;display:grid;gap:12px}
+.hint{color:var(--soft);font-size:15px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+li>span:first-of-type{flex:1 1 150px;overflow-wrap:anywhere}
+li small,.kind{color:var(--soft);font-size:14px}
+.pic{max-width:110px;max-height:44px;border-radius:4px;display:block}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cond{display:grid;grid-template-columns:minmax(0,1.4fr) 76px minmax(0,1fr) auto;gap:6px}
+.cond.see{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
+.yes{color:var(--ok);font-weight:700}.no{color:var(--soft)}
+textarea{min-height:150px;font:15px/1.5 Consolas,monospace}
+#log{background:#061d1d;color:#cfeee7;border-radius:12px;padding:14px;margin:0;height:300px;overflow:auto;font:14px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+summary{cursor:pointer;font-weight:700;padding:6px 0}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px}#device{position:static;max-width:440px}header label{width:calc(50% - 10px)}nav button{padding:8px 12px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Palmon bot</h1>
+  <label>Lessons for<select id="profile"></select></label>
+  <label>Device<select id="serial"></select></label>
+  <button id="connect">Connect emulator</button>
+</header>
+<div id="msg" role="status" hidden></div>
+
+<main>
+  <div id="device">
+    <div class="row">
+      <button id="refresh">Refresh screen</button>
+      <label style="display:flex;align-items:center;gap:8px;min-height:42px"><input type="checkbox" id="live" style="width:20px;min-height:20px">Keep refreshing</label>
+    </div>
+    <div id="screen">
+      <p id="empty">Choose a device above, then refresh to see the game here.</p>
+      <img id="shot" alt="The game screen" hidden>
+      <div id="hits"></div><div id="box" hidden></div>
+    </div>
+    <div class="row">
+      <button id="tap" disabled>Tap the box</button>
+      <button id="clear" disabled>Clear box</button>
+    </div>
+    <p class="hint">Drag to draw a box. "Tap the box" presses it in the game without teaching anything.</p>
+  </div>
+
+  <div>
+    <nav role="tablist">
+      <button role="tab" data-tab="teach">Teach</button>
+      <button role="tab" data-tab="rules">Rules</button>
+      <button role="tab" data-tab="play">Play</button>
+    </nav>
+
+    <section id="teach">
+      <div class="panel" id="todo" hidden></div>
+      <div class="panel" id="learning" hidden>
+        <h2>Teaching <span id="lname"></span></h2>
+        <p>Draw a box round the next button, then tap and save it. Wait for the next screen and repeat.</p>
+        <div class="steps" id="lsteps"></div>
+        <div class="row">
+          <button class="go" id="lstep">Tap and save step</button>
+          <button id="lundo">Remove last step</button>
+          <button id="lsave">Finish action</button>
+          <button id="lcancel">Cancel</button>
+        </div>
+      </div>
+      <div class="panel" id="newbox">
+        <h2>Save the box as</h2>
+        <div class="row">
+          <label style="flex:2 1 240px">What is it?
+            <select id="kind">
+              <option value="tap">Button to tap whenever it shows</option>
+              <option value="stop">Purchase screen: stop the bot</option>
+              <option value="home">Sign of the main screen</option>
+              <option value="see">Something to look for in rules</option>
+              <option value="number">Number to read, such as money</option>
+            </select></label>
+          <label id="orderl" style="flex:0 1 90px">Order<input id="order" type="number" min="0" max="99" value="10"></label>
+          <label id="namel" style="flex:1 1 150px">Name<input id="name" autocomplete="off" placeholder="help"></label>
+          <button class="go" id="savebox">Save box</button>
+        </div>
+        <p class="hint" id="kindhint"></p>
+      </div>
+      <div class="panel" id="newaction">
+        <h2>Teach a new action</h2>
+        <div class="row">
+          <label style="flex:1 1 200px">Name<input id="aname" autocomplete="off" placeholder="train_soldiers"></label>
+          <button class="go" id="lstart">Start teaching</button>
+        </div>
+        <p class="hint">An action is a series of buttons. Start on the main screen. Each button is really tapped.</p>
+      </div>
+      <div><h2>Actions</h2><ul id="actions"></ul></div>
+      <div><h2>Numbers</h2><ul id="readings"></ul></div>
+      <div><h2>Pictures</h2><ul id="pictures"></ul></div>
+    </section>
+
+    <section id="rules" hidden>
+      <div><h2>Your rules</h2>
+        <p class="hint">The first rule that is true runs. Put the most important at the top.</p>
+        <p id="rproblem" style="color:var(--bad)"></p>
+        <ul id="rlist"></ul></div>
+      <div class="panel">
+        <h2>Add a rule</h2>
+        <h3>When all of these are true</h3>
+        <div id="conds" style="display:grid;gap:8px"></div>
+        <div class="row"><button class="small" id="addnum">Add number check</button><button class="small" id="addsee">Add picture check</button></div>
+        <h3>Do these, in order</h3>
+        <div class="row" id="dos"></div>
+        <div class="row">
+          <label style="width:110px">At most every<input id="every" type="number" min="1" value="10"></label>
+          <label style="width:120px">Unit<select id="unit"><option value="s">seconds</option><option value="m" selected>minutes</option><option value="h">hours</option></select></label>
+          <button class="go" id="addrule">Add rule</button>
+        </div>
+      </div>
+      <details><summary>Edit as text</summary>
+        <textarea id="rtext" aria-label="Rules as text" spellcheck="false"></textarea>
+        <div class="row"><button id="savetext">Save text</button></div>
+      </details>
+    </section>
+
+    <section id="play" hidden>
+      <div class="panel">
+        <div class="row">
+          <label style="width:110px">Minutes<input id="minutes" type="number" min="1" max="1440" value="5"></label>
+          <button id="dry">Practice run</button>
+          <button class="go" id="real">Play for real</button>
+          <button id="stop" disabled>Stop</button>
+        </div>
+        <p class="hint">A practice run says what it would do and taps nothing.</p>
+      </div>
+      <div><h2 id="jobtitle">Not running</h2><pre id="log" tabindex="0"></pre></div>
+      <div class="panel">
+        <div class="row"><h2 style="margin-right:auto">What it sees now</h2><button id="look">Check now</button></div>
+        <ul id="seen"></ul>
+        <label style="width:260px">How exact a match must be (0.5 to 1)<input id="threshold" type="number" min="0.5" max="1" step="0.01"></label>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="ask" style="border:0;border-radius:14px;padding:22px;max-width:420px;background:var(--bg);color:var(--ink)">
+  <form method="dialog" style="display:grid;gap:14px">
+    <h2 id="askt"></h2><p id="askp"></p><input id="askv" aria-labelledby="askt" autocomplete="off">
+    <div class="row"><button class="go" value="ok" id="askok"></button><button value="no" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+let state=null,shot=null,box=null,running=false,busy=false,msgTimer;
+
+function say(text,bad){
+  clearTimeout(msgTimer);$('msg').textContent=text;$('msg').className=bad?'bad':'';$('msg').hidden=!text;
+  if(text&&!bad)msgTimer=setTimeout(()=>$('msg').hidden=true,5000);
+}
+async function post(name,body={}){
+  let r;
+  try{r=await fetch('/api/'+name,{method:'POST',headers:{'Content-Type':'application/json','X-Palmon-Bot':'1'},body:JSON.stringify(body)})}
+  catch{throw Error('The bot page has been closed. Start web.py again and reload.')}
+  if(!r.ok)throw Error((await r.json()).error);
+  return r;
+}
+const api=async(n,b)=>(await post(n,b)).json();
+// Runs a button's work, shows its message or error, and reloads what is taught.
+async function act(fn,reload=true){
+  try{const r=await fn();if(r?.message)say(r.message);else if($('msg').className)say('');if(reload)await load();return true}
+  catch(e){say(e.message,true);return false}
+}
+const on=(id,fn,reload)=>$(id).onclick=async()=>{$(id).disabled=true;await act(fn,reload);$(id).disabled=false;buttons()};
+function ask(title,text,ok,value){
+  $('askt').textContent=title;$('askp').textContent=text;$('askok').textContent=ok;
+  $('askv').hidden=value===undefined;$('askv').value=value??'';
+  const d=$('ask');d.returnValue='no';d.showModal();
+  return new Promise(res=>d.onclose=()=>res(d.returnValue==='ok'?(value===undefined?true:$('askv').value.trim()):null));
+}
+
+// ---- game screen
+async function show(id){
+  const r=await post('shot',id?{shot:id}:{}),url=URL.createObjectURL(await r.blob());
+  if(box&&!id)return URL.revokeObjectURL(url);      // a box was started meanwhile: keep its picture
+  shot=+r.headers.get('X-Shot');
+  const old=$('shot').src;$('shot').src=url;if(old)URL.revokeObjectURL(old);
+  $('shot').hidden=false;$('empty').hidden=true;$('hits').replaceChildren();
+  await $('shot').decode().catch(()=>{});
+}
+function buttons(){
+  const has=!!box;
+  $('tap').disabled=!has||running;$('clear').disabled=!has;$('savebox').disabled=!has;$('lstep').disabled=!has||running;
+  $('dry').disabled=$('real').disabled=running;$('stop').disabled=!running;
+}
+function clearBox(){box=null;$('box').hidden=true;buttons()}
+function place(e,[x,y,w,h]){const i=$('shot');Object.assign(e.style,{left:x/i.naturalWidth*100+'%',top:y/i.naturalHeight*100+'%',width:w/i.naturalWidth*100+'%',height:h/i.naturalHeight*100+'%'})}
+let from=null;
+const at=e=>{const r=$('shot').getBoundingClientRect(),i=$('shot'),c=(v,m)=>Math.round(Math.min(1,Math.max(0,v))*m);
+  return[c((e.clientX-r.left)/r.width,i.naturalWidth),c((e.clientY-r.top)/r.height,i.naturalHeight)]};
+$('screen').onpointerdown=e=>{if($('shot').hidden)return;from=at(e);box=[...from,0,0];$('screen').setPointerCapture(e.pointerId);$('hits').replaceChildren()};
+$('screen').onpointermove=e=>{if(!from)return;const[x,y]=at(e);box=[Math.min(x,from[0]),Math.min(y,from[1]),Math.abs(x-from[0]),Math.abs(y-from[1])];place($('box'),box);$('box').hidden=false};
+$('screen').onpointerup=$('screen').onpointercancel=()=>{if(!from)return;from=null;if(box[2]<8||box[3]<8)clearBox();buttons()};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function afterTap(){clearBox();await wait(1500);await show()}
+on('refresh',async()=>{clearBox();await show()},false);
+on('clear',async()=>clearBox(),false);
+on('tap',async()=>{const r=await api('tap',{shot,box});await afterTap();return r},false);
+(async function live(){for(;;){await wait(2000);if($('live').checked&&!box&&!document.hidden&&!$('hits').children.length)try{await show()}catch(e){$('live').checked=false;say(e.message,true)}}})();
+
+// ---- teach
+const KINDS={
+  tap:['The bot presses it every time it sees it. Lower order goes first: use 90 for a close or back button.','help'],
+  stop:['The bot stops and hands over when it sees this. Save one for every purchase screen.','buy'],
+  home:['Box something that shows only on the main screen. Rules run only while it is visible.',''],
+  see:['Never tapped. Use it in a rule, such as "barracks_idle is showing".','barracks_idle'],
+  number:['Box only the number, without its icon, on the main screen.','money']};
+function kind(){const k=$('kind').value;$('kindhint').textContent=KINDS[k][0];$('name').placeholder=KINDS[k][1];$('orderl').hidden=k!=='tap';$('namel').hidden=k==='home'}
+$('kind').onchange=kind;kind();
+on('savebox',async()=>{
+  const k=$('kind').value,n=$('name').value.trim().replace(/\s+/g,'_');
+  if(k!=='home'&&!n)throw Error('Give it a name first.');
+  if(k==='see'&&(/^\d/.test(n)||/^stop/.test(n)||n==='home'))throw Error('Choose a name that does not start with a number or "stop", and is not "home".');
+  const name=k==='home'?'home':k==='stop'?'stop_'+n:k==='tap'?String(+$('order').value||0).padStart(2,'0')+'_'+n:n;
+  const old=k==='number'?state.readings.includes(name):state.pictures.some(p=>p.name===name);
+  if(old&&!await ask('Replace '+name+'?','You have already saved one with this name.','Replace'))return;
+  const r=await api(k==='number'?'reading':'picture',{shot,box,name});
+  $('name').value='';clearBox();return r;
+});
+on('lstart',async()=>{await api('learn_start',{name:$('aname').value.trim().replace(/\s+/g,'_')});$('aname').value='';clearBox();await show()});
+on('lstep',async()=>{const r=await api('learn_step',{shot,box});await load();await afterTap();return r});
+on('lundo',()=>api('learn_undo'));
+on('lsave',()=>api('learn_save'));
+on('lcancel',()=>api('learn_cancel'));
+const pic=src=>el('img',{className:'pic',src,alt:''});
+const del=(kind,name)=>el('button',{className:'small',textContent:'Delete',ariaLabel:'Delete '+name,onclick:async()=>{if(await ask('Delete '+name+'?','You would have to teach it again.','Delete'))act(()=>api('delete',{kind,name}))}});
+const fill=(id,items,none)=>$(id).replaceChildren(...items.length?items:[el('li',{className:'hint'},none)]);
+
+async function load(){
+  state=await api('state');
+  const s=state;
+  $('profile').replaceChildren(...s.profiles.map(p=>new Option(p,p,false,p===s.profile)),new Option('Add another…','+'));
+  if(document.activeElement!==$('threshold'))$('threshold').value=s.threshold;
+  const has=k=>s.pictures.some(p=>p.kind===k),todo=[];
+  if(!has('home'))todo.push('the main screen, so rules can run');
+  if(!has('stop'))todo.push('each purchase screen, so it stops there');
+  if(!has('tap'))todo.push('the close or back button, so it can leave pop-ups');
+  $('todo').hidden=!todo.length||!!s.learning;
+  $('todo').replaceChildren(el('h2',{textContent:'Still to teach'}),...todo.map(t=>el('p',{textContent:'Show it '+t+'.'})));
+  $('learning').hidden=!s.learning;$('newbox').hidden=$('newaction').hidden=!!s.learning;
+  if(s.learning){$('lname').textContent=s.learning.name;$('lsteps').replaceChildren(...s.learning.steps.length?s.learning.steps.map(pic):['No steps yet.']);$('lundo').disabled=$('lsave').disabled=!s.learning.steps.length}
+  fill('actions',s.actions.map(a=>el('li',{},el('span',{},a.name),el('div',{className:'steps'},...a.steps.map(pic)),
+    el('button',{className:'small',textContent:'Try it',ariaLabel:'Try '+a.name,onclick:async()=>{if(await ask('Try '+a.name+' now?','It really taps the game.','Try it')&&await act(()=>api('do',{name:a.name}),false)){tab('play');job()}}}),del('actions',a.name))),'No actions yet.');
+  fill('readings',s.readings.map(n=>el('li',{},el('span',{},n),del('readings',n))),'No numbers yet.');
+  const K={tap:'tapped when seen',stop:'stops the bot',home:'main screen',see:'for rules'};
+  fill('pictures',s.pictures.map(p=>el('li',{},el('span',{},p.name),pic(p.img),el('small',{},K[p.kind]),del('pictures',p.name))),'No pictures yet.');
+  drawRules();buttons();
+}
+
+// ---- rules
+const lines=()=>state.rules.split('\n');
+const saveRules=text=>act(()=>api('rules',{text}));
+function drawRules(){
+  $('rtext').value=state.rules;$('rproblem').textContent=state.rules_problem;
+  const L=lines(),idx=L.map((l,i)=>i).filter(i=>L[i].split('#')[0].trim());
+  fill('rlist',idx.map((i,n)=>el('li',{},el('span',{},L[i].trim()),
+    el('button',{className:'small',textContent:'Move up',disabled:!n,onclick:()=>{const j=idx[n-1];[L[i],L[j]]=[L[j],L[i]];saveRules(L.join('\n'))}}),
+    el('button',{className:'small',textContent:'Delete',onclick:async()=>{if(await ask('Delete this rule?',L[i].trim(),'Delete')){L.splice(i,1);saveRules(L.join('\n'))}}}))),'No rules yet.');
+  // Keep the half-made rule when names are added, but refresh its choices.
+  for(const sel of document.querySelectorAll('[data-list]'))options(sel);
+  if(!$('conds').children.length)addNum();
+  if(!$('dos').children.length)addDo();
+}
+const LISTS={reading:()=>state.readings.flatMap(r=>[r,r+'_max']),picture:()=>state.pictures.map(p=>p.name).filter(n=>/^[A-Za-z]/.test(n)),action:()=>state.actions.map(a=>a.name)};
+function options(sel){const v=sel.value,L=LISTS[sel.dataset.list](),first=sel.dataset.first;sel.replaceChildren(...first||!L.length?[new Option(first||'None taught yet','')]:[],...L.map(n=>new Option(n,n)));if(L.includes(v))sel.value=v}
+function pick(list,label,first=''){const s=el('select',{ariaLabel:label});s.dataset.list=list;s.dataset.first=first;options(s);return s}
+const drop=()=>el('button',{className:'small',textContent:'Remove',onclick:e=>e.target.parentNode.remove()});
+const choice=(label,items)=>{const s=el('select',{ariaLabel:label});items.forEach(([v,t])=>s.append(new Option(t,v)));return s};
+function addNum(){$('conds').append(el('div',{className:'cond'},pick('reading','Number'),choice('Comparison',['<','<=','=','>=','>','!='].map(o=>[o,o])),el('input',{ariaLabel:'Compare with',placeholder:'100, 50K or army_max'}),drop()))}
+$('addnum').onclick=addNum;
+$('addsee').onclick=()=>$('conds').append(el('div',{className:'cond see'},choice('Showing or not',[['see','is showing'],['not see','is not showing']]),pick('picture','Picture'),drop()));
+function addDo(){const s=pick('action','Action','Choose action');s.style.width='190px';s.onchange=()=>{const all=[...$('dos').children];all.filter((x,i)=>!x.value&&i<all.length-1).forEach(x=>x.remove());if($('dos').lastChild.value)addDo()};$('dos').append(s)}
+on('addrule',async()=>{
+  const conds=[...$('conds').children].map(c=>[...c.querySelectorAll('select,input')].map(i=>i.value.trim()));
+  const dos=[...$('dos').children].map(s=>s.value).filter(Boolean);
+  if(!conds.length||conds.some(c=>c.includes('')))throw Error('Fill in every check, or remove the empty ones.');
+  if(!dos.length)throw Error('Choose at least one action.');
+  const n=Math.floor(+$('every').value);if(!(n>=1))throw Error('"At most every" must be 1 or more.');
+  const line=`when ${conds.map(c=>c.join(' ')).join(' and ')} do ${dos.join(', ')} every ${n}${$('unit').value}`;
+  const r=await api('rules',{text:(state.rules.trim()+'\n'+line).trim()});
+  $('conds').replaceChildren();$('dos').replaceChildren();return r;
+});
+on('savetext',()=>api('rules',{text:$('rtext').value}));
+
+// ---- play
+async function job(){
+  if(busy)return;busy=true;
+  try{
+    const j=await api('job'),was=running,log=$('log'),end=log.scrollTop+log.clientHeight>log.scrollHeight-30;running=j.running;
+    $('jobtitle').textContent=j.running?j.title:j.title?j.title+': finished':'Not running';
+    const text=j.lines.join('\n');if(log.textContent!==text){log.textContent=text;if(end)log.scrollTop=log.scrollHeight}
+    if(was!==running)buttons();
+  }catch(e){if(running){running=false;say(e.message,true);buttons()}}
+  busy=false;
+}
+setInterval(job,1000);
+const run=dry=>async()=>{if(!dry&&!await ask('Play for real?','The bot will tap the game for up to '+$('minutes').value+' minutes. It stops only on purchase screens you have taught it.','Play'))return;await api('run',{dry,minutes:+$('minutes').value});await job()};
+on('dry',run(true),false);on('real',run(false),false);
+on('stop',async()=>{await api('stop');await job()},false);
+on('look',async()=>{
+  const r=await api('look');clearBox();await show(r.shot);
+  $('hits').replaceChildren(...r.pictures.filter(p=>p.match).map(p=>{const h=el('div',{className:'hit'},el('b',{},p.name));place(h,[p.x-(p.w>>1),p.y-(p.h>>1),p.w,p.h]);return h}));
+  const mark=(ok,y,n)=>el('span',{className:ok?'yes':'no',textContent:ok?y:n});
+  fill('seen',[...r.readings.map(x=>el('li',{},el('span',{},x.name),el('small',{},`saw "${x.text}"`),el('b',{},x.value))),
+    ...r.pictures.map(p=>el('li',{},el('span',{},p.name),el('small',{},'score '+p.score.toFixed(2)),mark(p.match,'showing','not showing'))),
+    ...r.rules.map(x=>el('li',{},el('span',{},x.text),mark(x.holds,'true now','not true')))],'Nothing taught yet.');
+},false);
+$('threshold').onchange=()=>act(()=>api('settings',{threshold:+$('threshold').value}));
+
+// ---- devices and tabs
+async function devices(){
+  const {devices:d}=await api('devices'),s=state.serial;
+  if(s&&!d.some(x=>x.name===s))d.push({name:s,state:'not connected'});
+  $('serial').replaceChildren(new Option(d.length?'Choose a device':'No device found',''),...d.map(x=>new Option(x.name+(x.state==='device'?'':` (${x.state})`),x.name,false,x.name===s)));
+  if(!s&&d.length===1&&d[0].state==='device'){await api('settings',{serial:d[0].name});state.serial=d[0].name;$('serial').value=d[0].name}
+}
+function blank(){clearBox();shot=null;$('shot').hidden=true;$('empty').hidden=false;$('hits').replaceChildren();$('seen').replaceChildren()}
+$('serial').onfocus=()=>act(devices,false);
+$('serial').onchange=()=>act(async()=>{await api('settings',{serial:$('serial').value});blank();if($('serial').value)await show()});
+$('profile').onchange=async()=>{
+  let p=$('profile').value;
+  if(p==='+')p=await ask('Name the new set of lessons','Use one set per device, because their screens differ in size.','Add','phone');
+  if(p)await act(async()=>{await api('settings',{profile:p.replace(/\s+/g,'_')});blank();$('conds').replaceChildren();$('dos').replaceChildren()});else await act(load,false);
+  await act(devices,false);
+};
+on('connect',async()=>{const a=await ask('Connect the emulator','Turn on Android Debug Bridge in the emulator settings and enter the address it shows.','Connect','127.0.0.1:5555');if(!a)return;const r=await api('connect',{address:a});await load();await devices();await show();return r},false);
+function tab(t){for(const b of document.querySelectorAll('[data-tab]')){b.setAttribute('aria-selected',b.dataset.tab===t);$(b.dataset.tab).hidden=b.dataset.tab!==t}}
+for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab);
+tab('teach');
+act(async()=>{await load();await devices();await job();if(state.serial)await show()},false);
+}
+</script>
+</body>
+</html>

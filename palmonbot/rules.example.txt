@@ -1,4 +1,4 @@
-# Copy this file to rules.txt and change it. One rule per line, most important first.
+# Copy this file to profiles/main/rules.txt and change it. One rule per line, most important first.
 # The names are the ones you chose with "learn", "read" and "crop".
 
 # No army: train soldiers, then use a speed-up if there is one.

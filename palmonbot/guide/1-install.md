@@ -30,7 +30,7 @@ The steps are for Windows; on Mac or Linux only the ways to install Python and A
 
 ## Updating later
 
-Download it again and replace the old files. Keep what you taught it: `templates`, `actions`,
-`readings.json` and `rules.txt`. These are only on your computer, so back them up yourself.
+Download it again and replace the old files. Keep the `profiles` folder: it holds everything
+you taught the bot. It is only on your computer, so back it up yourself.
 
 Next: [Connect the emulator or phone](2-connect.md)

@@ -1,6 +1,6 @@
 # 4. Write rules
 
-Rules are your logic. Copy `rules.example.txt` to `rules.txt` and edit it in Notepad. One rule per line, most
+Rules are your logic. Copy `rules.example.txt` to `profiles/main/rules.txt` and edit it in Notepad. One rule per line, most
 important first. Lines starting with `#` are notes.
 
     when CONDITIONS do ACTIONS every TIME

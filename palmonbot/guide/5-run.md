@@ -30,6 +30,7 @@ Press **Ctrl+C** in the terminal to stop it at any time.
 | Option | Where it goes | Meaning |
 |---|---|---|
 | `--serial NAME` | after `bot.py` | Which device |
+| `--profile phone` | after `bot.py` | Which set of lessons. Normally `main` |
 | `--threshold 0.97` | after `bot.py` | How exact a match must be. Normally 0.95 |
 | `--minutes 60` | after `run` | How long to play |
 | `--interval 5` | after `run` | Seconds between looks. Normally 3 |

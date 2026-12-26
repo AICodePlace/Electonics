@@ -1,5 +1,7 @@
 # 3. Teach it
 
+These are the commands. With the [web page](8-web-page.md) you do the same with buttons.
+
 You choose every name. Use letters, digits, `_` and `-`, with no spaces. Action and reading names must start
 with a letter. When a picture of the game opens, draw a box and press Enter.
 
@@ -37,7 +39,7 @@ An action is a series of taps, such as training soldiers.
 3. When the next screen has opened, do the same for the next button.
 4. Type `done` after the last button.
 
-Try it with `python bot.py do train_soldiers`. To teach it again, delete `actions/train_soldiers` first.
+Try it with `python bot.py do train_soldiers`. To teach it again, delete `profiles/main/actions/train_soldiers` first.
 Teach others the same way: `train_airplanes`, `collect_food`, `heal_wounded`.
 
 End an action back on the main screen, unless another action continues from where it ends.
@@ -73,6 +75,6 @@ The bot prints what it read, so check it.
 If it reads wrongly, run the same command again with a better box; the new one replaces the old. When the bot
 is not sure of a number, it ignores it and the rules that use it wait.
 
-`python bot.py list` shows everything taught. To remove a picture, delete its file in `templates`.
+`python bot.py list` shows everything taught. To remove a picture, delete its file in `profiles/main/templates`.
 
 Next: [Write rules](4-rules.md)

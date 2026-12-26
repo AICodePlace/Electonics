@@ -6,6 +6,15 @@ actions and numbers, give them your own names, and write the rules it plays by.
 **Risk:** the game's terms may forbid bots, and the account could be banned. Try it on an account you can
 afford to lose. The bot does not modify the game or try to hide that it is a bot.
 
+## Quick start
+
+After [installing](guide/1-install.md), double-click `start-windows.bat`, or run:
+
+    python web.py
+
+The bot's page opens in your browser. See [Use the web page](guide/8-web-page.md). Everything on the page can
+also be done with the commands below.
+
 ## Guides, in order
 
 1. [Install](guide/1-install.md): Python, ADB and the bot
@@ -15,6 +24,7 @@ afford to lose. The bot does not modify the game or try to hide that it is a bot
 5. [Run it](guide/5-run.md): test, practice run, real run
 6. [Fix problems](guide/6-problems.md)
 7. [How it works](guide/7-how-it-works.md): what was built, the files, what has been tested
+8. [Use the web page](guide/8-web-page.md): everything with buttons in place of commands
 
 ## All commands
 
@@ -30,4 +40,5 @@ afford to lose. The bot does not modify the game or try to hide that it is a bot
 | `python bot.py run --dry-run` | Says what it would do | No |
 | `python bot.py run` | Plays | **Yes** |
 
-If more than one device is connected, put `--serial NAME` straight after `bot.py`.
+If more than one device is connected, put `--serial NAME` straight after `bot.py`. For a second set of lessons,
+add `--profile NAME` there too.
