@@ -308,7 +308,7 @@ def api_do(body):
 def api_ai_state(body):
     data = ai.load_config()
     # Keys stay on the server: the page only learns whether there is one.
-    return {"provider": data["provider"], "goal": data["goal"], "providers": {
+    return {"provider": data["provider"], "providers": {
         n: {**{k: v for k, v in c.items() if k != "key"}, "title": ai.PROVIDERS[n]["title"], "has_key": bool(c["key"]),
             "env_key": bool(ai.key_of(n, {"key": ""}))} for n, c in data["providers"].items()}}
 
@@ -337,8 +337,6 @@ def api_ai_save(body):
         cfg["effort"] = body["effort"]
     if body.get("coords") in ("pixels", "1000"):
         cfg["coords"] = body["coords"]
-    if "goal" in body:
-        data["goal"] = str(body["goal"]).strip()[:4000]
     data["provider"] = name
     ai.save_config(data)
     STATE.player = STATE.move = None
@@ -354,8 +352,9 @@ def api_ai_models(body):
 def api_ai_next(body):
     idle()
     STATE.move = None
-    if STATE.player is None:
-        STATE.player = ai.Player(STATE, ai.load_config(), bot.need_game(STATE))
+    scenario = ai.pick([str(body.get("scenario", ""))])[0]
+    if STATE.player is None or STATE.player.goal != scenario["goal"]:
+        STATE.player = ai.Player(STATE, ai.load_config(), bot.need_game(STATE), scenario)
     shot = take_shot()
     try:
         move = STATE.player.choose(STATE.shots[shot])
@@ -372,19 +371,65 @@ def api_ai_do(body):
     (move, seen), STATE.move = STATE.move, None
     result = STATE.player.perform(move, seen)
     return {"message": {"done": "Done.", "nothing": "It had no effect, or the screen had changed.",
-                        "refused": "Refused: that spot looks like a shop or a price.",
-                        "stop": "The AI says it is finished or needs you."}[result]}
+                        "refused": "Refused: the screen looks like spending.",
+                        "stop": "The AI says this scenario is finished.",
+                        "help": "The AI needs you: please look at the game."}[result]}
 
 
-def api_ai_run(body):
-    moves, minutes = int(body.get("moves", 30)), float(body.get("minutes", 15))
-    if not 1 <= moves <= 1000 or not 0 < minutes <= 1440:
-        sys.exit("Choose 1 to 1000 moves and 1 to 1440 minutes.")
+def api_ai_play(body):
+    ids = [str(i) for i in body.get("scenarios") or []]
+    if not ids:
+        sys.exit("Tick at least one scenario.")
+    ai.pick(ids)
+    moves, minutes = int(body.get("moves", 100)), float(body.get("minutes", 60))
+    rounds, every = int(body.get("rounds", 1)), float(body.get("every", 120))
+    if not 1 <= moves <= 5000 or not 0 < minutes <= 1440 or not 1 <= rounds <= 24 or not 1 <= every <= 1440:
+        sys.exit("Choose 1 to 5000 moves, 1 to 1440 minutes and 1 to 24 rounds.")
     if STATE.learning:
         sys.exit("Finish or cancel the action you are teaching first.")
     STATE.player = STATE.move = None
-    JOB.start("AI playing", "run", "--moves", str(moves), "--minutes", str(minutes), script="ai.py")
+    JOB.start("AI playing", "play", ",".join(ids), "--moves", str(moves), "--minutes", str(minutes),
+              "--rounds", str(rounds), "--every", str(every), script="ai.py")
     return {}
+
+
+def api_ai_library(body):
+    return {"scenarios": list(ai.load_scenarios().values()), "notes": ai.load_notes(), "learned": ai.learned()}
+
+
+def api_ai_scenario(body):
+    sid = str(body.get("id", ""))
+    if body.get("delete"):
+        ai.write_scenarios([s for s in ai.my_scenarios() if s["id"] != sid])
+        return {"message": "Scenario restored." if sid in ai.load_scenarios() else "Scenario deleted."}
+    ai.save_scenario(sid, str(body.get("name", "")), str(body.get("goal", "")), int(body.get("moves") or 0))
+    return {"message": "Scenario saved."}
+
+
+def api_ai_note(body):
+    file = str(body.get("file", ""))
+    if body.get("delete"):
+        if file not in [n["file"] for n in ai.load_notes() if n["mine"]]:
+            sys.exit("That note is gone.")
+        (ai.MY / "knowledge" / file).unlink()
+        message = "Note deleted."
+    else:
+        source = str(body.get("source", "")).strip()
+        if source and (not source.startswith(("https://", "http://")) or len(source.split()) > 1):
+            sys.exit("The source must be a web address.")
+        ai.save_note(str(body.get("title", "")), str(body.get("text", "")), source, file)
+        message = "Note saved. The AI reads it from now on."
+    STATE.player = STATE.move = None
+    return {"message": message}
+
+
+def api_ai_fetch(body):
+    return ai.condense(str(body.get("url", "")))
+
+
+def api_ai_forget(body):
+    (ai.MY / "learned.txt").unlink(missing_ok=True)
+    return {"message": "The AI has forgotten what it learned."}
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -25,6 +25,8 @@ The [AI player](10-ai-player.md) is separate: it sends the screenshot to an AI s
 | `web.py`, `web.html` | The web page. It uses `bot.py` for all the work |
 | `test_logic.py`, `test_ai.py` | Automatic checks: `python -m unittest` |
 | `rules.example.txt` | Rules to copy |
+| `scenarios.json`, `knowledge/` | The AI's ready-made scenarios and game notes |
+| `my/` | Your own scenarios and notes, and what the AI learned. Only on your computer |
 | `profiles/` | What you teach it. Only on your computer, not on GitHub |
 
 ## What has been tested

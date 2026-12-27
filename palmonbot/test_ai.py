@@ -1,6 +1,8 @@
 """Run with: python -m unittest. Uses a local fake AI service; nothing is sent to the internet."""
 import json
 import os
+import pathlib
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -92,6 +94,12 @@ class Providers(unittest.TestCase):
         self.ask("compatible", (200, reply), key="")
         self.assertNotIn("authorization", Fake.seen[0][1])
 
+    def test_text_only(self):
+        Fake.seen, Fake.answers = [], [(200, {"choices": [{"message": {"content": "notes"}}]})]
+        self.assertEqual(ai.ask_openai({"model": "m", "key": "k"}, "S", "T")[0], "notes")
+        self.assertNotIn("response_format", Fake.seen[0][2])
+        self.assertEqual(len(Fake.seen[0][2]["messages"][1]["content"]), 1)
+
     def test_errors(self):
         reply = {"choices": [{"message": {"content": GOOD}}]}
         self.assertEqual(self.ask("openai", (429, {}), (200, reply))[0], GOOD)
@@ -133,12 +141,70 @@ class Moves(unittest.TestCase):
             with self.subTest(text):
                 self.assertEqual(bool(ai.money_near(img, 340, 200)), bad)
 
+    def test_premium(self):
+        def screen(question, button):
+            img = np.full((1280, 720, 3), (120, 80, 40), np.uint8)
+            cv2.putText(img, question, (120, 500), 0, 1, (255, 255, 255), 2)
+            cv2.putText(img, button, (280, 760), 0, 1.1, (255, 255, 255), 2)
+            return bool(ai.money_near(img, 340, 750))
+        self.assertTrue(screen("Spend 50 Rubies?", "Confirm"))
+        self.assertTrue(screen("Finish now: 20 Pallite", "OK"))
+        self.assertFalse(screen("Spend 50 Rubies?", "Cancel"))
+        self.assertFalse(screen("Rubies 1,250", "Train"))
+
     def test_addresses(self):
         for good in ("https://openrouter.ai/api/v1/", "http://localhost:11434/v1", "http://192.168.1.5:1234/v1"):
             ai.check_url(good)
         for bad in ("http://example.com/v1", "ftp://x", "", "https://me:pw@x.com", "file:///etc/passwd"):
             with self.subTest(bad), self.assertRaises(SystemExit):
                 ai.check_url(bad)
+
+
+class Library(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old, ai.MY = ai.MY, pathlib.Path(self.tmp.name) / "my"
+
+    def tearDown(self):
+        ai.MY = self.old
+        self.tmp.cleanup()
+
+    def test_shipped(self):
+        topics = {n["topic"] for n in ai.load_notes()} - {""}
+        for s in ai.load_scenarios().values():
+            self.assertTrue(set(s["topics"]) <= topics and 0 < s["moves"] <= 500, s["id"])
+            self.assertIn("never spend them", ai.knowledge_for(s))
+        self.assertNotIn("https://", ai.knowledge_for({}))
+
+    def test_scenarios(self):
+        sid = ai.save_scenario("", "Évening run!", "Do it", 5)
+        ai.save_scenario("army", "Mine", "Other goal", 5)
+        have = ai.load_scenarios()
+        self.assertEqual((have[sid]["goal"], have["army"]["goal"], have["army"]["topics"]), ("Do it", "Other goal", ["army"]))
+        with self.assertRaises(SystemExit):
+            ai.save_scenario("", "x", "", 5)
+
+    def test_notes(self):
+        file = ai.save_note("My: note\n# x", "Barracks are left.", "https://a.b/c")
+        self.assertEqual(ai.save_note("My: note\n# x", "Two")[-5:], "-2.md")
+        note = next(n for n in ai.load_notes() if n["file"] == file)
+        self.assertEqual((note["text"], note["sources"]), ("Barracks are left.", ["https://a.b/c"]))
+        self.assertIn("Barracks are left.", ai.knowledge_for({"topics": ["camp"]}))
+        with self.assertRaisesRegex(SystemExit, "shorten"):
+            ai.save_note("big", "x" * ai.MAX_NOTES)
+        with self.assertRaises(SystemExit):
+            ai.save_note("t", "x", file="../../web.py")
+
+    def test_learned(self):
+        for i in range(ai.MAX_LEARNED + 5):
+            ai.learn(f"fact\n{i}")
+        ai.learn("FACT 10")
+        self.assertEqual((len(ai.learned()), ai.learned()[-1]), (ai.MAX_LEARNED, f"fact {ai.MAX_LEARNED + 4}"))
+
+    def test_page(self):
+        p = ai.PageText()
+        p.feed("<head><title>T</title><style>no</style></head><nav><a>menu</nav><p>Keep <b>this</b></p><script>no</script>")
+        self.assertEqual((p.title, "".join(p.parts).strip()), ("T", "Keep this"))
 
 
 if __name__ == "__main__":

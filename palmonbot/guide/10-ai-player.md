@@ -27,22 +27,54 @@ from Claude, Gemini or ChatGPT subscriptions.
   it reports an error about effort, set **Thinking** to "Model's own setting". When a model declines a request,
   Claude's service may answer with another Claude model.
 
-## Play
+## Start play
 
-1. Write a clear **Goal**. Say what to do, what to avoid and when to stop:
-
-   > Collect all resources and claim free rewards. If the army is not full, train soldiers. Do not attack anyone.
-   > Stop when nothing is left to collect.
-
-2. **Suggest a move** shows the move on the screen and taps nothing. **Do this move** carries it out. Do this
+1. Tick one or more **scenarios**. They are played from top to bottom.
+2. Choose **Suggest a move**: it shows the next move and taps nothing. **Do this move** carries it out. Do this
    about 10 times first, to see whether the model understands the game and aims well.
-3. **Let AI play** plays by itself, up to your limits. The log shows what it sees and why it chose each move.
+3. Set the limits and choose **Start play**. The log shows what the AI sees and why it chose each move.
+
+| Scenario | Name in commands |
+|---|---|
+| Collect and claim everything free | `collect` |
+| Guild help and gifts | `guild` |
+| Heal and train Armigos (the game's troops) | `army` |
+| Train Armigos with speed-ups you own | `army_fast` |
+| Upgrade the Camp | `build` |
+| Start research | `research` |
+| Put idle Palmon to work | `workers` |
+| Trial of Growth | `trial` |
+| Look around and learn the screens | `learn` |
+
+**Start with `learn`.** It opens menus, starts nothing, and keeps short facts about where things are for later runs.
+
+- **Rounds** repeats the list, for example 4 rounds, one every 2 hours. Raise **Minutes** to cover the whole time, and
+  leave the game open and the computer awake.
+- **Edit** changes a scenario. **Add your own scenario** makes a new one: say what to do, what to avoid and when to
+  stop. Both are saved in `my/scenarios.json`.
+- A scenario ends when the AI says so, after its own number of moves, or after 5 moves in a row without effect.
+  Everything ends when two scenarios in a row get stuck, or when the AI needs you.
 
 It plays better if you have taught it `home`, your numbers, and actions for the jobs you do often.
 
+## Game knowledge
+
+The AI reads these with every move:
+
+- **Notes that come with the bot**, in `knowledge/`: names and buildings, what not to spend, the Camp, the army and the
+  daily routine. They were written in December 2026 from player guides, which are linked under each note. Guides can be
+  wrong or out of date, so the AI is told to believe the screen first.
+- **Your notes**, in `my/knowledge/`. Write or paste one, or enter a guide's address and choose **Read page and write
+  notes**. The AI then writes short notes, and you check them before saving. Some sites refuse this: paste the text.
+- **Learned while playing**, in `my/learned.txt`: up to 60 facts the AI found out. Check the list sometimes, and
+  choose **Forget all** if it is wrong.
+
+A note is a plain text file: a title line starting with `#`, an empty line, then the facts. Keep notes short, since
+all of yours are sent with every move and are part of the cost.
+
 ## Cost
 
-Every move is one paid question with one picture. **Most moves** is the limit. The log ends with the tokens used:
+Every move is one paid question with one picture. **Most moves in all** is the limit. The log ends with the tokens used:
 play 10 moves, look at the cost on the service's own page, and work out the rest from that. For a lower cost, choose
 a smaller model or **Low** thinking. A local model in Ollama or LM Studio costs nothing, but aims less well.
 
@@ -54,6 +86,8 @@ The bot itself enforces these, whatever the AI says:
   is in front.
 - It refuses to tap or hold next to text that looks like a price or a shop button. It reads English words and
   currency signs only, and this also blocks buying with in-game gold.
+- It refuses to confirm a question it can read about Rubies, Pallite, gems, diamonds or crystals. A price shown only as
+  an icon is not recognised.
 - It does not tap if that spot changed while the AI was thinking.
 - It stops after 5 moves in a row that do nothing.
 
@@ -69,7 +103,8 @@ to GitHub: do not share that file.
 
 ## Commands
 
-    python ai.py next
-    python ai.py --serial emulator-5554 run --moves 20 --minutes 15
+    python ai.py list
+    python ai.py next collect
+    python ai.py --serial emulator-5554 play collect,guild,army --moves 60 --rounds 2 --every 120 --minutes 180
 
 They use the settings from the web page.

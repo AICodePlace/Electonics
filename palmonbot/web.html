@@ -179,25 +179,26 @@ summary{cursor:pointer;font-weight:700;padding:6px 0}
     </section>
 
     <section id="ai" hidden>
-      <div class="panel">
-        <h2>Goal</h2>
-        <textarea id="goal" aria-label="Goal for the AI" style="min-height:90px;font:inherit" placeholder="Collect all resources, claim free rewards, then train soldiers if the army is not full. Do not start attacks."></textarea>
-        <div class="row"><button id="savegoal">Save goal</button></div>
+      <div>
+        <h2>What should the AI do?</h2>
+        <p class="hint">Tick scenarios. They are played from top to bottom.</p>
+        <ul id="scen"></ul>
       </div>
       <div class="panel">
-        <h2>One move at a time</h2>
-        <p class="hint">The AI suggests a move and shows it on the screen. Nothing is tapped until you agree.</p>
-        <p id="advice"></p>
-        <div class="row"><button class="go" id="next">Suggest a move</button><button id="domove" disabled>Do this move</button></div>
-      </div>
-      <div class="panel">
-        <h2>Let it play</h2>
         <div class="row">
-          <label style="width:120px">Most moves<input id="aimoves" type="number" min="1" max="1000" value="20"></label>
-          <label style="width:110px">Minutes<input id="aiminutes" type="number" min="1" max="1440" value="15"></label>
-          <button class="go" id="airun">Let AI play</button><button class="stop" disabled>Stop</button>
+          <label style="width:130px">Most moves in all<input id="aimoves" type="number" min="1" max="5000" value="60"></label>
+          <label style="width:110px">Minutes<input id="aiminutes" type="number" min="1" max="1440" value="60"></label>
+          <label style="width:90px">Rounds<input id="airounds" type="number" min="1" max="24" value="1"></label>
+          <label style="width:150px" id="everyl">A round every<select id="aievery"><option value="30">30 minutes</option><option value="60">hour</option><option value="120" selected>2 hours</option><option value="240">4 hours</option><option value="480">8 hours</option></select></label>
+          <button class="go" id="airun">Start play</button><button class="stop" disabled>Stop</button>
         </div>
         <p class="hint">Each move is one paid question to the AI service. The limit on moves is your limit on cost.</p>
+      </div>
+      <div class="panel">
+        <h2>Try one move first</h2>
+        <p class="hint">Shows the next move for the first ticked scenario. Nothing is tapped until you agree.</p>
+        <p id="advice"></p>
+        <div class="row"><button id="next">Suggest a move</button><button id="domove" disabled>Do this move</button></div>
       </div>
       <div><h2 class="jobtitle">Not running</h2><pre class="log" tabindex="0"></pre></div>
       <div class="panel">
@@ -215,6 +216,31 @@ summary{cursor:pointer;font-weight:700;padding:6px 0}
         <div class="row"><button class="go" id="saveai">Save</button><button id="loadmodels">Save and load models</button><button id="forget">Remove key</button></div>
         <p class="hint">Pictures of the game screen, including names and chat on it, are sent to this service. The key is kept in a file on this computer.</p>
       </div>
+      <div class="panel" id="scform">
+        <h2 id="sctitle">Add your own scenario</h2>
+        <div class="row">
+          <label style="flex:1 1 220px">Name<input id="scname" autocomplete="off" placeholder="Evening routine"></label>
+          <label style="width:120px">Most moves<input id="scmoves" type="number" min="1" max="500" value="30"></label>
+        </div>
+        <label>Goal: what to do, what to avoid, when to stop<textarea id="scgoal" style="min-height:110px;font:inherit"></textarea></label>
+        <div class="row"><button class="go" id="scsave">Save scenario</button><button id="sccancel">Clear</button></div>
+      </div>
+      <div>
+        <h2>What the AI knows about the game</h2>
+        <p class="hint">Notes written from player guides. The AI gets the ones that fit the scenario.</p>
+        <div id="notes"></div>
+      </div>
+      <div class="panel">
+        <h2 id="ntitle">Add a note</h2>
+        <div class="row">
+          <label style="flex:1 1 260px">Web address of a guide<input id="nurl" type="url" autocomplete="off" placeholder="https://"></label>
+          <button id="nfetch">Read page and write notes</button>
+        </div>
+        <label>Title<input id="nname" autocomplete="off"></label>
+        <label>Notes<textarea id="ntext" style="font:inherit" placeholder="Write or paste what the AI should know. Check notes made from a web page before saving."></textarea></label>
+        <div class="row"><button class="go" id="nsave">Save note</button><button id="ncancel">Clear</button></div>
+      </div>
+      <details><summary id="lcount">Learned while playing</summary><ul id="learned"></ul><button class="small" id="lforget">Forget all</button></details>
     </section>
   </div>
 </main>
@@ -377,7 +403,7 @@ async function job(){
     const j=await api('job'),was=running,text=j.lines.join('\n');running=j.running;
     for(const t of document.querySelectorAll('.jobtitle'))t.textContent=j.running?j.title:j.title?j.title+': finished':'Not running';
     for(const log of document.querySelectorAll('.log')){const end=log.scrollTop+log.clientHeight>log.scrollHeight-30;if(log.textContent!==text){log.textContent=text;if(end)log.scrollTop=log.scrollHeight}}
-    if(was!==running)buttons();
+    if(was!==running){buttons();if(was&&lib)loadLib()}
   }catch(e){if(running){running=false;say(e.message,true);buttons()}}
   busy=false;
 }
@@ -400,7 +426,6 @@ let aiState=null;
 async function loadAI(){
   aiState=await api('ai_state');
   $('prov').replaceChildren(...Object.entries(aiState.providers).map(([k,p])=>new Option(p.title,k,false,k===aiState.provider)));
-  if(document.activeElement!==$('goal'))$('goal').value=aiState.goal;
   drawAI();
 }
 function drawAI(){
@@ -421,13 +446,44 @@ const dropMove=()=>{move=null;$('advice').textContent='';buttons()};
 on('saveai',async()=>{const r=await saveAI();dropMove();await loadAI();return r},false);
 on('forget',async()=>{const r=await api('ai_save',{provider:$('prov').value,forget_key:true});await loadAI();return r},false);
 on('loadmodels',async()=>{await saveAI();dropMove();await loadAI();const r=await api('ai_models');$('models').replaceChildren(...r.models.map(m=>new Option(m,m)));$('model').focus();return r},false);
-on('savegoal',async()=>{const r=await saveGoal();r.message='Goal saved.';return r},false);
-const saveGoal=async()=>{const r=await api('ai_save',{goal:$('goal').value});aiState.goal=$('goal').value.trim();dropMove();return r};
-// A changed goal starts the AI afresh, so save it only when it differs.
-const goalReady=async()=>{if($('goal').value.trim()!==aiState.goal)await saveGoal()};
+
+// scenarios and notes
+let lib=null,editing='',noteFile='',noteSource='';
+const ticked=()=>[...document.querySelectorAll('#scen input:checked')].map(c=>c.value);
+async function loadLib(){
+  const first=!lib,on=first?(()=>{try{return JSON.parse(localStorage.palmonTicked)}catch{return['collect']}})():ticked();
+  lib=await api('ai_library');
+  $('scen').replaceChildren(...lib.scenarios.map(x=>{
+    const c=el('input',{type:'checkbox',value:x.id,id:'sc-'+x.id,checked:on.includes(x.id),onchange:()=>{dropMove();try{localStorage.palmonTicked=JSON.stringify(ticked())}catch{}}});
+    c.style.cssText='width:22px;min-height:22px;flex:none';
+    const l=el('label',{htmlFor:c.id},el('b',{},x.name),el('small',{},x.goal));l.style.cssText='flex:1 1 240px;font-size:16px';
+    return el('li',{},c,l,el('small',{},`up to ${x.moves} moves`),
+      el('button',{className:'small',textContent:'Edit',ariaLabel:'Edit '+x.name,onclick:()=>{editing=x.id;$('sctitle').textContent='Change '+x.name;$('scname').value=x.name;$('scgoal').value=x.goal;$('scmoves').value=x.moves;$('scform').scrollIntoView({block:'center'});$('scgoal').focus()}}),
+      ...x.mine?[el('button',{className:'small',textContent:'Remove',ariaLabel:'Remove '+x.name,onclick:async()=>{if(await ask('Remove your version of '+x.name+'?','A scenario that came with the bot goes back to its original text.','Remove'))act(async()=>{const r=await api('ai_scenario',{id:x.id,delete:true});await loadLib();return r},false)}})]:[]);
+  }));
+  $('notes').replaceChildren(...lib.notes.map(n=>{
+    const p=el('p',{textContent:n.text});p.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-width:75ch';
+    const src=el('p',{className:'hint'},n.checked?`Checked ${n.checked}. `:'',...n.sources.filter(u=>/^https?:\/\//.test(u)).flatMap((u,i)=>[el('a',{href:u,target:'_blank',rel:'noreferrer',textContent:'Source '+(i+1)}),' ']));
+    return el('details',{},el('summary',{},n.title+(n.mine?' (yours)':'')),p,src,...n.mine?[el('div',{className:'row'},
+      el('button',{className:'small',textContent:'Edit',onclick:()=>{noteFile=n.file;noteSource=n.sources[0]||'';$('ntitle').textContent='Change '+n.title;$('nname').value=n.title;$('ntext').value=n.text;$('ntext').focus()}}),
+      el('button',{className:'small',textContent:'Delete',onclick:async()=>{if(await ask('Delete '+n.title+'?','The AI will no longer read it.','Delete'))act(async()=>{const r=await api('ai_note',{file:n.file,delete:true});clearNote();await loadLib();return r},false)}}))]:[]);
+  }));
+  $('lcount').textContent=`Learned while playing (${lib.learned.length})`;
+  fill('learned',lib.learned.map(t=>el('li',{},el('span',{},t))),'Nothing yet. "Look around and learn the screens" fills this.');
+  $('lforget').hidden=!lib.learned.length;
+}
+function clearScen(){editing='';$('sctitle').textContent='Add your own scenario';$('scname').value=$('scgoal').value='';$('scmoves').value=30}
+function clearNote(){noteFile=noteSource='';$('ntitle').textContent='Add a note';$('nurl').value=$('nname').value=$('ntext').value=''}
+on('sccancel',async()=>clearScen(),false);on('ncancel',async()=>clearNote(),false);
+on('scsave',async()=>{const r=await api('ai_scenario',{id:editing,name:$('scname').value,goal:$('scgoal').value,moves:+$('scmoves').value});clearScen();dropMove();await loadLib();return r},false);
+on('nfetch',async()=>{say('The AI is reading the page. This can take a minute.');const n=await api('ai_fetch',{url:$('nurl').value});noteFile='';noteSource=n.source;$('nname').value=n.title;$('ntext').value=n.text;return{message:'Notes written. Check them, then save.'}},false);
+on('nsave',async()=>{const r=await api('ai_note',{file:noteFile,title:$('nname').value,text:$('ntext').value,source:noteSource});clearNote();dropMove();await loadLib();return r},false);
+on('lforget',async()=>{if(!await ask('Forget all?','The AI has to find these things out again.','Forget'))return;const r=await api('ai_forget');await loadLib();return r},false);
+const rounds=()=>{$('everyl').hidden=+$('airounds').value<2};$('airounds').oninput=rounds;rounds();
 on('next',async()=>{
-  await goalReady();dropMove();$('advice').textContent='The AI is looking at the screen…';
-  let r;try{r=await api('ai_next')}catch(e){$('advice').textContent='';throw e}
+  const id=ticked()[0];if(!id)throw Error('Tick a scenario first.');
+  dropMove();$('advice').textContent='The AI is looking at the screen…';
+  let r;try{r=await api('ai_next',{scenario:id})}catch(e){$('advice').textContent='';throw e}
   clearBox();await show(r.shot);move=r.move;
   $('advice').replaceChildren(el('b',{},'Sees: '),move.see,el('br'),el('b',{},'Why: '),move.why,el('br'),el('b',{},'Move: '),move.text);
   const i=$('shot'),spot=(p,t)=>{const h=el('div',{className:'hit'},el('b',{},t)),s=i.naturalWidth*.08;place(h,[p[0]*i.naturalWidth-s/2,p[1]*i.naturalHeight-s/2,s,s]);return h};
@@ -435,10 +491,10 @@ on('next',async()=>{
 },false);
 on('domove',async()=>{dropMove();$('hits').replaceChildren();const r=await api('ai_do');await show();return r},false);
 on('airun',async()=>{
-  await goalReady();
-  if(!await ask('Let the AI play?',`It will really tap the game for up to ${$('aimoves').value} moves. It refuses taps next to prices it can read, but it can still spend in-game items. Watch the first runs.`,'Let it play'))return;
+  const ids=ticked();if(!ids.length)throw Error('Tick at least one scenario.');
+  if(!await ask('Start play?',`The AI will really tap the game: ${ids.length} scenario${ids.length>1?'s':''}, up to ${$('aimoves').value} moves in all. It refuses spending that it can recognise, but this is not a guarantee. Watch the first runs.`,'Start play'))return;
   dropMove();$('hits').replaceChildren();clearBox();
-  await api('ai_run',{moves:+$('aimoves').value,minutes:+$('aiminutes').value});$('live').checked=true;await job();
+  await api('ai_play',{scenarios:ids,moves:+$('aimoves').value,minutes:+$('aiminutes').value,rounds:+$('airounds').value,every:+$('aievery').value});$('live').checked=true;await job();
 },false);
 
 // ---- devices and tabs
@@ -461,7 +517,7 @@ on('connect',async()=>{const a=await ask('Connect the emulator','Turn on Android
 function tab(t){for(const b of document.querySelectorAll('[data-tab]')){b.setAttribute('aria-selected',b.dataset.tab===t);$(b.dataset.tab).hidden=b.dataset.tab!==t}}
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab);
 tab('teach');
-act(async()=>{await load();await loadAI();await devices();await job();if(state.serial)await show()},false);
+act(async()=>{await load();await loadAI();await loadLib();await devices();await job();if(state.serial)await show()},false);
 }
 </script>
 </body>
