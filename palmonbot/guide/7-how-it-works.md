@@ -23,7 +23,7 @@ The [AI player](10-ai-player.md) is separate: it sends the screenshot to an AI s
 | `logic.py` | Turns screen text into numbers, and `rules.txt` into rules |
 | `ai.py` | The AI player and its safety checks |
 | `web.py`, `web/` | The web page, the schedule, run history and backup. It uses `bot.py` and `ai.py` to play |
-| `test_logic.py`, `test_ai.py` | Automatic checks: `python -m unittest` |
+| `test_logic.py`, `test_ai.py`, `test_web.py` | Automatic checks: `python -m unittest` |
 | `rules.example.txt` | Rules to copy |
 | `scenarios.json`, `knowledge/` | The AI's ready-made scenarios and game notes |
 | `my/` | Your own scenarios and notes, what the AI learned, the schedule, run logs and AI use. Only on your computer |

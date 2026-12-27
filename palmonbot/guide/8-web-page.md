@@ -66,3 +66,17 @@ off. Your service's own page has the real amount.
 - **Tell me when a run ends or needs me** uses your browser's notifications. The page must stay open in a tab.
 - **Download backup** saves lessons, rules, scenarios, notes, schedule and settings in one zip, without API keys, run
   logs or AI use. **Restore** puts it back, with every scheduled start turned off until you turn it on.
+
+## Play by rules
+
+On **Rules**: **Check now** outlines what the bot recognises and shows your numbers and which rules are true.
+**Practice run** says what it would do and taps nothing. **Start play** plays for the minutes you chose.
+
+## Who can open the page
+
+Only this computer. It has no password, so do not put it on the internet or forward its port. If it runs on
+another machine that you reach by SSH, use a tunnel and open the same address on your own computer:
+
+    ssh -L 8765:127.0.0.1:8765 you@your-server
+
+If the port is in use, run `python web.py --port 8770`.
