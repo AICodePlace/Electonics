@@ -3502,6 +3502,13 @@ def _agent_fix_sets(sets, mode, drop_missing=False, picked=None, owner=""):
                     missing.append(f"set {n}: {other['name']} is a {family_of(other)} LoRA and does not work with "
                                    f"{m['name']} ({family_of(m)}): give this set a {family_of(other)} model, or use "
                                    f"LoRAs from list_loras for {m['name']}")
+            elif name and (elsewhere := _agent_lora_for(name, listing["loras"])[0]) and elsewhere["name"] == name:
+                # it is on the server, but not in this mode (the owner can pick any mode's LoRAs in the + picker)
+                where = ", ".join(promptai.modes_label(elsewhere.get("category")))
+                (notes if drop_missing else missing).append(
+                    f"set {n}: {name} is a {where} LoRA, not one for {promptai.mode_name(mode)} mode" +
+                    (", left out" if drop_missing else f": tell the owner to switch the app to {where} mode, or to "
+                     f"add {promptai.mode_name(mode)} to this LoRA in Manage; or use LoRAs from list_loras"))
             elif name and drop_missing:
                 notes.append(f"set {n}: no LoRA named {name!r} on the server, left out")
             elif name:

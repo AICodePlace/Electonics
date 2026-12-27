@@ -25,6 +25,20 @@ SEXUAL_MODES = ("sex", "bdsm", "hentai", "pixg", "presex", "ansex", "hesex")  # 
 OWN_SEX_MODES = ("presex", "ansex", "hesex")
 
 
+MODE_NAMES = {"sex": "Sex", "bdsm": "BDSM", "hentai": "Hentai", "pixg": "PixG", "presex": "PreSex", "ansex": "AnSex",
+              "hesex": "HeSex", "gore": "Gore", "god": "God", "any": "Every mode"}
+
+
+def mode_name(mode):
+    """The app's name for a mode ("presex" -> "PreSex")."""
+    return MODE_NAMES.get(str(mode or "sex"), str(mode))
+
+
+def modes_label(category):
+    """The app's names for a category's modes: "sex,bdsm" -> ["Sex", "BDSM"]."""
+    return [mode_name(c) for c in categories(category or "sex")] or ["Sex"]
+
+
 def mode_text(mode):
     """Prompt AI's instructions for a mode: the rules file's own text for it, or Sex mode's for the owner's own modes."""
     mode = mode if mode in MODES else "sex"
