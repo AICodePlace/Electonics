@@ -3465,19 +3465,30 @@ def picked_keywords(texts):
     return out
 
 
+def _owner_named_loras(loras, mode, owner):
+    """LoRAs of another sexual mode that the owner named in their own messages (the + picker can pick any mode's
+    LoRAs): the agent may use them in this sexual mode. Never across sex and gore (check_generate checks them too)."""
+    if mode not in promptai.SEXUAL_MODES or not owner:
+        return []
+    return [l for l in loras if not promptai.lora_in_mode(l, mode)
+            and set(categories(l.get("category", "sex")) or ["sex"]) <= set(promptai.SEXUAL_MODES)
+            and re.search(r"(?<![\w-])" + re.escape(l["name"]) + r"(?![\w-])", owner, re.I)]
+
+
 def _agent_fix_sets(sets, mode, drop_missing=False, picked=None, owner=""):
     """Picture/clip sets as the agent wrote them, put right where the meaning is clear (model and LoRA names it
     guessed or misspelled, a family name for a model, a missing model or album); returns (sets, notes)."""
     notes, out, missing = [], [], []
     listing = CATALOG.listing()
     default = listing.get("default_model")
+    owner_named = _owner_named_loras(listing["loras"], mode, owner)
     for n, x in enumerate(sets or [], 1):
         if not isinstance(x, dict):
             continue
         x = _agent_set_keys(x)
         video = x.get("kind") == "video"
         models = _agent_models(mode, video)
-        all_loras = [l for l in listing["loras"] if promptai.lora_in_mode(l, mode)]
+        all_loras = [l for l in listing["loras"] if promptai.lora_in_mode(l, mode)] + owner_named
         m = _agent_close(x.get("model"), models, key=lambda m: m["name"])
         if not m and x.get("model"):  # a family name ("illustrious", "pony")
             fam = [mm for mm in models if family_of(mm) == str(x["model"]).strip().lower()]
@@ -3570,10 +3581,14 @@ def _wf_not_twice(body):
 
 
 def _agent_workflow_body(args, mode, ctx, saved=False):
+    dropped = ""
     if not saved and _agent_story_ideas(args.get("stories")) and not STORY_WORDS.search(ctx.get("owner_text") or ""):
-        raise ValueError("Nothing started. The owner did not ask for stories: \"stories\" writes text stories, not "
-                         "pictures. Put each picture set in \"sets\" (model, loras, count, prompt) and leave "
-                         "\"stories\" out.")
+        if not args.get("sets"):
+            raise ValueError("Nothing started. The owner did not ask for stories: \"stories\" writes text stories, not "
+                             "pictures. Put each picture set in \"sets\" (model, loras, count, prompt) and leave "
+                             "\"stories\" out.")
+        args = dict(args, stories=[])  # sets with stories nobody asked for: run the sets, leave the stories out
+        dropped = "the stories were left out: the owner asked for pictures"
     # the first time a LoRA name is unknown the agent is asked to look it up; after that the set runs without it
     try:
         sets, notes = _agent_fix_sets(args.get("sets"), mode, drop_missing=ctx.get("lora_misses", 0) >= 1,
@@ -3583,7 +3598,7 @@ def _agent_workflow_body(args, mode, ctx, saved=False):
         if "no LoRA named" in str(e) or "LoRA and does not work" in str(e):
             ctx["lora_misses"] = ctx.get("lora_misses", 0) + 1
         raise
-    ctx["notes"] = notes
+    ctx["notes"] = notes + ([dropped] if dropped else [])
     return {"stories": _agent_story_ideas(args.get("stories")), "images": sets,
             "story_cover": bool(args.get("story_cover")), "story_pictures": bool(args.get("story_pictures")),
             "auto_gpu": True, "gpu": ctx["gpu"], "mode": mode, "length": ctx["length"],
