@@ -409,7 +409,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Manage's list order: default (as added), likes (Civitai's thumbs up) or downloads. */
     var manageSort by mutableStateOf(prefs.getString("manage_sort", "default") ?: "default")
         private set
-    fun setManageSort(v: String) { manageSort = v; prefs.edit().putString("manage_sort", v).apply() }
+    fun chooseManageSort(v: String) { manageSort = v; prefs.edit().putString("manage_sort", v).apply() }
 
     /** Most likes or downloads first (ones without Civitai numbers last), else as added. */
     fun <T> sortByCivitai(list: List<T>, name: (T) -> String): List<T> = when (manageSort) {

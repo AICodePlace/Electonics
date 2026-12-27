@@ -205,7 +205,7 @@ private fun Tag(text: String) {
 private fun SortChips(vm: AppViewModel) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("default" to "As added", "likes" to "Most likes", "downloads" to "Most downloads").forEach { (k, l) ->
-            FilterChip(vm.manageSort == k, { vm.setManageSort(k) }, label = { Text(l) })
+            FilterChip(vm.manageSort == k, { vm.chooseManageSort(k) }, label = { Text(l) })
         }
     }
 }
