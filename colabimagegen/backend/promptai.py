@@ -154,13 +154,14 @@ def candidates(idea, target, catalog, mode="sex"):
     if mode == "god" and VIOLENCE_RE.search(idea):
         mode = "gore"  # a gore idea in God mode: gore's LoRAs and rules
     video = target == "video"
-    models = [m for m in catalog["models"] if (m.get("arch") in ("wan5b", "wan14b")) == video and m.get("arch") != "sd15"
-              and model_in_mode(m, mode)]
-    if not models:
+    # SD 1.5 models are left out unless the idea names one, or names an SD 1.5 LoRA (below).
+    pool = [m for m in catalog["models"] if (m.get("arch") in ("wan5b", "wan14b")) == video and model_in_mode(m, mode)]
+    models = [m for m in pool if m.get("arch") != "sd15"]
+    if not pool:
         raise PromptAIError("There is no video model on the server." if video else "There is no image model.")
     # An idea that names a model ("With lustify-v9: ...") gets that model: the small prompt models
     # otherwise drift to the user's usual one.
-    named = [m for m in models if re.search(r"(?<![\w-])" + re.escape(m["name"]) + r"(?![\w-])", idea, re.I)]
+    named = [m for m in pool if re.search(r"(?<![\w-])" + re.escape(m["name"]) + r"(?![\w-])", idea, re.I)]
     if len(named) == 1:
         models = named
     # LoRAs named in the idea are always used (a sample of each LoRA); the model must fit all of them.
@@ -168,10 +169,14 @@ def candidates(idea, target, catalog, mode="sex"):
                re.search(r"(?<![\w-])" + re.escape(l["name"]) + r"(?![\w-])", idea, re.I)]
     if named_l:
         fits = [m for m in models if all(lora_fits(l, m) for l in named_l)]
+        if not fits and len(named) != 1:  # SD 1.5 LoRAs: the SD 1.5 models fit them
+            fits = [m for m in pool if all(lora_fits(l, m) for l in named_l)]
         if not fits:
             raise PromptAIError("No model fits all the LoRAs named in the idea: " +
                                 ", ".join(l["name"] for l in named_l) + ".")
         models = fits
+    if not models:
+        raise PromptAIError("There is no video model on the server." if video else "There is no image model.")
     loras = [l for l in catalog["loras"] if lora_in_mode(l, mode) and any(lora_fits(l, m) for m in models)]
     return {"models": models, "loras": loras, "mode": mode, "forced": [l["name"] for l in named_l]}
 
