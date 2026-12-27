@@ -126,12 +126,24 @@ def slug(name):
     return (s[:48].rstrip("-") or "civitai-model")
 
 
+def _first_choices(text):
+    """Random-choice groups "{a|b|c}" (dynamic prompts) replaced by their first choice, nested ones too."""
+    while True:
+        out = re.sub(r"\{([^{}]*)\}", lambda m: m.group(1).split("|")[0], text)
+        if out == text:
+            return re.sub(r"[{}]", "", out).replace("|", ",")
+        text = out
+
+
 def _triggers(words):
-    """Trigger words without empties, duplicates and A1111 "<lora:name:1>" tags (meaningless here)."""
+    """Trigger words without empties, duplicates and A1111 "<lora:name:1>" tags (meaningless here).
+
+    Some authors paste a whole random-choice prompt ("{red|blue} hair, {a, b|c}"): each group becomes its first
+    choice before the split on commas, so no keyword is a cut-off piece of a group."""
     out = []
     for w in words or []:
-        for part in re.sub(r"<lora:[^>]*>", ",", w or "").split(","):
-            part = part.strip()
+        for part in _first_choices(re.sub(r"<lora:[^>]*>", ",", w or "")).split(","):
+            part = re.sub(r"\s+", " ", part).strip()
             if part and part not in out:
                 out.append(part)
     return out
