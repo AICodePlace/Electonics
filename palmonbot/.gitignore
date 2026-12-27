@@ -1,0 +1,6 @@
+screen.png
+profiles/
+__pycache__/
+.venv/
+emulator.log
+my/

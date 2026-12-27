@@ -1,0 +1,20 @@
+[
+  {"id": "collect", "name": "Collect and claim everything free", "topics": ["daily"], "moves": 40,
+   "goal": "Collect the resources that are ready in the camp. Then claim every free reward: mail, daily quests, activity chests, events and Idlelands. Follow red dots, but leave any offer that costs money or premium currency. Stop when nothing free is left."},
+  {"id": "guild", "name": "Guild help and gifts", "topics": ["daily"], "moves": 25,
+   "goal": "Open the guild. Help all members, ask for help with my own building and research, claim guild gifts, and donate only ordinary resources to guild research while free donations are left. Do not write messages and do not join, leave or manage the guild."},
+  {"id": "army", "name": "Heal and train Armigos", "topics": ["army"], "moves": 25,
+   "goal": "Heal all wounded Armigos in the Hospital. Then open the Armigo Hut, collect finished Armigos and start training the largest batch of the highest unlocked tier that ordinary resources allow. Do not use speed-ups. Stop when training is running."},
+  {"id": "army_fast", "name": "Train Armigos with speed-ups", "topics": ["army"], "moves": 35,
+   "goal": "If there are few or no Armigos, train the largest batch of the highest unlocked tier in the Armigo Hut, then finish it with training or general speed-up items that I already own. Never finish it with premium currency. Repeat until Armigos are full, or speed-ups or resources run out."},
+  {"id": "build", "name": "Upgrade the Camp", "topics": ["camp"], "moves": 30,
+   "goal": "If a builder is free, upgrade the Camp. If the Camp is blocked, upgrade a building it needs. If that is not possible, upgrade the Storehouse. Use ordinary resources only and no speed-ups, then ask the guild for help. Stop when all builders are busy or nothing is affordable."},
+  {"id": "research", "name": "Start research", "topics": ["camp"], "moves": 20,
+   "goal": "If the Field Lab is idle, start a research that ordinary resources can pay for: Development first, then Growth. Ask the guild for help. Stop when research is running."},
+  {"id": "workers", "name": "Put idle Palmon to work", "topics": ["camp"], "moves": 30,
+   "goal": "Find production buildings with free worker places and assign idle Palmon whose job fits. Do not take Palmon out of the active squad. Stop when no idle Palmon or free place is left."},
+  {"id": "trial", "name": "Trial of Growth", "topics": ["army", "daily"], "moves": 40,
+   "goal": "Open the Trial of Growth, claim the points, and fight the next floor of each open tower with my current squad. Leave a tower after losing once. Do not spend anything for more attempts."},
+  {"id": "learn", "name": "Look around and learn the screens", "topics": ["camp", "army", "daily"], "moves": 40,
+   "goal": "Get to know this game's screens. Open the menus and buildings one by one, note in \"learn\" where each important button is and what it opens, then go back. Do not start, claim, spend or change anything."}
+]

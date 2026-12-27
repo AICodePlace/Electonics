@@ -19,3 +19,8 @@ Install it with `serveradmin/install.sh` only when the user asks (step 3b of `co
 Once it is installed and the user gives you `SRVADMIN_URL` and `SRVADMIN_KEY`, manage the server with
 `serveradmin/srvctl.py` (exec, run/follow/send for long or prompting jobs, get/put files). Pass the key
 through the environment only: never commit it or write it into a file in the repository.
+
+## Palmon bot (`palmonbot/`)
+Start with `palmonbot/guide/7-how-it-works.md`. After a change, run `python3 -m unittest` in `palmonbot/` and update the
+matching file in `palmonbot/guide/`. Never commit `palmonbot/profiles/` (it holds the user's API keys) or `palmonbot/my/`.
+Never weaken its spending checks or its limits, and add nothing that hides it from the game's bot detection.
