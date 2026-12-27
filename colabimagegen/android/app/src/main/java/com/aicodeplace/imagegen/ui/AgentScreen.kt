@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.aicodeplace.imagegen.AppViewModel
 import com.aicodeplace.imagegen.core.search
 import com.aicodeplace.imagegen.core.AgentMsg
+import com.aicodeplace.imagegen.core.MODES
+import com.aicodeplace.imagegen.core.modeLabel
 import com.aicodeplace.imagegen.core.AgentStep
 import kotlinx.coroutines.delay
 
@@ -239,13 +241,15 @@ private fun StepLine(s: AgentStep) {
 @Composable
 private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String) -> Unit) {
     val s = vm.state
-    fun modelsFor(video: Boolean) = (if (video) s?.videoModelsIn(vm.mode) else s?.imageModelsIn(vm.mode)).orEmpty()
+    // Which mode's models and LoRAs the lists show (only a filter here: the app's mode is not changed).
+    var mode by remember { mutableStateOf(vm.mode) }
+    fun modelsFor(video: Boolean, m: String = mode) = (if (video) s?.videoModelsIn(m) else s?.imageModelsIn(m)).orEmpty()
     var video by remember { mutableStateOf(false) }
     var model by remember { mutableStateOf(modelsFor(false).firstOrNull() ?: "") }
     var picked by remember { mutableStateOf(listOf<Pair<String, Double>>()) }
     var words by remember { mutableStateOf(mapOf<String, List<String>>()) }  // LoRA -> the keywords ticked
     val models = modelsFor(video)
-    val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, vm.mode) else emptyList()
+    val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, mode) else emptyList()
     var q by remember { mutableStateOf("") }
     fun text() = "(" + (if (video) "video model" else "model") + ": " + model +
         (if (picked.isEmpty()) "" else "; LoRAs: " + picked.joinToString(", ") { (n, w) -> "$n ${"%.2f".format(java.util.Locale.US, w).trimEnd('0').trimEnd('.')}" +
@@ -264,12 +268,25 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
                         }, label = { Text(l) })
                     }
                 }
+                Text("Show models and LoRAs of", style = MaterialTheme.typography.labelLarge)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MODES.forEach { m ->
+                        FilterChip(mode == m, {
+                            if (mode != m && s != null) {
+                                mode = m
+                                val ms = modelsFor(video, m)
+                                if (model !in ms) model = ms.firstOrNull() ?: ""
+                                picked = picked.filter { (n, _) -> model.isNotBlank() && s.lorasFor(model, m).any { it.name == n } }
+                            }
+                        }, label = { Text(modeLabel(m)) })
+                    }
+                }
                 if (s == null) Text("Not connected to the server.", style = MaterialTheme.typography.bodySmall)
                 else if (models.isEmpty()) Text("No ${if (video) "video" else "picture"} models on the server for this mode.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else Picker("Model", model, models, family = { s.familyOf(it) ?: s.models[it] }) { m ->
                     model = m
-                    picked = picked.filter { (n, _) -> s.lorasFor(m, vm.mode).any { it.name == n } }
+                    picked = picked.filter { (n, _) -> s.lorasFor(m, mode).any { it.name == n } }
                 }
                 if (model.isNotBlank() && loras.isEmpty()) Text("No LoRAs on the server for this model.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

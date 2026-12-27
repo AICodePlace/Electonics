@@ -176,7 +176,7 @@ A chat that does the work for you, on your own chat model on the GPU. Examples:
 
 It looks up models and LoRAs, runs or schedules workflows (it reads times in your device's time zone), searches,
 rates and files the gallery, and stops the GPU. Each tool it used shows above its answer; tap one to see the result.
-- **+** puts a model and its LoRAs into your message with their exact names. Tick a LoRA, then tap the keywords you
+- **+** puts a model and its LoRAs into your message with their exact names. The mode chips at the top of it (Sex, BDSM, PreSex, …) only choose which mode's models and LoRAs the lists show; the app's mode stays as it is. Tick a LoRA, then tap the keywords you
   want: those go into every prompt made with it. Tick none and Prompt AI picks them.
 - **Agent model**: the prompt model runs beside the pictures; a big chat model is cleverer but needs the whole GPU.
 - **Start the GPU if it is off**: the agent needs the GPU to think.
