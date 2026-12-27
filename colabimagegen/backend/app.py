@@ -914,6 +914,13 @@ def stamp(path, text):
 BATCHES = {}
 SHAPE_SIZES = {"portrait": (832, 1216), "landscape": (1216, 832), "square": (1024, 1024)}
 VIDEO_SIZES = {"portrait": (480, 832), "landscape": (832, 480), "square": (640, 640)}  # as the Video tab
+SD15_SIZES = {"portrait": (512, 768), "landscape": (768, 512), "square": (512, 512)}  # SD 1.5 is trained at 512
+
+
+def picture_sizes(model):
+    """The shape -> size table for a picture model: SD 1.5 models get their own, smaller sizes."""
+    arch = next((m.get("arch") for m in CATALOG.listing()["models"] if m["name"] == model), "sdxl")
+    return SD15_SIZES if arch == "sd15" else SHAPE_SIZES
 TARGETS = ("image", "video")
 
 
@@ -1066,7 +1073,7 @@ def _run_batch(bid):
             if b["cancel"]:
                 it["status"] = "cancelled"
                 continue
-            sizes = VIDEO_SIZES if video else SHAPE_SIZES
+            sizes = VIDEO_SIZES if video else picture_sizes(res["model"])
             w, h = sizes.get(res.get("shape"), sizes["portrait"])
             params = {"prompt": res["prompt"], "negative_prompt": res.get("negative_prompt"), "model": res["model"],
                       "loras": res["loras"], "width": w, "height": h, "count": b["count"], "label": b.get("label")}
@@ -3368,7 +3375,7 @@ def _agent_find_model(name, mode):
 
 
 def _agent_models(mode, video):
-    return [m for m in CATALOG.listing()["models"] if (m.get("arch") in VIDEO_ARCHS) == video and m.get("arch") != "sd15"
+    return [m for m in CATALOG.listing()["models"] if (m.get("arch") in VIDEO_ARCHS) == video
             and promptai.model_in_mode(m, mode)]
 
 
@@ -3606,6 +3613,12 @@ def _agent_run_status(w, ctx):
                       "error": x.get("error")} for x in w["images"]]}
 
 
+# Words of a reply that says work was started or queued (checked only when no run tool was called).
+WORK_TOOLS = ("run_workflow", "run_saved_workflow", "start_now", "add_to_draft")
+CLAIMS_RUN = re.compile(r"\b(queu\w*|started|starting|will (?:appear|run|start|be made)|workflow tab|in your gallery|"
+                        r"on its way|kicked off|set (?:it )?up)\b", re.I)
+
+
 def _agent_tool(action, args, ctx):
     """Runs one tool for the agent; returns what the model is told."""
     mode = ctx["mode"]
@@ -3613,7 +3626,7 @@ def _agent_tool(action, args, ctx):
     if action == "list_models":
         video = args.get("kind") == "video"
         return [{"name": m["name"], "family": family_of(m), "about": (m.get("title") or "")[:60]}
-                for m in listing["models"] if (m.get("arch") in VIDEO_ARCHS) == video and m.get("arch") != "sd15"
+                for m in listing["models"] if (m.get("arch") in VIDEO_ARCHS) == video
                 and promptai.model_in_mode(m, mode)]
     if action == "list_loras":
         models = _agent_models(mode, False) + _agent_models(mode, True)
@@ -3854,6 +3867,10 @@ def _run_agent(cid, opts):
                 f"{sum(x['count'] for x in r['sets'])} pictures/clips in {', '.join(sorted({x['album'] for x in r['sets']}))}"
                 if r.get("sets") else f"{r.get('stories', 0)} stories" for r in ok) + ("." if held else " (see the Workflow tab).") if ok else
                 "\n\n✘ Server: nothing was started. Last error: " + str(tried[-1][1].get("error", ""))[:300])
+        elif CLAIMS_RUN.search(reply["content"] or "") and not any(  # it says it started work, but called no run tool
+                st.get("action") in WORK_TOOLS for st in reply["steps"]):
+            reply["content"] += ("\n\n✘ Server: nothing was started in this reply: no workflow was made. "
+                                 "Ask again (for example \"start it now\").")
         _agent_save(c, status="idle", progress="", error=None)
     except Exception as e:
         if str(e) != "cancelled":
