@@ -99,11 +99,11 @@ export function SessionScreen() {
         </Dialog>
       )}
       {confirmJoin && (
-        <Dialog title={(confirmJoin.ours ? "Reconnect to " : "Join ") + (confirmJoin.name ?? confirmJoin.endpoint) + "?"} onClose={() => setConfirmJoin(null)} actions={<>
+        <Dialog title={(confirmJoin.ours ? "Reconnect to " : confirmJoin.adoptable ? "Adopt " : "Join ") + (confirmJoin.name ?? confirmJoin.endpoint) + "?"} onClose={() => setConfirmJoin(null)} actions={<>
           <Btn kind="text" onClick={() => setConfirmJoin(null)}>Cancel</Btn>
-          <Btn onClick={() => { const c = confirmJoin; setConfirmJoin(null); A.joinColabSession(c.endpoint, c.name ?? c.endpoint); }}>{confirmJoin.ours ? "Reconnect" : "Join"}</Btn>
+          <Btn onClick={() => { const c = confirmJoin; setConfirmJoin(null); A.joinColabSession(c.endpoint, c.name ?? c.endpoint); }}>{confirmJoin.ours ? "Reconnect" : confirmJoin.adoptable ? "Adopt" : "Join"}</Btn>
         </>}>
-          <p className="body">ImageGen uses this running {confirmJoin.hardware ?? ""} VM instead of starting a new one. If the image server is not running on it, it is started (a few minutes).</p>
+          <p className="body">ImageGen uses this running {confirmJoin.hardware ?? ""} VM instead of starting a new one. If the image server is not running on it, it is started (a few minutes).{confirmJoin.adoptable ? " From then on it is ImageGen's session: Stop in the app deletes it." : ""}</p>
         </Dialog>
       )}
       {log != null && (
@@ -215,9 +215,10 @@ function ColabSessionsCard({ onDelete, onJoin }: { onDelete: (c: ColabSession) =
             {i > 0 && <div className="divider" />}
             <div className="row nowrap"><span className="dot" style={{ background: cs.ours || cs.training ? "var(--ready)" : "var(--off)" }} /><span className="body">{cs.hardware ?? "?"} · {cs.name ?? cs.endpoint}</span></div>
             <p className="small muted">{(cs.ours ? "Used by ImageGen" : cs.training ? "Training a LoRA: stopped by itself when the training ends" : cs.joinable ? "Started by this server, not in use"
-              : "Started outside ImageGen (e.g. a browser notebook): can only be deleted") + (cs.shape ? ` · ${cs.shape}` : "")}</p>
+              : cs.adoptable ? "Started outside ImageGen (e.g. on the Colab website): Adopt to use it in ImageGen"
+              : "Started outside ImageGen: can only be deleted") + (cs.shape ? ` · ${cs.shape}` : "")}</p>
             <div className="row">
-              {cs.joinable && canJoin && <Btn kind="outlined" icon={Link2} disabled={busy} onClick={() => onJoin(cs)}>{cs.ours ? "Reconnect" : "Join"}</Btn>}
+              {(cs.joinable || cs.adoptable) && canJoin && <Btn kind="outlined" icon={Link2} disabled={busy} onClick={() => onJoin(cs)}>{cs.ours ? "Reconnect" : cs.adoptable ? "Adopt" : "Join"}</Btn>}
               <Btn kind="danger-outlined" icon={Trash2} disabled={loading} onClick={() => onDelete(cs)}>Delete</Btn>
             </div>
           </div>

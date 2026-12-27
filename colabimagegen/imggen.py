@@ -192,6 +192,39 @@ def session_alive():
         return True  # no answer is not proof it is gone; the next check decides
 
 
+ADOPT_CODE = """
+import json, sys
+from colab_cli.state import StateStore, SessionState
+a = json.loads(sys.argv[1])
+# No token and no expiry: the CLI fetches a fresh runtime token for this endpoint at its next call.
+StateStore().add(SessionState(name=a["name"], token="", url="", endpoint=a["endpoint"],
+                              accelerator=a.get("accelerator") or "NONE", variant="GPU"))
+print("adopted")
+"""
+
+
+def colab_python():
+    """The Python the Colab CLI runs on (from the `colab` script's first line)."""
+    exe = shutil.which("colab")
+    if not exe:
+        raise RuntimeError("The `colab` command was not found.")
+    with open(exe, "rb") as f:
+        first = f.readline().decode(errors="ignore").strip()
+    if not first.startswith("#!"):
+        raise RuntimeError("Can't tell which Python the Colab CLI uses.")
+    return first[2:].strip().split()[0]
+
+
+def adopt_session(endpoint, name=None, accelerator=None):
+    """Make a session started elsewhere (the Colab website, say) usable by name: the CLI only runs commands on
+    sessions in its own list, so add one for this endpoint. The session itself is not touched."""
+    import json
+    payload = json.dumps({"name": name or SESSION, "endpoint": endpoint, "accelerator": accelerator})
+    r = subprocess.run([colab_python(), "-c", ADOPT_CODE, payload], capture_output=True, text=True, timeout=60)
+    if r.returncode != 0 or "adopted" not in r.stdout:
+        raise RuntimeError("Could not add the session to the Colab CLI: " + (r.stderr or r.stdout).strip()[-300:])
+
+
 def session_listed(tries=3):
     """For a new start: is the session really on the account? `colab sessions` lists it ("[imggen] gpu-..."). Unlike
     session_alive, a slow answer is not taken as yes: a session still being stopped must not be reused."""

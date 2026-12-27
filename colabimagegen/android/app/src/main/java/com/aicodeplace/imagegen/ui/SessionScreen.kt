@@ -144,14 +144,15 @@ fun SessionScreen(vm: AppViewModel) {
     confirmJoin?.let { cs ->
         AlertDialog(
             onDismissRequest = { confirmJoin = null },
-            title = { Text(if (cs.ours) "Reconnect to ${cs.label}?" else "Join ${cs.label}?") },
+            title = { Text(if (cs.ours) "Reconnect to ${cs.label}?" else if (cs.adoptable) "Adopt ${cs.label}?" else "Join ${cs.label}?") },
             text = {
                 Text("ImageGen uses this running ${cs.hardware ?: ""} VM instead of starting a new one. If the image " +
-                    "server is not running on it, it is started (a few minutes).")
+                    "server is not running on it, it is started (a few minutes)." +
+                    if (cs.adoptable) " From then on it is ImageGen's session: Stop in the app deletes it." else "")
             },
             confirmButton = {
                 Button(onClick = { confirmJoin = null; vm.joinColabSession(cs.key, cs.label) }) {
-                    Text(if (cs.ours) "Reconnect" else "Join")
+                    Text(if (cs.ours) "Reconnect" else if (cs.adoptable) "Adopt" else "Join")
                 }
             },
             dismissButton = { TextButton({ confirmJoin = null }) { Text("Cancel") } },
@@ -468,14 +469,15 @@ private fun ColabSessionsCard(vm: AppViewModel, onDelete: (ColabSession) -> Unit
                             cs.ours -> "Used by ImageGen"
                         cs.training -> "Training a LoRA: stopped by itself when the training ends"
                             cs.joinable -> "Started by this server, not in use"
-                            else -> "Started outside ImageGen (e.g. a browser notebook): can only be deleted"
+                            cs.adoptable -> "Started outside ImageGen (e.g. on the Colab website): Adopt to use it in ImageGen"
+                            else -> "Started outside ImageGen: can only be deleted"
                         } + (cs.shape?.let { " · $it" } ?: ""),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (cs.joinable && canJoin) {
+                        if ((cs.joinable || cs.adoptable) && canJoin) {
                             OutlinedButton(onClick = { onJoin(cs) }, enabled = !vm.actionBusy) {
-                                IconLabel(Icons.Outlined.Link, if (cs.ours) "Reconnect" else "Join")
+                                IconLabel(Icons.Outlined.Link, if (cs.ours) "Reconnect" else if (cs.adoptable) "Adopt" else "Join")
                             }
                         }
                         OutlinedButton(

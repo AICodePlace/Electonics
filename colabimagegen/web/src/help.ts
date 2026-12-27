@@ -7,6 +7,7 @@ export const HELP: Record<string, { title: string; text: string[] }> = {
       "Start with: the picture model (pictures right away) or Agent model only (the agent's chat model loads, no picture model; the first picture loads its model then).",
       "High RAM asks for a machine with more memory (Colab Pro or Pro+; not for L4). Try a smaller GPU if it isn't free: when Colab has none of the GPU you picked, the next one is tried (G4, A100 80GB, A100, L4, T4) and Events says which one started.",
       "Auto-stop stops an idle GPU after the minutes you set. A workflow only stops a GPU it started itself.",
+      "Colab sessions (under Server) lists every session on your account. A GPU you started yourself on the Colab website (for example when it gives you an L4 or A100 and the app only gets a T4) shows an Adopt button: ImageGen takes it over, installs its image server on it and then uses it as its own, so Stop in the app deletes it.",
       "Manage: the loaded model. Unload picture model frees the GPU for the agent or a chat model. Also Manage models & LoRAs, Rules & keywords, and Download to the VM (models and LoRAs ahead of time, so the first picture starts at once).",
       "Train: your own LoRA from 5-150 of your pictures. Pick a name, a made-up trigger word, a caption, the model and the strength. It trains on its own GPU, or on the running one (it stays on).",
       "On a T4: Prompt AI uses the small 4B prompt model, and the agent's runs wait paused until you press Start."

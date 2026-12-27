@@ -1872,7 +1872,9 @@ def parse_sessions(text):
                     "training": name == TRAIN_SESSION,
                     # exec/status/download only work by name, so only sessions this server created can be joined
                     "joinable": name is not None and name != TRAIN_SESSION and
-                    (info.get("hardware") or "CPU").upper() != "CPU"})
+                    (info.get("hardware") or "CPU").upper() != "CPU",
+                    # started outside this server (the Colab website): it can be adopted, then used like our own
+                    "adoptable": name is None and (info.get("hardware") or "CPU").upper() != "CPU"})
     return out
 
 
@@ -1950,6 +1952,8 @@ def colab_session_join(key: str):
         raise HTTPException(504, f"Colab did not answer: {e}")
     if match is None:
         raise HTTPException(404, "No such Colab session (it may already be gone).")
+    if match.get("adoptable"):
+        return _adopt(match)
     if not match["joinable"]:
         raise HTTPException(400, "This session can't be joined: it was started outside this server "
                                  "(only listing and deleting work for it), or it has no GPU.")
@@ -1958,6 +1962,26 @@ def colab_session_join(key: str):
     if hw == "A100" and "high" in (match.get("shape") or "").lower():
         hw = "A100-80"
     B.start(hw, join=True)
+    return B.snapshot()
+
+
+def _adopt(match):
+    """Use a GPU session started outside this server (on the Colab website): add it to the Colab CLI's list under
+    ImageGen's name, then start as usual on it (the image server is uploaded and loaded, no new VM)."""
+    ours = [s for s in list_sessions() if s["name"] == DEFAULT_SESSION and s["endpoint"] != match["endpoint"]]
+    if ours:
+        raise HTTPException(409, f"ImageGen already has a session ({ours[0]['hardware'] or '?'}): "
+                                 "reconnect to it, or delete it first.")
+    hw = (match["hardware"] or "GPU").upper()
+    if hw == "A100" and "high" in (match.get("shape") or "").lower():
+        hw = "A100-80"
+    try:
+        imggen.adopt_session(match["endpoint"], DEFAULT_SESSION, match["hardware"])
+    except Exception as e:
+        raise HTTPException(502, str(e))
+    use_session(DEFAULT_SESSION)
+    event("info", "session", f"Adopted the Colab session {match['endpoint']} ({hw}) started outside ImageGen")
+    B.start(hw)  # the session is now listed under our name, so no new one is made
     return B.snapshot()
 
 

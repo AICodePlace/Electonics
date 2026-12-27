@@ -111,6 +111,9 @@ content, no sex mixed with gore. A request that breaks one is refused with the r
 - **Auto-stop**: stops an idle GPU after the minutes you set (15 min to 4 h, or never). A workflow stops only a GPU it
   started itself.
 - The Colab sessions on your account, the server log, and **Cancel stuck call** if a call hangs.
+- **Adopt**: a GPU session you started yourself on the Colab website (useful when the app can only get a T4 but
+  the website gives you an L4 or A100). Tap **Adopt**: ImageGen takes it over, installs its image server on it and
+  then uses it like its own; **Stop** in the app then deletes it. Not possible while ImageGen already has a session.
 
 ### Manage
 - **Loaded model**: which picture model is on the GPU. **Unload picture model** frees the GPU for the agent or a big

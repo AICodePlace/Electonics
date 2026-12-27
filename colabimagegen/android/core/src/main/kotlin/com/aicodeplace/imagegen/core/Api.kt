@@ -578,13 +578,16 @@ data class ColabSession(
     val ours: Boolean,
     val joinable: Boolean,
     val training: Boolean = false,
+    /** Started outside ImageGen (the Colab website): ImageGen can adopt it and then use it as its own. */
+    val adoptable: Boolean = false,
 ) {
     val label get() = name ?: endpoint
     val key get() = endpoint
 
     companion object {
         fun parse(o: JSONObject) = ColabSession(o.str("name"), o.optString("endpoint"), o.str("hardware"),
-            o.str("shape"), o.str("variant"), o.optBoolean("ours"), o.optBoolean("joinable"), o.optBoolean("training"))
+            o.str("shape"), o.str("variant"), o.optBoolean("ours"), o.optBoolean("joinable"), o.optBoolean("training"),
+            o.optBoolean("adoptable"))
     }
 }
 

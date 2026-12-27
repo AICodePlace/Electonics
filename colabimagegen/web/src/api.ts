@@ -242,11 +242,11 @@ const parseManaged = (o: any): LlmManaged[] => (o?.models ?? []).map((m: any) =>
   title: String(m.title ?? ""), sizeGb: m.size_gb == null ? null : +m.size_gb, source: String(m.source ?? ""), removed: m.removed === true }));
 export type EditOp = "upscale" | "fix" | "vary" | "outpaint" | "pose";
 export interface AppEvent { id: number; time: number; level: string; kind: string; text: string; gpu: boolean }
-export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; training: boolean }
+export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; adoptable: boolean; training: boolean }
 export interface ColabSessions { sessions: ColabSession[]; balance: number | null; ratePerHour: number | null }
 const parseSessions = (o: any): ColabSessions => ({
   sessions: (o.sessions ?? []).map((x: any) => ({ name: str(x, "name"), endpoint: x.endpoint ?? "", hardware: str(x, "hardware"), shape: str(x, "shape"),
-    variant: str(x, "variant"), ours: !!x.ours, joinable: !!x.joinable, training: !!x.training })),
+    variant: str(x, "variant"), ours: !!x.ours, joinable: !!x.joinable, adoptable: !!x.adoptable, training: !!x.training })),
   balance: o.usage?.balance ?? null, ratePerHour: o.usage?.rate_per_hour ?? null,
 });
 
