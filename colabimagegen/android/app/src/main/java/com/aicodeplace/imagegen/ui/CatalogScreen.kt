@@ -123,7 +123,8 @@ fun CatalogScreen(vm: AppViewModel, snack: SnackbarHostState, embedded: Boolean 
 /** The search box over a list: it stays at the top while the list scrolls. */
 @Composable
 private fun SearchHeader(content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp)) { content() }
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) { content() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -156,9 +157,9 @@ private fun CatalogList(vm: AppViewModel, mod: Modifier, show: String, query: St
                 item { CircularProgressIndicator(Modifier.padding(24.dp)) }
             } else {
                 if (show != "loras") {
-                    val shownModels = if (show == "models") cat.models.filter { loraMatches(it.name, it.triggerWords, query) } else cat.models
+                    val shownModels = vm.sortByCivitai(if (show == "models") cat.models.filter { loraMatches(it.name, it.triggerWords, query) } else cat.models) { it.name }
                     item { Text(if (show == "models") "Models (${cat.models.size})" else "Models", style = MaterialTheme.typography.titleMedium) }
-                    if (show == "models") stickyHeader { SearchHeader { LoraSearch(query, onQuery, shownModels.size, cat.models.size) } }
+                    if (show == "models") stickyHeader { SearchHeader { LoraSearch(query, onQuery, shownModels.size, cat.models.size); SortChips(vm) } }
                     items(shownModels, key = { "m/" + it.name }) { e ->
                         EntryCard(e, isDefault = e.name == cat.defaultModel, vm = vm, onDelete = { onDelete(e) }, agent = show != "all")
                     }
@@ -166,8 +167,8 @@ private fun CatalogList(vm: AppViewModel, mod: Modifier, show: String, query: St
                 if (show != "models") {
                     item { Text(if (show == "loras") "LoRAs (${cat.loras.size})" else "LoRAs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
                     if (cat.loras.isEmpty()) item { Text("None yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    val shownLoras = cat.loras.filter { loraMatches(it.name, it.triggerWords, query) }
-                    if (cat.loras.isNotEmpty()) { if (show == "loras") stickyHeader { SearchHeader { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size) } }
+                    val shownLoras = vm.sortByCivitai(cat.loras.filter { loraMatches(it.name, it.triggerWords, query) }) { it.name }
+                    if (cat.loras.isNotEmpty()) { if (show == "loras") stickyHeader { SearchHeader { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size); SortChips(vm) } }
                         else item { LoraSearch(query, onQuery, shownLoras.size, cat.loras.size) } }
                     items(shownLoras, key = { "l/" + it.name }) { e ->
                         EntryCard(e, isDefault = false, vm = vm, onDelete = { onDelete(e) }, agent = show != "all")
@@ -197,6 +198,16 @@ private fun Tag(text: String) {
         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
+}
+
+/** Sort order of the Manage lists: as added, most thumbs up (likes) on Civitai, or most downloads. */
+@Composable
+private fun SortChips(vm: AppViewModel) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("default" to "As added", "likes" to "Most likes", "downloads" to "Most downloads").forEach { (k, l) ->
+            FilterChip(vm.manageSort == k, { vm.setManageSort(k) }, label = { Text(l) })
+        }
+    }
 }
 
 @Composable

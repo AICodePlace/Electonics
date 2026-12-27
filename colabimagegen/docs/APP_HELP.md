@@ -84,6 +84,7 @@ A button with several views opens the one you used last; switch between them at 
 - **PixG**: your hi-res models and LoRAs (Sex mode's rules).
 - **Civitai numbers**: the model and LoRA cards in **Manage** show Civitai's downloads, thumbs up (Civitai's likes)
   and thumbs down, for those with a Civitai page. The server fetches them once a day.
+  Under the search box, **As added / Most likes / Most downloads** sorts the list.
 - **PreSex, AnSex, HeSex**: your own sex modes, for your own plans. They start empty: in **Manage**, tap the mode's
   chip on the models and LoRAs you want there (only models and LoRAs marked **Every mode** show in them at first).
   They follow Sex mode's rules, and Prompt AI uses Sex mode's instructions unless your rules file has its own text

@@ -91,7 +91,7 @@ val HELP: Map<String, HelpTopic> = mapOf(
         "Use with the Agent (the robot): on a LoRA, a dialog opens with a drop-down list of the picture models it works with (the one picked already comes first) and its keywords as pills: tap the ones to use, several if you like (none: the agent picks). Add puts it in the bar at the bottom; tap the robot on more LoRAs (up to 4) the same way. On a model, the robot starts with that model. Agent, in the bar, opens the Agent with them in the message box: write what to make and send.",
         "Chat models: Edit changes the description shown with one. Remove leaves it out of every list (and stops it if it's on the GPU); it then shows under Removed, where Put back brings it back. The last model of a kind can't be removed.",
         "Find: search civitai.red, Civitai or Hugging Face for LoRAs and checkpoints and add them, the same as the magnifier at the top.",
-        "Each model and LoRA card shows Civitai's downloads, thumbs up (likes) and thumbs down, when it has a Civitai page. The server fetches them once a day.",
+        "Each model and LoRA card shows Civitai's downloads, thumbs up (likes) and thumbs down, when it has a Civitai page. The server fetches them once a day. Under the search box, As added, Most likes and Most downloads sort the list.",
     )),
     "SEARCH" to HelpTopic("Find models & LoRAs", listOf(
         "Searches civitai.red, Civitai and Hugging Face with your tokens, so every NSFW level shows.",

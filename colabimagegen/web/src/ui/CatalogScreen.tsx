@@ -55,6 +55,13 @@ export function CatalogScreen({ embedded = false, show = "all" }: { embedded?: b
   const [tokenFor, setTokenFor] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
   const [q, setQ] = useState("");
+  const stats = useApp((x) => x.civitaiStats);
+  const [sort, setSortState] = useState(() => localStorage.getItem("imagegen.manage_sort") || "default");
+  const setSort = (v: string) => { setSortState(v); localStorage.setItem("imagegen.manage_sort", v); };
+  // Most likes: Civitai's thumbs up; ones without Civitai numbers go last (the catalog's own order otherwise).
+  const sorted = (l: CatalogEntry[]) => sort === "default" ? l : [...l].sort((a, b) =>
+    ((sort === "likes" ? stats[b.name]?.up : stats[b.name]?.downloads) ?? -1) - ((sort === "likes" ? stats[a.name]?.up : stats[a.name]?.downloads) ?? -1));
+  const sortChips = <SortChips value={sort} onChange={setSort} />;
   return (
     <>
       {!embedded && <div className="subpage-bar"><IconBtn icon={ArrowLeft} label="Back" onClick={() => A.setPage(null)} /><h1 className="grow">Models & LoRAs</h1><HelpButton topic="CATALOG" /></div>}
@@ -71,14 +78,14 @@ export function CatalogScreen({ embedded = false, show = "all" }: { embedded?: b
         {!cat ? <Spinner size={32} /> : <>
           {show !== "loras" && <>
             <h3 className="title-m">Models{show === "models" ? ` (${cat.models.length})` : ""}</h3>
-            {show === "models" && <div className="sticky-search"><LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.models, q).length} total={cat.models.length} /></div>}
-            {(show === "models" ? searchLoras(cat.models, q) : cat.models).map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} agent={embedded} />)}
+            {show === "models" && <div className="sticky-search"><LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.models, q).length} total={cat.models.length} />{sortChips}</div>}
+            {sorted(show === "models" ? searchLoras(cat.models, q) : cat.models).map((e) => <EntryCard key={"m/" + e.name} e={e} isDefault={e.name === cat.defaultModel} onDelete={() => setDeleting(e)} agent={embedded} />)}
           </>}
           {show !== "models" && <>
             <h3 className="title-m" style={{ marginTop: 8 }}>LoRAs{show === "loras" ? ` (${cat.loras.length})` : ""}</h3>
             {!cat.loras.length && <p className="muted">None yet.</p>}
-            {cat.loras.length > 0 && <div className={embedded ? "sticky-search" : ""}><LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} /></div>}
-            {searchLoras(cat.loras, q).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} agent={embedded} />)}
+            {cat.loras.length > 0 && <div className={embedded ? "sticky-search" : ""}><LoraSearch value={q} onChange={setQ} shown={searchLoras(cat.loras, q).length} total={cat.loras.length} />{sortChips}</div>}
+            {sorted(searchLoras(cat.loras, q)).map((e) => <EntryCard key={"l/" + e.name} e={e} isDefault={false} onDelete={() => setDeleting(e)} agent={embedded} />)}
           </>}
         </>}
         <div style={{ height: 24 }} />
@@ -108,6 +115,14 @@ function TokenRow({ label, set, hint, onEdit }: { label: string; set?: boolean; 
       <Btn kind="text" onClick={onEdit}>{set ? "Change" : "Set"}</Btn>
     </div>
   );
+}
+
+/** Sort order of the Manage lists: as added, most thumbs up (likes) on Civitai, or most downloads. */
+function SortChips({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return <div className="chips" style={{ marginTop: 6 }}>
+    {([["default", "As added"], ["likes", "Most likes"], ["downloads", "Most downloads"]] as const).map(([k, l]) =>
+      <Chip key={k} on={value === k} onClick={() => onChange(k)}>{l}</Chip>)}
+  </div>;
 }
 
 /** Civitai's downloads, thumbs up (likes) and thumbs down for a model or LoRA, when it has a Civitai page. */

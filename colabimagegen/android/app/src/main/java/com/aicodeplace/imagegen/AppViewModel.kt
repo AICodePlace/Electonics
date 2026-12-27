@@ -406,6 +406,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var tokens by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
+    /** Manage's list order: default (as added), likes (Civitai's thumbs up) or downloads. */
+    var manageSort by mutableStateOf(prefs.getString("manage_sort", "default") ?: "default")
+        private set
+    fun setManageSort(v: String) { manageSort = v; prefs.edit().putString("manage_sort", v).apply() }
+
+    /** Most likes or downloads first (ones without Civitai numbers last), else as added. */
+    fun <T> sortByCivitai(list: List<T>, name: (T) -> String): List<T> = when (manageSort) {
+        "likes" -> list.sortedByDescending { civitaiStats[name(it)]?.up ?: -1L }
+        "downloads" -> list.sortedByDescending { civitaiStats[name(it)]?.downloads ?: -1L }
+        else -> list
+    }
     /** Civitai's downloads and thumbs up/down per catalog name (shown on the Manage cards). */
     var civitaiStats by mutableStateOf<Map<String, com.aicodeplace.imagegen.core.CivitaiStats>>(emptyMap())
         private set
