@@ -7,7 +7,7 @@ Use it for goals that need judgement. [Rules](4-rules.md) are faster and free, s
 
 ## Connect
 
-On the web page, open **AI player** and go to **Connection**.
+On the web page, open **Settings** and go to **AI service**.
 
 | Service | What to enter |
 |---|---|
@@ -29,7 +29,7 @@ from Claude, Gemini or ChatGPT subscriptions.
 
 ## Start play
 
-1. Tick one or more **scenarios**. They are played from top to bottom.
+1. Tick one or more **scenarios**. They are played in the order shown.
 2. Choose **Suggest a move**: it shows the next move and taps nothing. **Do this move** carries it out. Do this
    about 10 times first, to see whether the model understands the game and aims well.
 3. Set the limits and choose **Start play**. The log shows what the AI sees and why it chose each move.
@@ -50,7 +50,7 @@ from Claude, Gemini or ChatGPT subscriptions.
 
 - **Rounds** repeats the list, for example 4 rounds, one every 2 hours. Raise **Minutes** to cover the whole time, and
   leave the game open and the computer awake.
-- **Edit** changes a scenario. **Add your own scenario** makes a new one: say what to do, what to avoid and when to
+- **Edit** changes a scenario. **New scenario** makes a new one: say what to do, what to avoid and when to
   stop. Both are saved in `my/scenarios.json`.
 - A scenario ends when the AI says so, after its own number of moves, or after 5 moves in a row without effect.
   Everything ends when two scenarios in a row get stuck, or when the AI needs you.
@@ -64,8 +64,8 @@ The AI reads these with every move:
 - **Notes that come with the bot**, in `knowledge/`: names and buildings, what not to spend, the Camp, the army and the
   daily routine. They were written in December 2026 from player guides, which are linked under each note. Guides can be
   wrong or out of date, so the AI is told to believe the screen first.
-- **Your notes**, in `my/knowledge/`. Write or paste one, or enter a guide's address and choose **Read page and write
-  notes**. The AI then writes short notes, and you check them before saving. Some sites refuse this: paste the text.
+- **Your notes**, in `my/knowledge/`. Write or paste one, or enter a guide's address and choose **Read
+  page**. The AI then writes short notes, and you check them before saving. Some sites refuse this: paste the text.
 - **Learned while playing**, in `my/learned.txt`: up to 60 facts the AI found out. Check the list sometimes, and
   choose **Forget all** if it is wrong.
 
@@ -74,7 +74,8 @@ all of yours are sent with every move and are part of the cost.
 
 ## Cost
 
-Every move is one paid question with one picture. **Most moves in all** is the limit. The log ends with the tokens used:
+Every move is one paid question with one picture. **Most moves** limits one start, and **Most AI moves in
+a day** in Settings limits everything together. The log ends with the tokens used:
 play 10 moves, look at the cost on the service's own page, and work out the rest from that. For a lower cost, choose
 a smaller model or **Low** thinking. A local model in Ollama or LM Studio costs nothing, but aims less well.
 

@@ -29,6 +29,7 @@ CONFIG = bot.PROFILES / "ai.json"
 MY = bot.HERE / "my"                       # the player's own scenarios and notes
 KNOWLEDGE = bot.HERE / "knowledge"         # notes that come with the bot
 MAX_NOTES = 30000                          # characters of the player's own notes: all are sent with every move
+USAGE = MY / "usage.json"
 MAX_LEARNED = 60                           # facts the AI may keep from playing
 GOOGLE = "https://generativelanguage.googleapis.com/v1beta"
 OPENAI = "https://api.openai.com/v1"
@@ -120,6 +121,27 @@ def check_url(url):
         if not local:
             sys.exit("Use an https:// address. Plain http would send your key and screen unprotected.")
     return url
+
+
+def my_settings():
+    path = MY / "settings.json"
+    saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {"daily_moves": 300, "price_in": 0, "price_out": 0, "game": "", **saved}
+
+
+def usage():
+    return json.loads(USAGE.read_text()) if USAGE.exists() else {}
+
+
+def used_today():
+    return usage().get(time.strftime("%Y-%m-%d"), {"moves": 0, "in": 0, "out": 0})
+
+
+def count_use(used, made):
+    days, today = usage(), used_today()
+    days[time.strftime("%Y-%m-%d")] = {"moves": today["moves"] + 1, "in": today["in"] + used, "out": today["out"] + made}
+    USAGE.parent.mkdir(exist_ok=True)
+    USAGE.write_text(json.dumps(dict(sorted(days.items())[-90:])))
 
 
 # ---- scenarios and knowledge
@@ -577,11 +599,15 @@ class Player:
         if not self.readings or home is None or bot.match(screen, home)[0] < self.args.threshold:
             return "none on this screen"
         values = bot.read_all(screen, self.readings)
+        bot.record(values)
         return ", ".join(f"{k} = {v:,}" for k, v in values.items() if v is not None) or "none"
 
     def choose(self, screen):
         """Ask for the next move. Raises ValueError if the answer cannot be used."""
         self.guard(screen)
+        limit = my_settings()["daily_moves"]
+        if used_today()["moves"] >= limit:
+            raise bot.Halt(f"Today's limit of {limit} AI moves is reached. You can change it in Settings.")
         small = fit(screen)
         h, w = small.shape[:2]
         if self.cfg["coords"] == "1000":
@@ -598,6 +624,7 @@ class Player:
         answer, used, made = ASK[self.name](self.cfg, self.system, text, jpeg)
         self.tokens[0] += used or 0
         self.tokens[1] += made or 0
+        count_use(used or 0, made or 0)
         move = parse_move(answer, w, h, self.actions)
         self.note = move["note"] or self.note
         learn(move["learn"])
@@ -748,6 +775,7 @@ def main():
     r.add_argument("--rounds", type=int, default=1, help="how many times to play the whole list")
     r.add_argument("--every", type=float, default=120, help="minutes from one round's start to the next")
     r.add_argument("--interval", type=float, default=1, help="seconds between moves")
+    bot.add_open(r)
     r.set_defaults(fn=cmd_play)
     args = p.parse_args()
     bot.use_profile(args.profile)

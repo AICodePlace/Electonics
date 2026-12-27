@@ -23,7 +23,7 @@ For a phone on a USB cable only: `./setup-ubuntu.sh --phone`
 The emulator opens, then the bot's page. For a phone only: `./start-ubuntu.sh --phone`
 
 The first time, sign in to the Play Store in the emulator yourself and install Palmon: Survival. Then follow
-[Use the web page](8-web-page.md). The emulator is already in **Device**, usually as `emulator-5554`.
+[Use the web page](8-web-page.md). The emulator is already under **Device** in Settings, usually as `emulator-5554`.
 
 Ctrl+C in the terminal stops the bot and the page. The emulator stays open; close its window when you are done.
 

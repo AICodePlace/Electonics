@@ -76,6 +76,31 @@ def foreground(args):
     return m.group(1) if m else None
 
 
+def open_game(args, package):
+    """Bring the game to the front, starting it if needed."""
+    if foreground(args) == package:
+        return
+    print(f"Opening {package}. This can take a minute.", flush=True)
+    adb(args, "shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1")
+    for _ in range(30):
+        time.sleep(1)
+        if foreground(args) == package:
+            time.sleep(args.load)   # the game's own loading screen
+            return
+    sys.exit("The game did not open. Open it by hand and try again.")
+
+
+def record(values):
+    """Keep a reading history for the charts, at most one line in five minutes."""
+    values = {k: v for k, v in values.items() if v is not None and not k.endswith("_max")}
+    path = READINGS.with_name("history.jsonl")
+    lines = path.read_text().splitlines() if path.exists() else []
+    now = int(time.time())
+    if not values or (lines and now - json.loads(lines[-1])["t"] < 300):
+        return
+    path.write_text("\n".join(lines[-4999:] + [json.dumps({"t": now, **values})]) + "\n")
+
+
 def load_pictures(folder):
     found = {}
     for p in sorted(folder.glob("*.png")):
@@ -350,6 +375,10 @@ def do_action(args, name, steps, pictures, game):
 
 
 def need_game(args):
+    package = getattr(args, "open", None)
+    if package:
+        open_game(args, package)
+        return package
     game = foreground(args)
     if not game:
         sys.exit("Cannot tell which app is open. Open the game and try again.")
@@ -398,6 +427,7 @@ def cmd_run(args):
         chosen = None
         if rules and at_home:
             values = read_all(screen, readings)
+            record(values)
             holding = {r.line for r in rules if ready.get(r.line, 0) <= now and r.holds(values, sees)}
             # A rule must hold on two looks in a row, in case one number was misread.
             chosen = next((r for r in rules if r.line in holding & held), None)
@@ -437,6 +467,11 @@ def cmd_run(args):
     print("Time is up.")
 
 
+def add_open(parser):
+    parser.add_argument("--open", metavar="PACKAGE", help="open this app first, and play only in it")
+    parser.add_argument("--load", type=float, default=25, help="seconds the game needs to load after opening")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--profile", default="main", help="whose lessons to use, such as emulator or phone")
@@ -463,6 +498,7 @@ def main():
     r = sub.add_parser("run")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--minutes", type=float, default=30)
+    add_open(r)
     r.add_argument("--interval", type=float, default=3, help="seconds between looks")
     r.set_defaults(fn=cmd_run)
     args = p.parse_args()

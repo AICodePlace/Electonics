@@ -1,42 +1,68 @@
 # 8. Use the web page
 
-Double-click `start-windows.bat`, or run `python web.py` in the `palmonbot` folder. The page opens at
-<http://127.0.0.1:8765>. Keep the black window open while you use it: closing it stops the bot.
+Start it with `./start-ubuntu.sh`, `start-windows.bat` or `python web.py`. It opens at <http://127.0.0.1:8765>. Keep
+the window with the program open: closing it stops the bot and the schedule. The page works on this computer only.
 
-## Connect
+## First time
 
-1. Choose **Connect emulator** and enter the address from BlueStacks, usually `127.0.0.1:5555`. A phone on a
-   USB cable appears in **Device** by itself.
-2. The game screen appears on the left. **Refresh screen** updates it, and **Keep refreshing** does so
-   every few seconds.
-3. For a second device, choose **Lessons for > Add another**. Each device needs its own lessons.
+The **Home** page has a **Get ready** list. Choose **Do it** next to each step:
 
-**Tap the box** presses the game without teaching anything, so you can move around from the page.
+1. **Connect your game device.** In Settings, choose it under **Device**. For BlueStacks, use **Connect by address**.
+2. **Remember which app is the game.** Open Palmon on the device, then choose **Remember this game**. The bot can then
+   open the game by itself, and it never plays in another app.
+3. **Show it the main screen, the purchase screens and the close button.** See Teach below.
+4. **Connect an AI**, if you want one. See [AI player](10-ai-player.md).
+
+## The game screen
+
+It is always beside the page. The three buttons above it choose what your mouse does:
+
+- **Watch**: nothing is tapped.
+- **Control**: click to tap, drag to swipe, press longer to hold. This plays the game for real.
+- **Draw box**: mark a button or number to teach.
+
+**Live** keeps the picture up to date. **Back** presses Android's back button.
+
+## Pages
+
+| Page | What it is for |
+|---|---|
+| Home | Start play with one click, today's AI use, charts of your numbers, latest runs |
+| AI player | Tick scenarios, set limits, start, or try one move at a time |
+| Rules | Make rules from lists, put them in order, practice, and play without AI |
+| Teach | Save buttons, numbers and actions |
+| Knowledge | What the AI knows. Add guides from the web and your own notes |
+| Schedule | Start play by itself at set times |
+| History | AI moves per day, and the log of the last 100 runs |
+| Settings | Device, AI service, daily limit, prices, alerts, backup |
+
+While the bot plays, a bar at the bottom shows what it does, with **Show log** and **Stop**.
 
 ## Teach
 
-- **Save a box:** draw it on the screen, choose what it is, name it and choose **Save box**. Start with the main
-  screen, every purchase screen, and the close button (order 90). The page lists what is still missing.
-- **Teach an action:** enter a name and choose **Start teaching**. For each button, draw a box and choose
-  **Tap and save step**. After the last one, choose **Finish action**.
-- **Try it** plays one action for real.
+**A button, screen or number:** choose **Refresh**, draw a box round it, say what it is, name it and choose **Save box**.
+Save one **Purchase screen** for every shop screen.
 
-## Rules
+**An action:** name it and choose **Start teaching**. Box a button and choose **Tap and save step**, wait for the next
+screen, and repeat. Then choose **Finish action**. Every button is really tapped.
 
-Choose the checks, the actions in order, and how often at most, then **Add rule**. **Move up** makes a rule more
-important. **Edit as text** shows the same rules as [text](4-rules.md).
+## Schedule
 
-## Play
+1. Tick your scenarios on **AI player**, or have rules ready.
+2. On **Schedule**, choose the time, the days and the limits, then **Add to schedule**.
 
-1. **Check now** outlines what it recognises and shows the numbers and which rules are true.
-2. **Practice run** says what it would do and taps nothing.
-3. **Play for real** plays for the minutes you chose. **Stop** ends it at once.
+The computer must be awake, with this program and the device running. The page itself can be closed. A start is
+skipped if the bot is busy, and is not made up later if the computer was off. Try the same scenarios by hand first,
+because nobody is asked when a scheduled run starts.
 
-## Who can open the page
+## Limits and cost
 
-Only this computer. It has no password, so do not put it on the internet or forward its port. If it runs on
-another machine that you reach by SSH, use a tunnel and open the same address on your own computer:
+**Most AI moves in a day** covers everything: manual, scheduled and single moves. If you enter the prices from your AI
+service, Home and History show an estimate. It is the highest likely cost, because cheaper repeated input is not taken
+off. Your service's own page has the real amount.
 
-    ssh -L 8765:127.0.0.1:8765 you@your-server
+## Alerts and backup
 
-If the port is in use, run `python web.py --port 8770`.
+- **Tell me when a run ends or needs me** uses your browser's notifications. The page must stay open in a tab.
+- **Download backup** saves lessons, rules, scenarios, notes, schedule and settings in one zip, without API keys, run
+  logs or AI use. **Restore** puts it back, with every scheduled start turned off until you turn it on.

@@ -26,7 +26,7 @@ also be done with the commands below.
 5. [Run it](guide/5-run.md): test, practice run, real run
 6. [Fix problems](guide/6-problems.md)
 7. [How it works](guide/7-how-it-works.md): what was built, the files, what has been tested
-8. [Use the web page](guide/8-web-page.md): everything with buttons in place of commands
+8. [Use the web page](guide/8-web-page.md): home page, mouse control, schedule, history, backup
 9. [Ubuntu laptop](guide/9-ubuntu.md): two scripts that install and start everything
 10. [AI player](guide/10-ai-player.md): let Claude, Gemini, OpenAI or a compatible model play ready-made scenarios
 
