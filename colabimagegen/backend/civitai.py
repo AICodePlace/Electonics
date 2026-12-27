@@ -57,6 +57,21 @@ def host_of(netloc):
     return next((h for h in HOSTS if n == h or n.endswith("." + h)), None)
 
 
+def stats(host, ids, token=None):
+    """Civitai's numbers for many models at once: {model_id: {downloads, up, down}} (thumbs up are the likes).
+    Asks 100 ids a call; ids Civitai no longer has are left out."""
+    out, ids = {}, sorted({int(i) for i in ids})
+    for n in range(0, len(ids), 100):
+        part = ids[n:n + 100]
+        q = "&".join(f"ids={i}" for i in part)
+        d = _get(f"{_api(host)}/models?{q}&nsfw=true&limit=100", token)
+        for m in d.get("items") or []:
+            st = m.get("stats") or {}
+            out[int(m["id"])] = {"downloads": st.get("downloadCount"), "up": st.get("thumbsUpCount"),
+                                 "down": st.get("thumbsDownCount")}
+    return out
+
+
 def parse_ref(text):
     """Return (model_id, version_id, host); ids may be None, host is the link's site (civitai.com by default)."""
     t = text.strip()

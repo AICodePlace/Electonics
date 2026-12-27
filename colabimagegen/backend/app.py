@@ -4446,6 +4446,69 @@ def catalog():
     return CATALOG.listing(everything=True)
 
 
+STATS_FILE = DATA / "civitai_stats.json"
+STATS_MAX_AGE = 24 * 3600
+_stats_lock = threading.Lock()
+
+
+def _civitai_ref(e):
+    """(host, model id) of a catalog entry's Civitai page, or None."""
+    for t in (e.get("civitai_url"), e.get("source")):
+        if t and "civitai" in str(t):
+            try:
+                mid, _, host = civitai.parse_ref(str(t))
+            except civitai.CivitaiError:
+                continue
+            if mid:
+                return host, mid
+    return None
+
+
+def _refresh_stats():
+    """Fetches downloads and thumbs up/down from Civitai for every model and LoRA with a Civitai page."""
+    if not _stats_lock.acquire(blocking=False):
+        return
+    try:
+        listing = CATALOG.listing(everything=True)
+        by_host = {}
+        for e in listing["models"] + listing["loras"]:
+            if (ref := _civitai_ref(e)):
+                by_host.setdefault(ref[0], set()).add(ref[1])
+        tokens = {k: SECRETS.get(k) for k in ("civitai_token", "civitai_red_token")}
+        got = {}
+        for host, ids in by_host.items():
+            try:
+                for mid, st in civitai.stats(host, ids, civitai.token_for(host, tokens)).items():
+                    got[f"{host}:{mid}"] = st
+            except civitai.CivitaiError as e:
+                event("warn", "catalog", f"Civitai numbers from {host}: {e}")
+        if got:
+            STATS_FILE.write_text(json.dumps({"updated": time.time(), "by_id": got}))
+    except Exception:
+        traceback.print_exc()
+    finally:
+        _stats_lock.release()
+
+
+@app.get("/api/catalog/stats", dependencies=[Depends(auth)])
+def catalog_stats(refresh: int = 0):
+    """{stats: {name: {downloads, up, down}}, updated, refreshing}: Civitai's downloads and thumbs up (likes) and
+    down for the models and LoRAs, by catalog name. Kept for a day; refresh=1 fetches them again now."""
+    try:
+        saved = json.loads(STATS_FILE.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    old = time.time() - saved.get("updated", 0) > STATS_MAX_AGE
+    if refresh or old:
+        threading.Thread(target=_refresh_stats, daemon=True).start()
+    by_id, out = saved.get("by_id") or {}, {}
+    listing = CATALOG.listing(everything=True)
+    for e in listing["models"] + listing["loras"]:
+        if (ref := _civitai_ref(e)) and (st := by_id.get(f"{ref[0]}:{ref[1]}")):
+            out[e["name"]] = st
+    return {"stats": out, "updated": saved.get("updated"), "refreshing": bool(refresh or old) or _stats_lock.locked()}
+
+
 @app.post("/api/catalog/models", dependencies=[Depends(auth)])
 def catalog_add_model(body: dict = Body(...)):
     """{name, source, arch: sdxl|sd15, vae?} source: HF repo owner/name, or a .safetensors link."""

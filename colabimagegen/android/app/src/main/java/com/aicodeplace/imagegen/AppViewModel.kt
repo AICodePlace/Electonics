@@ -406,6 +406,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var tokens by mutableStateOf<Map<String, Boolean>>(emptyMap())
         private set
+    /** Civitai's downloads and thumbs up/down per catalog name (shown on the Manage cards). */
+    var civitaiStats by mutableStateOf<Map<String, com.aicodeplace.imagegen.core.CivitaiStats>>(emptyMap())
+        private set
     /** Result of a Civitai lookup, shown before adding. */
     var civitaiPreview by mutableStateOf<CatalogEntry?>(null)
 
@@ -422,6 +425,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 say(errorText(e))
             }
+            try {
+                civitaiStats = call { it.catalogStats() }
+            } catch (_: Exception) { /* the numbers are extra */ }
         }
     }
 

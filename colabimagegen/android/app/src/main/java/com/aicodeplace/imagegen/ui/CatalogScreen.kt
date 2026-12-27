@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -199,6 +200,20 @@ private fun Tag(text: String) {
 }
 
 @Composable
+private fun CivitaiNumbers(st: com.aicodeplace.imagegen.core.CivitaiStats) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf(Icons.Outlined.FileDownload to st.downloads, Icons.Outlined.ThumbUp to st.up, Icons.Outlined.ThumbDown to st.down)
+            .forEach { (icon, n) ->
+                if (n != null) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(icon, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(com.aicodeplace.imagegen.core.shortCount(n), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+    }
+}
+
+@Composable
 private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onDelete: () -> Unit, agent: Boolean = false) {
     val uri = LocalUriHandler.current
     SectionCard {
@@ -212,6 +227,7 @@ private fun EntryCard(e: CatalogEntry, isDefault: Boolean, vm: AppViewModel, onD
                     e.sizeMb?.takeIf { it > 0 }?.let { Tag(if (it >= 1024) "%.1f GB".format(it / 1024.0) else "$it MB") }
                 }
                 e.title?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                vm.civitaiStats[e.name]?.let { CivitaiNumbers(it) }
             }
             if (e.kind == "models") {
                 IconButton({ if (!isDefault) vm.setDefaultModel(e.name) }) {

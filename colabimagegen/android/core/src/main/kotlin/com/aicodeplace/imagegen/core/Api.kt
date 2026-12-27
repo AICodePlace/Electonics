@@ -568,6 +568,18 @@ data class ColabCall(val cmd: String, val seconds: Double) {
 
 data class EventPage(val events: List<AppEvent>, val lastId: Long, val calls: List<ColabCall>)
 
+/** Civitai's numbers for a model or LoRA: downloads, thumbs up (the likes) and thumbs down. */
+data class CivitaiStats(val downloads: Long?, val up: Long?, val down: Long?)
+
+/** 1234 -> "1.2k", 2400000 -> "2.4M". */
+fun shortCount(n: Long): String = when {
+    n >= 10_000_000 -> "${n / 1_000_000}M"
+    n >= 1_000_000 -> "%.1fM".format(java.util.Locale.US, n / 1e6)
+    n >= 10_000 -> "${n / 1000}k"
+    n >= 1000 -> "%.1fk".format(java.util.Locale.US, n / 1e3)
+    else -> n.toString()
+}
+
 /** A Colab session on the account. [ours]: the one ImageGen uses. [joinable]: ImageGen can take it over. */
 data class ColabSession(
     val name: String?,
@@ -1051,6 +1063,16 @@ class ApiClient(baseUrl: String, private val key: String) {
 
     // -- catalog: works while the GPU is off; changes reach a running GPU too
     fun catalog() = Catalog.parse(request("GET", "/api/catalog"))
+
+    /** Civitai's downloads and thumbs up (likes) / down per catalog name; kept a day on the server. */
+    fun catalogStats(): Map<String, CivitaiStats> {
+        val o = request("GET", "/api/catalog/stats").optJSONObject("stats") ?: return emptyMap()
+        return o.keys().asSequence().associateWith { k ->
+            val v = o.optJSONObject(k)
+            fun n(f: String) = if (v == null || v.isNull(f) || !v.has(f)) null else v.optLong(f)
+            CivitaiStats(n("downloads"), n("up"), n("down"))
+        }
+    }
 
     /** Looks a Civitai link up. With [dryRun] nothing is added: shows what would be. */
     fun civitai(url: String, name: String? = null, weight: Double = 1.0, dryRun: Boolean = false,

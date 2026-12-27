@@ -240,6 +240,9 @@ const parseOverview = (o: any): ModelsOverview => ({
 export interface LlmManaged { name: string; role: string; title: string; sizeGb: number | null; source: string; removed: boolean }
 const parseManaged = (o: any): LlmManaged[] => (o?.models ?? []).map((m: any) => ({ name: String(m.name), role: String(m.role ?? "chat"),
   title: String(m.title ?? ""), sizeGb: m.size_gb == null ? null : +m.size_gb, source: String(m.source ?? ""), removed: m.removed === true }));
+export interface CivitaiStats { downloads: number | null; up: number | null; down: number | null }
+/** 1234 -> "1.2k", 2400000 -> "2.4M". */
+export const shortCount = (n: number) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1)}k` : String(n);
 export type EditOp = "upscale" | "fix" | "vary" | "outpaint" | "pose";
 export interface AppEvent { id: number; time: number; level: string; kind: string; text: string; gpu: boolean }
 export interface ColabSession { name: string | null; endpoint: string; hardware: string | null; shape: string | null; variant: string | null; ours: boolean; joinable: boolean; adoptable: boolean; training: boolean }
@@ -556,6 +559,13 @@ export class ApiClient {
   cancelStuck = async (): Promise<number> => num((await this.request("POST", "/api/colab/cancel", {})).cancelled, 0);
 
   catalog = async () => parseCatalog(await this.request("GET", "/api/catalog"));
+  /** Civitai's downloads and thumbs up (likes) / down per catalog name; kept a day on the server. */
+  catalogStats = async (): Promise<Record<string, CivitaiStats>> => {
+    const o = await this.request("GET", "/api/catalog/stats");
+    const out: Record<string, CivitaiStats> = {};
+    for (const [k, v] of Object.entries((o?.stats ?? {}) as Record<string, any>)) out[k] = { downloads: v?.downloads ?? null, up: v?.up ?? null, down: v?.down ?? null };
+    return out;
+  };
   civitai = async (url: string, o: { name?: string; weight?: number; dryRun?: boolean; category?: string; triggerWords?: string[] | null } = {}) => {
     const b: any = { url, weight: o.weight ?? 1, dry_run: !!o.dryRun };
     if (o.name?.trim()) b.name = o.name.trim();

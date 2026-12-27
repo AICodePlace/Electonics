@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, Bot, ExternalLink, KeyRound, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, Download, ExternalLink, KeyRound, Pencil, Plus, Star, ThumbsDown, ThumbsUp, Trash2 } from "lucide-react";
 import { useApp, A } from "../store";
-import { CATEGORIES, CatalogEntry, MANUAL_SITES, categoriesOf, categoryText, familiesFor, familyLabel, isVideoArch, manualSource, modeLabel, searchLoras } from "../api";
+import { CATEGORIES, CatalogEntry, MANUAL_SITES, categoriesOf, categoryText, familiesFor, familyLabel, isVideoArch, manualSource, modeLabel, searchLoras, shortCount } from "../api";
 import { LoraPictures } from "./LoraScreen";
 import { Btn, Card, Chip, Dialog, Field, HelpButton, IconBtn, LoraSearch, Picker, Slider, Spinner } from "./common";
 
@@ -110,6 +110,15 @@ function TokenRow({ label, set, hint, onEdit }: { label: string; set?: boolean; 
   );
 }
 
+/** Civitai's downloads, thumbs up (likes) and thumbs down for a model or LoRA, when it has a Civitai page. */
+function CivitaiNumbers({ name }: { name: string }) {
+  const st = useApp((x) => x.civitaiStats[name]);
+  if (!st) return null;
+  const item = (Icon: typeof Download, n: number | null, label: string) => n == null ? null
+    : <span className="small muted row nowrap" style={{ gap: 4 }} title={label}><Icon size={14} />{shortCount(n)}</span>;
+  return <div className="row" style={{ gap: 12 }}>{item(Download, st.downloads, "Downloads on Civitai")}{item(ThumbsUp, st.up, "Thumbs up (likes) on Civitai")}{item(ThumbsDown, st.down, "Thumbs down on Civitai")}</div>;
+}
+
 function EntryCard({ e, isDefault, onDelete, agent }: { e: CatalogEntry; isDefault: boolean; onDelete: () => void; agent?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [w, setW] = useState(e.defaultWeight);
@@ -125,6 +134,7 @@ function EntryCard({ e, isDefault, onDelete, agent }: { e: CatalogEntry; isDefau
             {e.sizeMb != null && e.sizeMb > 0 && <span className="tag">{e.sizeMb >= 1024 ? `${(e.sizeMb / 1024).toFixed(1)} GB` : `${e.sizeMb} MB`}</span>}
           </div>
           {e.title && <span className="small muted">{e.title}</span>}
+          <CivitaiNumbers name={e.name} />
         </div>
         {e.kind === "models" && <IconBtn icon={Star} label="Make default" className={isDefault ? "tert" : ""} onClick={() => { if (!isDefault) A.setDefaultModel(e.name); }} />}
         {e.civitaiUrl && <IconBtn icon={ExternalLink} label="Open on Civitai" onClick={() => window.open(e.civitaiUrl!, "_blank", "noopener,noreferrer")} />}

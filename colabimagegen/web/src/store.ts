@@ -1,4 +1,4 @@
-import { noStories } from "./api";
+import { noStories, CivitaiStats } from "./api";
 // The app's state and actions: the web version of the Android app's AppViewModel.
 import { create } from "zustand";
 import {
@@ -65,7 +65,7 @@ interface S {
   /** Manage tab: which view is open. */
   manageView: "models" | "loras" | "chat" | "find";
   colabSessions: ColabSessions | null; sessionsLoading: boolean; sessionsError: string | null;
-  catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null;
+  catalog: Catalog | null; tokens: Record<string, boolean>; civitaiPreview: CatalogEntry | null; civitaiStats: Record<string, CivitaiStats>;
   multiText: string; multiCount: number; multiLabel: boolean; batches: Batch[];
   /** Multi makes videos instead of pictures; multiSeconds: 0 = Prompt AI picks the length. */
   multiVideo: boolean; multiSeconds: number;
@@ -102,7 +102,7 @@ export const useApp = create<S>(() => ({
   gallery: [], galleryTotal: 0, galleryLoading: false, galleryKind: load("gallery_kind", "all"), gallerySort: load("gallery_sort", "new"), galleryQuery: "", galleryAlbum: load("gallery_album", ""), albums: [], infoCache: {}, viewer: null,
   events: [], unseenProblems: 0, lastEventId: -1, eventsFilter: "all", agentPick: null, agentChoosing: null, agentInsert: null, manageView: ((typeof localStorage !== "undefined" && localStorage.getItem("manage_view")) || "models") as "models" | "loras" | "chat" | "find",
   colabSessions: null, sessionsLoading: false, sessionsError: null,
-  catalog: null, tokens: {}, civitaiPreview: null,
+  catalog: null, tokens: {}, civitaiPreview: null, civitaiStats: {},
   multiText: load("multi_text", ""), multiCount: load("multi_count", 1), multiLabel: load("multi_label", true), batches: [],
   multiVideo: load("multi_video", false), multiSeconds: load("multi_seconds", 0),
   rules: null,
@@ -259,6 +259,7 @@ export const A = {
   refreshCatalog() {
     (async () => {
       try { set({ catalog: await call((c) => c.catalog()), tokens: await call((c) => c.tokens()) }); } catch (e) { say(errorText(e)); }
+      try { set({ civitaiStats: await call((c) => c.catalogStats()) }); } catch { /* the numbers are extra */ }
     })();
   },
   setCivitaiPreview(p: CatalogEntry | null) { set({ civitaiPreview: p }); },
