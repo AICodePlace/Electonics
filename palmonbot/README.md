@@ -8,7 +8,9 @@ afford to lose. The bot does not modify the game or try to hide that it is a bot
 
 ## Quick start
 
-After [installing](guide/1-install.md), double-click `start-windows.bat`, or run:
+**On Ubuntu:** run `./setup-ubuntu.sh` once, then `./start-ubuntu.sh`. See [Ubuntu laptop](guide/9-ubuntu.md).
+
+**On Windows:** after [installing](guide/1-install.md), double-click `start-windows.bat`, or run:
 
     python web.py
 
@@ -25,6 +27,7 @@ also be done with the commands below.
 6. [Fix problems](guide/6-problems.md)
 7. [How it works](guide/7-how-it-works.md): what was built, the files, what has been tested
 8. [Use the web page](guide/8-web-page.md): everything with buttons in place of commands
+9. [Ubuntu laptop](guide/9-ubuntu.md): two scripts that install and start everything
 
 ## All commands
 
