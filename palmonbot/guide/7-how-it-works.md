@@ -1,8 +1,10 @@
 # 7. How it works
 
 Every 3 seconds the bot takes a screenshot through ADB, compares it with your pictures, reads your numbers,
-checks your rules, and sends a tap if there is something to do. Everything runs on your computer. There is no
-AI player in it: it does exactly what your rules and pictures say.
+checks your rules, and sends a tap if there is something to do. All of this runs on your computer and does exactly what
+your rules and pictures say.
+
+The [AI player](10-ai-player.md) is separate: it sends the screenshot to an AI service, which chooses the move.
 
 ## What was built
 
@@ -11,6 +13,7 @@ AI player in it: it does exactly what your rules and pictures say.
 3. **Readings:** named numbers read from the screen with RapidOCR.
 4. **Rules:** your own logic in a text file.
 5. **Web page:** all of the above in the browser, and profiles for several devices.
+6. **AI player:** a model from Claude, Google, OpenAI or a compatible service chooses the moves.
 
 ## Files
 
@@ -18,8 +21,9 @@ AI player in it: it does exactly what your rules and pictures say.
 |---|---|
 | `bot.py` | The commands, screenshots, matching and taps |
 | `logic.py` | Turns screen text into numbers, and `rules.txt` into rules |
+| `ai.py` | The AI player and its safety checks |
 | `web.py`, `web.html` | The web page. It uses `bot.py` for all the work |
-| `test_logic.py` | Automatic checks for `logic.py`: `python -m unittest` |
+| `test_logic.py`, `test_ai.py` | Automatic checks: `python -m unittest` |
 | `rules.example.txt` | Rules to copy |
 | `profiles/` | What you teach it. Only on your computer, not on GitHub |
 
@@ -30,11 +34,12 @@ rules, having no speed-up, stopping on a purchase screen, and practice runs. Wai
 tested in the first version. The web page was tested in Chromium: drawing boxes, teaching, rules, a practice
 run, a real run and stopping.
 
-**Not tested yet:** the real game, BlueStacks, a real phone, Windows, and drawing boxes in the
+The AI player was tested with a fake AI service.
+
+**Not tested yet:** real AI services, the real game, BlueStacks, a real phone, Windows, and drawing boxes in the
 command-line version. Expect some tuning.
 
 ## What it does not do
 
-- Fight battles or plan upgrades by itself
-- Understand a screen you have not taught it
+- Fight battles, plan upgrades or understand new screens, unless you use the AI player
 - Hide from the game's bot detection, or run many accounts

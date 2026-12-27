@@ -28,6 +28,7 @@ also be done with the commands below.
 7. [How it works](guide/7-how-it-works.md): what was built, the files, what has been tested
 8. [Use the web page](guide/8-web-page.md): everything with buttons in place of commands
 9. [Ubuntu laptop](guide/9-ubuntu.md): two scripts that install and start everything
+10. [AI player](guide/10-ai-player.md): let Claude, Gemini, OpenAI or a compatible model choose the moves
 
 ## All commands
 
@@ -41,7 +42,9 @@ also be done with the commands below.
 | `python bot.py list` | Lists everything taught, and the rules | No |
 | `python bot.py test` | Shows what it sees and which rules are true | No |
 | `python bot.py run --dry-run` | Says what it would do | No |
-| `python bot.py run` | Plays | **Yes** |
+| `python bot.py run` | Plays by your rules | **Yes** |
+| `python ai.py next` | Asks the AI for one move | No |
+| `python ai.py run --moves 20` | Lets the AI play | **Yes** |
 
 If more than one device is connected, put `--serial NAME` straight after `bot.py`. For a second set of lessons,
 add `--profile NAME` there too.

@@ -13,11 +13,12 @@ from types import SimpleNamespace
 
 import cv2
 
+import ai
 import bot
 from logic import parse_rules
 
 LOCK = threading.RLock()   # one request at a time: they share the state below
-STATE = SimpleNamespace(profile="main", serial=None, threshold=0.95, shots={}, count=0, learning=None)
+STATE = SimpleNamespace(profile="main", serial=None, threshold=0.95, shots={}, count=0, learning=None, player=None, move=None)
 SETTINGS = bot.PROFILES / "settings.json"
 
 
@@ -30,10 +31,10 @@ class Job:
     def running(self):
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self, title, *cmd):
+    def start(self, title, *cmd, script="bot.py"):
         if self.running():
             sys.exit("The bot is already running. Stop it first.")
-        full = [sys.executable, "-u", str(bot.HERE / "bot.py"), "--profile", STATE.profile,
+        full = [sys.executable, "-u", str(bot.HERE / script), "--profile", STATE.profile,
                 "--threshold", str(STATE.threshold)]
         if STATE.serial:
             full += ["--serial", STATE.serial]
@@ -118,6 +119,7 @@ def switch_profile(name):
     data = json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
     saved = data.get("devices", {}).get(name, {})
     STATE.profile, STATE.learning, STATE.shots = name, None, {}
+    STATE.player = STATE.move = None
     STATE.serial, STATE.threshold = saved.get("serial"), saved.get("threshold", 0.95)
 
 
@@ -303,6 +305,88 @@ def api_do(body):
     return {}
 
 
+def api_ai_state(body):
+    data = ai.load_config()
+    # Keys stay on the server: the page only learns whether there is one.
+    return {"provider": data["provider"], "goal": data["goal"], "providers": {
+        n: {**{k: v for k, v in c.items() if k != "key"}, "title": ai.PROVIDERS[n]["title"], "has_key": bool(c["key"]),
+            "env_key": bool(ai.key_of(n, {"key": ""}))} for n, c in data["providers"].items()}}
+
+
+def api_ai_save(body):
+    idle()
+    data = ai.load_config()
+    name = body.get("provider", data["provider"])
+    if name not in ai.PROVIDERS:
+        sys.exit("Choose a provider.")
+    cfg = data["providers"][name]
+    if name == "compatible" and "base_url" in body:
+        url = ai.check_url(str(body["base_url"]))
+        if url != cfg["base_url"]:
+            cfg["base_url"], cfg["key"] = url, ""   # never send one server's key to another
+    if body.get("key"):
+        key = str(body["key"]).strip()
+        if not key.isascii() or not key.isprintable() or " " in key:
+            sys.exit("That does not look like an API key.")
+        cfg["key"] = key
+    if body.get("forget_key"):
+        cfg["key"] = ""
+    if "model" in body:
+        cfg["model"] = str(body["model"]).strip()
+    if body.get("effort", "") in ("", "low", "medium", "high") and "effort" in body:
+        cfg["effort"] = body["effort"]
+    if body.get("coords") in ("pixels", "1000"):
+        cfg["coords"] = body["coords"]
+    if "goal" in body:
+        data["goal"] = str(body["goal"]).strip()[:4000]
+    data["provider"] = name
+    ai.save_config(data)
+    STATE.player = STATE.move = None
+    return {"message": "AI settings saved."}
+
+
+def api_ai_models(body):
+    data = ai.load_config()
+    models = ai.list_models(data["provider"], data["providers"][data["provider"]])
+    return {"models": models, "message": f"Connected. {len(models)} models found."}
+
+
+def api_ai_next(body):
+    idle()
+    STATE.move = None
+    if STATE.player is None:
+        STATE.player = ai.Player(STATE, ai.load_config(), bot.need_game(STATE))
+    shot = take_shot()
+    try:
+        move = STATE.player.choose(STATE.shots[shot])
+    except ValueError as e:
+        sys.exit(f"The AI's answer could not be used: {e}. Try again.")
+    STATE.move = (move, STATE.shots[shot])
+    return {"shot": shot, "move": {**move, "text": ai.describe(move)}, "tokens": STATE.player.tokens}
+
+
+def api_ai_do(body):
+    idle()
+    if not STATE.move or not STATE.player:
+        sys.exit("Ask for a move first.")
+    (move, seen), STATE.move = STATE.move, None
+    result = STATE.player.perform(move, seen)
+    return {"message": {"done": "Done.", "nothing": "It had no effect, or the screen had changed.",
+                        "refused": "Refused: that spot looks like a shop or a price.",
+                        "stop": "The AI says it is finished or needs you."}[result]}
+
+
+def api_ai_run(body):
+    moves, minutes = int(body.get("moves", 30)), float(body.get("minutes", 15))
+    if not 1 <= moves <= 1000 or not 0 < minutes <= 1440:
+        sys.exit("Choose 1 to 1000 moves and 1 to 1440 minutes.")
+    if STATE.learning:
+        sys.exit("Finish or cancel the action you are teaching first.")
+    STATE.player = STATE.move = None
+    JOB.start("AI playing", "run", "--moves", str(moves), "--minutes", str(minutes), script="ai.py")
+    return {}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -353,6 +437,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(404, {"error": "Not found."})
                 self.reply(200, fn(body))
         except SystemExit as e:   # bot.py reports problems this way
+            self.reply(400, {"error": str(e)})
+        except bot.Halt as e:
             self.reply(400, {"error": str(e)})
         except ConnectionError:
             pass

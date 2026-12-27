@@ -31,7 +31,7 @@ sudo apt-get install -y -q python3-venv curl unzip openjdk-17-jre-headless libgl
 
 say "Installing the bot"
 [ -d .venv ] || python3 -m venv .venv
-.venv/bin/pip install -q opencv-python numpy rapidocr onnxruntime
+.venv/bin/pip install -q opencv-python numpy rapidocr onnxruntime anthropic
 .venv/bin/python bot.py list >/dev/null
 
 if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then

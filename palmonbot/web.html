@@ -53,7 +53,7 @@ li small,.kind{color:var(--soft);font-size:14px}
 .cond.see{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr) auto}
 .yes{color:var(--ok);font-weight:700}.no{color:var(--soft)}
 textarea{min-height:150px;font:15px/1.5 Consolas,monospace}
-#log{background:#061d1d;color:#cfeee7;border-radius:12px;padding:14px;margin:0;height:300px;overflow:auto;font:14px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.log{background:#061d1d;color:#cfeee7;border-radius:12px;padding:14px;margin:0;height:300px;overflow:auto;font:14px/1.5 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 summary{cursor:pointer;font-weight:700;padding:6px 0}
 @media(max-width:820px){main{grid-template-columns:minmax(0,1fr);padding:16px}#device{position:static;max-width:440px}header label{width:calc(50% - 10px)}nav button{padding:8px 12px}}
 </style>
@@ -90,6 +90,7 @@ summary{cursor:pointer;font-weight:700;padding:6px 0}
       <button role="tab" data-tab="teach">Teach</button>
       <button role="tab" data-tab="rules">Rules</button>
       <button role="tab" data-tab="play">Play</button>
+      <button role="tab" data-tab="ai">AI player</button>
     </nav>
 
     <section id="teach">
@@ -165,15 +166,54 @@ summary{cursor:pointer;font-weight:700;padding:6px 0}
           <label style="width:110px">Minutes<input id="minutes" type="number" min="1" max="1440" value="5"></label>
           <button id="dry">Practice run</button>
           <button class="go" id="real">Play for real</button>
-          <button id="stop" disabled>Stop</button>
+          <button class="stop" disabled>Stop</button>
         </div>
         <p class="hint">A practice run says what it would do and taps nothing.</p>
       </div>
-      <div><h2 id="jobtitle">Not running</h2><pre id="log" tabindex="0"></pre></div>
+      <div><h2 class="jobtitle">Not running</h2><pre class="log" tabindex="0"></pre></div>
       <div class="panel">
         <div class="row"><h2 style="margin-right:auto">What it sees now</h2><button id="look">Check now</button></div>
         <ul id="seen"></ul>
-        <label style="width:260px">How exact a match must be (0.5 to 1)<input id="threshold" type="number" min="0.5" max="1" step="0.01"></label>
+        <label style="max-width:260px">How exact a match must be (0.5 to 1)<input id="threshold" type="number" min="0.5" max="1" step="0.01"></label>
+      </div>
+    </section>
+
+    <section id="ai" hidden>
+      <div class="panel">
+        <h2>Goal</h2>
+        <textarea id="goal" aria-label="Goal for the AI" style="min-height:90px;font:inherit" placeholder="Collect all resources, claim free rewards, then train soldiers if the army is not full. Do not start attacks."></textarea>
+        <div class="row"><button id="savegoal">Save goal</button></div>
+      </div>
+      <div class="panel">
+        <h2>One move at a time</h2>
+        <p class="hint">The AI suggests a move and shows it on the screen. Nothing is tapped until you agree.</p>
+        <p id="advice"></p>
+        <div class="row"><button class="go" id="next">Suggest a move</button><button id="domove" disabled>Do this move</button></div>
+      </div>
+      <div class="panel">
+        <h2>Let it play</h2>
+        <div class="row">
+          <label style="width:120px">Most moves<input id="aimoves" type="number" min="1" max="1000" value="20"></label>
+          <label style="width:110px">Minutes<input id="aiminutes" type="number" min="1" max="1440" value="15"></label>
+          <button class="go" id="airun">Let AI play</button><button class="stop" disabled>Stop</button>
+        </div>
+        <p class="hint">Each move is one paid question to the AI service. The limit on moves is your limit on cost.</p>
+      </div>
+      <div><h2 class="jobtitle">Not running</h2><pre class="log" tabindex="0"></pre></div>
+      <div class="panel">
+        <h2>Connection</h2>
+        <div class="row">
+          <label style="flex:1 1 180px">Service<select id="prov"></select></label>
+          <label style="flex:2 1 240px" id="basel">Address<input id="base" autocomplete="off" placeholder="https://openrouter.ai/api/v1"></label>
+          <label style="flex:2 1 240px">API key<input id="key" type="password" autocomplete="off"></label>
+        </div>
+        <div class="row">
+          <label style="flex:2 1 240px">Model that can see images<input id="model" list="models" autocomplete="off"></label><datalist id="models"></datalist>
+          <label style="flex:1 1 150px" id="effortl">Thinking<select id="effort"><option value="low">Low: faster, cheaper</option><option value="medium">Medium</option><option value="high">High: slower, dearer</option><option value="">Model's own setting</option></select></label>
+          <label style="flex:1 1 170px" id="coordsl">How it gives positions<select id="coords"><option value="pixels">In pixels</option><option value="1000">From 0 to 1000</option></select></label>
+        </div>
+        <div class="row"><button class="go" id="saveai">Save</button><button id="loadmodels">Save and load models</button><button id="forget">Remove key</button></div>
+        <p class="hint">Pictures of the game screen, including names and chat on it, are sent to this service. The key is kept in a file on this computer.</p>
       </div>
     </section>
   </div>
@@ -190,7 +230,7 @@ summary{cursor:pointer;font-weight:700;padding:6px 0}
 {
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
-let state=null,shot=null,box=null,running=false,busy=false,msgTimer;
+let move=null,state=null,shot=null,box=null,running=false,busy=false,msgTimer;
 
 function say(text,bad){
   clearTimeout(msgTimer);$('msg').textContent=text;$('msg').className=bad?'bad':'';$('msg').hidden=!text;
@@ -229,7 +269,7 @@ async function show(id){
 function buttons(){
   const has=!!box;
   $('tap').disabled=!has||running;$('clear').disabled=!has;$('savebox').disabled=!has;$('lstep').disabled=!has||running;
-  $('dry').disabled=$('real').disabled=running;$('stop').disabled=!running;
+  $('dry').disabled=$('real').disabled=running;for(const b of document.querySelectorAll('.stop'))b.disabled=!running;$('next').disabled=$('airun').disabled=running;$('domove').disabled=!move||running;
 }
 function clearBox(){box=null;$('box').hidden=true;buttons()}
 function place(e,[x,y,w,h]){const i=$('shot');Object.assign(e.style,{left:x/i.naturalWidth*100+'%',top:y/i.naturalHeight*100+'%',width:w/i.naturalWidth*100+'%',height:h/i.naturalHeight*100+'%'})}
@@ -334,9 +374,9 @@ on('savetext',()=>api('rules',{text:$('rtext').value}));
 async function job(){
   if(busy)return;busy=true;
   try{
-    const j=await api('job'),was=running,log=$('log'),end=log.scrollTop+log.clientHeight>log.scrollHeight-30;running=j.running;
-    $('jobtitle').textContent=j.running?j.title:j.title?j.title+': finished':'Not running';
-    const text=j.lines.join('\n');if(log.textContent!==text){log.textContent=text;if(end)log.scrollTop=log.scrollHeight}
+    const j=await api('job'),was=running,text=j.lines.join('\n');running=j.running;
+    for(const t of document.querySelectorAll('.jobtitle'))t.textContent=j.running?j.title:j.title?j.title+': finished':'Not running';
+    for(const log of document.querySelectorAll('.log')){const end=log.scrollTop+log.clientHeight>log.scrollHeight-30;if(log.textContent!==text){log.textContent=text;if(end)log.scrollTop=log.scrollHeight}}
     if(was!==running)buttons();
   }catch(e){if(running){running=false;say(e.message,true);buttons()}}
   busy=false;
@@ -344,7 +384,7 @@ async function job(){
 setInterval(job,1000);
 const run=dry=>async()=>{if(!dry&&!await ask('Play for real?','The bot will tap the game for up to '+$('minutes').value+' minutes. It stops only on purchase screens you have taught it.','Play'))return;await api('run',{dry,minutes:+$('minutes').value});await job()};
 on('dry',run(true),false);on('real',run(false),false);
-on('stop',async()=>{await api('stop');await job()},false);
+for(const b of document.querySelectorAll('.stop'))b.onclick=()=>act(async()=>{await api('stop');await job()},false);
 on('look',async()=>{
   const r=await api('look');clearBox();await show(r.shot);
   $('hits').replaceChildren(...r.pictures.filter(p=>p.match).map(p=>{const h=el('div',{className:'hit'},el('b',{},p.name));place(h,[p.x-(p.w>>1),p.y-(p.h>>1),p.w,p.h]);return h}));
@@ -355,6 +395,52 @@ on('look',async()=>{
 },false);
 $('threshold').onchange=()=>act(()=>api('settings',{threshold:+$('threshold').value}));
 
+// ---- AI player
+let aiState=null;
+async function loadAI(){
+  aiState=await api('ai_state');
+  $('prov').replaceChildren(...Object.entries(aiState.providers).map(([k,p])=>new Option(p.title,k,false,k===aiState.provider)));
+  if(document.activeElement!==$('goal'))$('goal').value=aiState.goal;
+  drawAI();
+}
+function drawAI(){
+  const n=$('prov').value,p=aiState.providers[n];
+  $('basel').hidden=$('coordsl').hidden=n!=='compatible';$('effortl').hidden=n!=='anthropic';
+  $('base').value=p.base_url;$('model').value=p.model;$('effort').value=p.effort;$('coords').value=p.coords;
+  $('key').value='';$('key').placeholder=p.has_key?'Saved':p.env_key?'Taken from this computer':n==='compatible'?'If the server needs one':'Paste your key';
+  $('forget').hidden=!p.has_key;$('models').replaceChildren();
+}
+$('prov').onchange=drawAI;
+function saveAI(){
+  const n=$('prov').value,b={provider:n,model:$('model').value,key:$('key').value};
+  if(n==='compatible'){b.base_url=$('base').value;b.coords=$('coords').value}
+  if(n==='anthropic')b.effort=$('effort').value;
+  return api('ai_save',b);
+}
+const dropMove=()=>{move=null;$('advice').textContent='';buttons()};
+on('saveai',async()=>{const r=await saveAI();dropMove();await loadAI();return r},false);
+on('forget',async()=>{const r=await api('ai_save',{provider:$('prov').value,forget_key:true});await loadAI();return r},false);
+on('loadmodels',async()=>{await saveAI();dropMove();await loadAI();const r=await api('ai_models');$('models').replaceChildren(...r.models.map(m=>new Option(m,m)));$('model').focus();return r},false);
+on('savegoal',async()=>{const r=await saveGoal();r.message='Goal saved.';return r},false);
+const saveGoal=async()=>{const r=await api('ai_save',{goal:$('goal').value});aiState.goal=$('goal').value.trim();dropMove();return r};
+// A changed goal starts the AI afresh, so save it only when it differs.
+const goalReady=async()=>{if($('goal').value.trim()!==aiState.goal)await saveGoal()};
+on('next',async()=>{
+  await goalReady();dropMove();$('advice').textContent='The AI is looking at the screen…';
+  let r;try{r=await api('ai_next')}catch(e){$('advice').textContent='';throw e}
+  clearBox();await show(r.shot);move=r.move;
+  $('advice').replaceChildren(el('b',{},'Sees: '),move.see,el('br'),el('b',{},'Why: '),move.why,el('br'),el('b',{},'Move: '),move.text);
+  const i=$('shot'),spot=(p,t)=>{const h=el('div',{className:'hit'},el('b',{},t)),s=i.naturalWidth*.08;place(h,[p[0]*i.naturalWidth-s/2,p[1]*i.naturalHeight-s/2,s,s]);return h};
+  $('hits').replaceChildren(...move.from?[spot(move.from,move.move)]:[],...move.to?[spot(move.to,'to here')]:[]);
+},false);
+on('domove',async()=>{dropMove();$('hits').replaceChildren();const r=await api('ai_do');await show();return r},false);
+on('airun',async()=>{
+  await goalReady();
+  if(!await ask('Let the AI play?',`It will really tap the game for up to ${$('aimoves').value} moves. It refuses taps next to prices it can read, but it can still spend in-game items. Watch the first runs.`,'Let it play'))return;
+  dropMove();$('hits').replaceChildren();clearBox();
+  await api('ai_run',{moves:+$('aimoves').value,minutes:+$('aiminutes').value});$('live').checked=true;await job();
+},false);
+
 // ---- devices and tabs
 async function devices(){
   const {devices:d}=await api('devices'),s=state.serial;
@@ -362,7 +448,7 @@ async function devices(){
   $('serial').replaceChildren(new Option(d.length?'Choose a device':'No device found',''),...d.map(x=>new Option(x.name+(x.state==='device'?'':` (${x.state})`),x.name,false,x.name===s)));
   if(!s&&d.length===1&&d[0].state==='device'){await api('settings',{serial:d[0].name});state.serial=d[0].name;$('serial').value=d[0].name}
 }
-function blank(){clearBox();shot=null;$('shot').hidden=true;$('empty').hidden=false;$('hits').replaceChildren();$('seen').replaceChildren()}
+function blank(){dropMove();clearBox();shot=null;$('shot').hidden=true;$('empty').hidden=false;$('hits').replaceChildren();$('seen').replaceChildren()}
 $('serial').onfocus=()=>act(devices,false);
 $('serial').onchange=()=>act(async()=>{await api('settings',{serial:$('serial').value});blank();if($('serial').value)await show()});
 $('profile').onchange=async()=>{
@@ -375,7 +461,7 @@ on('connect',async()=>{const a=await ask('Connect the emulator','Turn on Android
 function tab(t){for(const b of document.querySelectorAll('[data-tab]')){b.setAttribute('aria-selected',b.dataset.tab===t);$(b.dataset.tab).hidden=b.dataset.tab!==t}}
 for(const b of document.querySelectorAll('[data-tab]'))b.onclick=()=>tab(b.dataset.tab);
 tab('teach');
-act(async()=>{await load();await devices();await job();if(state.serial)await show()},false);
+act(async()=>{await load();await loadAI();await devices();await job();if(state.serial)await show()},false);
 }
 </script>
 </body>

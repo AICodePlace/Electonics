@@ -24,7 +24,9 @@ The steps are for Windows; on Mac or Linux only the ways to install Python and A
 2. Open a terminal in the `palmonbot` folder.
 3. Install what it needs:
 
-       pip install opencv-python numpy rapidocr onnxruntime
+       pip install opencv-python numpy rapidocr onnxruntime anthropic
+
+   `anthropic` is only for playing with Claude.
 
 4. Check it: `python bot.py list` should print `none` for pictures, actions and readings.
 
