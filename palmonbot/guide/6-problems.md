@@ -17,6 +17,11 @@
 | `Not on the main screen, so rules are waiting` | Normal in menus. If it stays there, teach `90_close` for that screen. If you are on the main screen, crop `home` again |
 | `step 02 did not appear` | A pop-up was in the way, the button was greyed out, or it looks different now. Teach the action again |
 | A rule is true in `test` but does not run | It needs two looks in a row, and must wait for its `every` time |
+| `The game did not open` | Open it by hand, then choose **Remember this game** in Settings again |
+| `Today's limit of 300 AI moves is reached` | Raise **Most AI moves in a day** in Settings, or wait until tomorrow |
+| A scheduled run did not start | The computer slept, the program was closed, or the bot was busy. The program's window says if it was skipped |
+| The AI taps the wrong place | Choose another model or, for a compatible service, change **How it gives positions** |
+| `The bot program is not running` on the page | Start it again and reload the page |
 | `rules.txt line 3: ...` | Fix that line. `python bot.py list` shows the names you can use |
 
 If you ask for help, send the `test` output and a screenshot (`python bot.py shot` saves `screen.png`).

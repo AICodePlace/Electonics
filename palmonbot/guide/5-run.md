@@ -35,6 +35,8 @@ Press **Ctrl+C** in the terminal to stop it at any time.
 | `--minutes 60` | after `run` | How long to play |
 | `--interval 5` | after `run` | Seconds between looks. Normally 3 |
 | `--dry-run` | after `run` | Tap nothing |
+| `--open PACKAGE` | after `run` | Open this app first, and play only in it |
+| `--load 40` | after `run` | Seconds the game needs to load after opening. Normally 25 |
 
     python bot.py --serial 127.0.0.1:5555 --threshold 0.97 run --minutes 60 --interval 5
 

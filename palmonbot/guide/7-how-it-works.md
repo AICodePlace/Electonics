@@ -14,6 +14,8 @@ The [AI player](10-ai-player.md) is separate: it sends the screenshot to an AI s
 4. **Rules:** your own logic in a text file.
 5. **Web page:** all of the above in the browser, and profiles for several devices.
 6. **AI player:** a model from Claude, Google, OpenAI or a compatible service chooses the moves.
+7. **Scenarios and game knowledge:** ready-made goals, notes from player guides, and facts the AI learns by playing.
+8. **New web page:** home page, mouse control, schedule, history and cost, charts, daily AI limit, alerts and backup.
 
 ## Files
 
@@ -36,7 +38,8 @@ rules, having no speed-up, stopping on a purchase screen, and practice runs. Wai
 tested in the first version. The web page was tested in Chromium: drawing boxes, teaching, rules, a practice
 run, a real run and stopping.
 
-The AI player was tested with a fake AI service.
+The AI player, its scenarios and notes, the schedule, history, mouse control and backup were tested the same way, with a
+fake AI service.
 
 **Not tested yet:** real AI services, the real game, BlueStacks, a real phone, Windows, and drawing boxes in the
 command-line version. Expect some tuning.

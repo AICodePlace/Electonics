@@ -7,7 +7,7 @@ You need an Intel or AMD laptop, about 20 GB of free disk, and preferably 16 GB 
 ## Install, once
 
     sudo apt install git
-    git clone -b claude/adoring-einstein-t1jj03 https://github.com/AICodePlace/Electonics.git
+    git clone https://github.com/AICodePlace/Electonics.git
     cd Electonics/palmonbot
     ./setup-ubuntu.sh
 
@@ -15,6 +15,16 @@ It asks for your Ubuntu password, and for a `y` to Google's licence. It installs
 called `palmon` with the Play Store. If it says to log out and back in, do that once.
 
 For a phone on a USB cable only: `./setup-ubuntu.sh --phone`
+
+## Update
+
+In the `palmonbot` folder, with the bot stopped:
+
+    git switch main
+    git pull
+    ./setup-ubuntu.sh
+
+What you taught the bot stays. `git switch main` matters only if you installed it before it was merged into `main`.
 
 ## Start, every time
 

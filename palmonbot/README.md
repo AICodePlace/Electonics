@@ -3,6 +3,10 @@
 Looks at the game's screen through ADB (Android's debugging tool) and taps for you. You teach it buttons,
 actions and numbers, give them your own names, and write the rules it plays by.
 
+- **Rules:** your own logic, free and fast.
+- **AI player:** an AI model plays ready-made scenarios, using notes about the game.
+- **Web page:** start with one click, control the game with your mouse, schedule runs, and see charts, history and cost.
+
 **Risk:** the game's terms may forbid bots, and the account could be banned. Try it on an account you can
 afford to lose. The bot does not modify the game or try to hide that it is a bot.
 
@@ -46,6 +50,8 @@ also be done with the commands below.
 | `python ai.py list` | Lists the AI's scenarios | No |
 | `python ai.py next collect` | Asks the AI for one move | No |
 | `python ai.py play collect,guild` | Lets the AI play scenarios | **Yes** |
+
+Add `--open PACKAGE` after `run` or `play` to open the game first and play only in it.
 
 If more than one device is connected, put `--serial NAME` straight after `bot.py`. For a second set of lessons,
 add `--profile NAME` there too.

@@ -67,6 +67,11 @@ Phone app: download [DirSync.apk](https://github.com/AICodePlace/electonics/rele
 An ESP8266 with DHT11, BMP180 and BH1750 sensors forecasts the next 1–5 days on the device and uploads its readings to a FastAPI server. The server stores the history, makes a better forecast and has a web dashboard. Wiring diagrams are included.
 See [`weatherstation/README.md`](weatherstation/README.md). To set up your laptop to build and flash it, see [`weatherstation/LAPTOP_SETUP.md`](weatherstation/LAPTOP_SETUP.md).
 Phone app: download [WeatherStation.apk](https://github.com/AICodePlace/electonics/releases/download/weatherstation-latest/WeatherStation.apk). See [`weatherstation/android/README.md`](weatherstation/android/README.md).
+
+# Palmon bot: plays Palmon: Survival for you (`palmonbot/`)
+Watches the game in an Android emulator or on a phone over ADB, and taps for you. It plays by rules you write, or lets Claude, Gemini, OpenAI or a compatible model play ready-made scenarios. It has a web page on your own computer with mouse control, a schedule, charts, run history and backup. The game's terms may forbid bots, so use an account you can afford to lose.
+On Ubuntu: `palmonbot/setup-ubuntu.sh` once, then `palmonbot/start-ubuntu.sh`. See [`palmonbot/README.md`](palmonbot/README.md).
+
 # Signing keys and building the apps yourself
 All the keys needed to build the Android apps are in this repo, so a build here (GitHub Actions), in a Claude session or on your laptop is signed with the **same key**. That means a new APK always installs as an update over the old one and your app data stays.
 

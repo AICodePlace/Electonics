@@ -19,7 +19,7 @@ The steps are for Windows; on Mac or Linux only the ways to install Python and A
 
 ## The bot
 
-1. Open the [bot's branch on GitHub](https://github.com/AICodePlace/Electonics/tree/claude/adoring-einstein-t1jj03),
+1. Open the [repository on GitHub](https://github.com/AICodePlace/Electonics),
    choose **Code > Download ZIP** and unzip it.
 2. Open a terminal in the `palmonbot` folder.
 3. Install what it needs:
@@ -33,6 +33,7 @@ The steps are for Windows; on Mac or Linux only the ways to install Python and A
 ## Updating later
 
 Download it again and replace the old files. Keep the `profiles` and `my` folders: they hold
-everything you taught the bot. They are only on your computer, so back them up yourself.
+everything you taught the bot. They are only on your computer, so back them up: **Settings > Download backup** on the web page does it, without
+your API keys.
 
 Next: [Connect the emulator or phone](2-connect.md)
