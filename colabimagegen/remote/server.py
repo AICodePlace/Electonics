@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 13
+SERVER_VERSION = 14
 
 
 class Engine:
@@ -528,6 +528,15 @@ class Engine:
     # -- loras
     def apply_loras(self, loras):
         names, weights = [], []
+        # Loaded LoRAs stay in GPU memory: drop the ones this job does not use once more than a few are
+        # loaded, so trying many LoRAs one after another does not fill the GPU (video models: always).
+        keep = {n for n, _ in loras}
+        limit = 0 if self.arch in ("wan5b", "wan14b") else 6
+        stale = [n for n in self.loaded_loras if n not in keep]
+        if len(self.loaded_loras) > limit and stale:
+            self.pipe.delete_adapters([self.loaded_loras.pop(n) for n in stale])
+            gc.collect()
+            torch.cuda.empty_cache()
         for name, weight in loras:
             if name not in CFG["loras"]:
                 raise ValueError(f"Unknown LoRA '{name}'. Known: {', '.join(CFG['loras']) or 'none'}")
@@ -538,12 +547,21 @@ class Engine:
                 self.status = f"loading LoRA {name}"
                 path = fetch(entry["source"], LORAS_DIR, name)
                 adapter = _safe(name)
-                self.pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
-                if self.arch == "wan14b":
-                    # Wan A14B LoRAs come as a high-noise and a low-noise file; one file goes on both experts.
-                    low = fetch(entry["low_source"], LORAS_DIR, f"{name}.low") if entry.get("low_source") else path
-                    self.pipe.load_lora_weights(str(low.parent), weight_name=low.name, adapter_name=adapter,
-                                                load_into_transformer_2=True)
+                try:
+                    self.pipe.load_lora_weights(str(path.parent), weight_name=path.name, adapter_name=adapter)
+                    if self.arch == "wan14b":
+                        # Wan A14B LoRAs come as a high-noise and a low-noise file; one file goes on both experts.
+                        low = fetch(entry["low_source"], LORAS_DIR, f"{name}.low") if entry.get("low_source") else path
+                        self.pipe.load_lora_weights(str(low.parent), weight_name=low.name, adapter_name=adapter,
+                                                    load_into_transformer_2=True)
+                except Exception:
+                    try:  # a LoRA that does not fit this model must not stay half-loaded
+                        self.pipe.delete_adapters([adapter])
+                    except Exception:
+                        pass
+                    gc.collect()
+                    torch.cuda.empty_cache()
+                    raise
                 self.loaded_loras[name] = adapter
             names.append(self.loaded_loras[name])
             weights.append(float(weight))
