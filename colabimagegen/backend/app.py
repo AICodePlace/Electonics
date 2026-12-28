@@ -443,6 +443,7 @@ class Backend:
                     _make_room_for_video(note)
                 LINK.wait_ready(job)
                 params["client_id"] = jid  # the VM ignores a resend of the same job
+                _vm_ensure_loras(params)
                 r = send_to_vm("POST", "/generate", params, "Sending the job")
                 if "job" not in r:
                     raise RuntimeError(r.get("detail") or "The GPU refused the job.")
@@ -4439,6 +4440,19 @@ def push_tokens_to_vm():
     if any(tokens.values()):
         background(lambda: send_to_vm("POST", "/secrets", {k: v for k, v in tokens.items() if v},
                                       "Giving the GPU the download tokens"), "Download tokens")
+
+
+def _vm_ensure_loras(params):
+    """Sends the job's LoRAs to the GPU first: one added while the GPU was starting, or whose update did not
+    get there, is otherwise "Unknown LoRA" on the GPU. Adding one the GPU already has changes nothing."""
+    loras = {l["name"]: l for l in CATALOG.listing()["loras"]}
+    for x in params.get("loras") or []:
+        e = loras.get(x.get("name") if isinstance(x, dict) else x)
+        if e:
+            send_to_vm("POST", "/add", {"kind": "loras", "name": e["name"], "source": e["source"], "arch": e["arch"],
+                                        "weight": e.get("default_weight", 1.0),
+                                        **{k: e[k] for k in WAN14_FIELDS if e.get(k)}},
+                       "Sending the LoRAs")
 
 
 def push_to_vm(path, body):
