@@ -1161,7 +1161,7 @@ class ApiClient(baseUrl: String, private val key: String) {
 
     /** source: civitai_red, civitai or hf; kind: loras or models. */
     fun search(source: String, kind: String, query: String, cursor: String? = null): SearchPage {
-        val o = request("GET", "/api/search?source=${enc(source)}&kind=${enc(kind)}&q=${enc(query)}" +
+        val o = request("GET", "/api/search?source=${enc(source)}&kind=${if (kind.startsWith("video")) "loras&video=" + kind.removePrefix("video").ifEmpty { "all" } else enc(kind)}&q=${enc(query)}" +
             (cursor?.let { "&cursor=${enc(it)}" } ?: ""))
         val a = o.optJSONArray("items") ?: JSONArray()
         return SearchPage((0 until a.length()).map { SearchItem.parse(a.getJSONObject(it)) }, o.str("next"))

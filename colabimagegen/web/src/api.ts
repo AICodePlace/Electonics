@@ -590,7 +590,7 @@ export class ApiClient {
   startDownloads = async (items: [string, string][]) => { await this.request("POST", "/api/downloads", { items: items.map(([kind, name]) => ({ kind, name })) }); };
   cancelDownloads = async () => { await this.request("POST", "/api/downloads/cancel", {}); };
   search = async (source: string, kind: string, q: string, cursor: string | null) => {
-    const o = await this.request("GET", `/api/search?source=${enc(source)}&kind=${enc(kind)}&q=${enc(q)}` + (cursor ? `&cursor=${enc(cursor)}` : ""));
+    const o = await this.request("GET", `/api/search?source=${enc(source)}&kind=${kind.startsWith("video") ? `loras&video=${kind.slice(5) || "all"}` : enc(kind)}&q=${enc(q)}` + (cursor ? `&cursor=${enc(cursor)}` : ""));
     return { items: (o.items ?? []).map(parseSearchItem) as SearchItem[], next: str(o, "next") };
   };
   tokens = async (): Promise<Record<string, boolean>> => this.request("GET", "/api/secrets");

@@ -95,6 +95,7 @@ val HELP: Map<String, HelpTopic> = mapOf(
     )),
     "SEARCH" to HelpTopic("Find models & LoRAs", listOf(
         "Searches civitai.red, Civitai and Hugging Face with your tokens, so every NSFW level shows.",
+        "Video LoRAs shows only video (Wan 2.2) LoRAs; then pick All video, Small (5B: runs on any GPU) or Big (14B: needs an A100).",
         "Pick a result and a version, then add it to the catalog with the mode (category) it belongs to. The type, base model and keywords are read for you.",
     )),
     "RULES" to HelpTopic("Rules & keywords", listOf(

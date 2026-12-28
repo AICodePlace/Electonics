@@ -113,6 +113,14 @@ private fun SearchList(vm: AppViewModel, mod: Modifier, group: String, onGroup: 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(vm.searchKind == "loras", { vm.searchKind = "loras" }, label = { Text("LoRAs") })
                         FilterChip(vm.searchKind == "models", { vm.searchKind = "models" }, label = { Text("Checkpoints") })
+                        FilterChip(vm.searchKind.startsWith("video"), { vm.searchKind = "video" }, label = { Text("Video LoRAs") })
+                    }
+                    if (vm.searchKind.startsWith("video")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("video" to "All video", "video5b" to "Small (5B)", "video14b" to "Big (14B)").forEach { (id, label) ->
+                                FilterChip(vm.searchKind == id, { vm.searchKind = id }, label = { Text(label) })
+                            }
+                        }
                     }
                     CategoryChips(group, onGroup)
                     Button({ vm.search() }, Modifier.fillMaxWidth(), enabled = !vm.searching) {

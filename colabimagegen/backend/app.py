@@ -4576,8 +4576,9 @@ def catalog_add_civitai(body: dict = Body(...)):
 
 
 @app.get("/api/search", dependencies=[Depends(auth)])
-def search_models(q: str = "", source: str = "civitai_red", kind: str = "loras", cursor: str = ""):
+def search_models(q: str = "", source: str = "civitai_red", kind: str = "loras", cursor: str = "", video: str = ""):
     """Find LoRAs or checkpoints on civitai (civitai.com), civitai_red (civitai.red) or hf (Hugging Face).
+    video: video (Wan 2.2) LoRAs only: all (or true), 5b (small) or 14b (big).
     Only what the server can run is listed; real people, minors and characters are left out.
     -> {items: [{source, id, kind, name, suggested_name, creator, nsfw, downloads, likes, tags, thumb, page,
     versions: [{id, name, base_model, family, size_mb, trigger_words, thumb, url}]}], next: cursor?}
@@ -4586,12 +4587,13 @@ def search_models(q: str = "", source: str = "civitai_red", kind: str = "loras",
         raise HTTPException(400, "kind must be loras or models.")
     try:
         if source == "hf":
-            return search.search_hf(q, kind, SECRETS.get("hf_token"))
+            return search.search_hf(q, kind, SECRETS.get("hf_token"), video=video if kind == "loras" else None)
         if source not in ("civitai", "civitai_red"):
             raise HTTPException(400, "source must be civitai, civitai_red or hf.")
         host = "civitai.com" if source == "civitai" else "civitai.red"
         tokens = {k: SECRETS.get(k) for k in ("civitai_token", "civitai_red_token")}
-        return search.search_civitai(host, q, kind, civitai.token_for(host, tokens), cursor or None)
+        return search.search_civitai(host, q, kind, civitai.token_for(host, tokens), cursor or None,
+                                     video=video if kind == "loras" else None)
     except search.SearchError as e:
         raise HTTPException(400, str(e))
 

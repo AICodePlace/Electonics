@@ -34,16 +34,19 @@ def _thumb(url):
     return re.sub(r"/(original=true|width=\d+)(,[^/]*)?/", "/width=320/", url) if "image.civitai.com" in url else url
 
 
-def search_civitai(host, query, kind, token=None, cursor=None, limit=20):
-    """kind: loras or models. Returns {items: [...], next: cursor or None}."""
+def search_civitai(host, query, kind, token=None, cursor=None, limit=20, video=None):
+    """kind: loras or models. video: only video (Wan 2.2) LoRAs: "all", "5b" (small) or "14b" (big).
+    Returns {items: [...], next: cursor or None}."""
+    archs = video_archs(video)
     params = {"query": query, "types": "LORA" if kind == "loras" else "Checkpoint", "limit": limit,
               "nsfw": "true", "sort": "Most Downloaded"}
     if cursor:
         params["cursor"] = cursor
     if not query.strip():
         params.pop("query")
+    pairs = list(params.items()) + [("baseModels", b) for b in VIDEO_BASE_NAMES if civitai.arch_of(b) in archs]
     try:
-        d = civitai._get(f"https://{host}/api/v1/models?" + urllib.parse.urlencode(params), token)
+        d = civitai._get(f"https://{host}/api/v1/models?" + urllib.parse.urlencode(pairs), token)
     except civitai.CivitaiError as e:
         raise SearchError(str(e))
     items = []
@@ -56,6 +59,8 @@ def search_civitai(host, query, kind, token=None, cursor=None, limit=20):
             if not civitai._supported(base):
                 continue
             if kind == "models" and civitai.arch_of(base) == "wan5b":
+                continue
+            if archs and civitai.arch_of(base) not in archs:
                 continue
             files = [f for f in v.get("files") or [] if f.get("type") == "Model"] or v.get("files") or []
             f = next((x for x in files if x.get("primary")), files[0] if files else {})
@@ -79,6 +84,18 @@ def search_civitai(host, query, kind, token=None, cursor=None, limit=20):
         })
     nxt = (d.get("metadata") or {}).get("nextCursor")
     return {"items": items, "next": str(nxt) if nxt else None}
+
+
+# Civitai's names of the video base models the server runs (its baseModels filter)
+VIDEO_BASE_NAMES = ("Wan Video 2.2 TI2V-5B", "Wan Video 2.2 T2V-A14B", "Wan Video 2.2 I2V-A14B")
+
+
+def video_archs(video):
+    """The video archs a search keeps: () for no video filter, else wan5b and/or wan14b."""
+    v = str(video or "").lower()
+    if v in ("", "0", "false", "none"):
+        return ()
+    return {"5b": ("wan5b",), "small": ("wan5b",), "14b": ("wan14b",), "big": ("wan14b",)}.get(v, ("wan5b", "wan14b"))
 
 
 def _family(base):
@@ -137,7 +154,8 @@ def hf_family(repo_id, tags):
     return None
 
 
-def search_hf(query, kind, token=None, limit=30):
+def search_hf(query, kind, token=None, limit=30, video=None):
+    archs = video_archs(video)
     params = [("search", query), ("limit", limit), ("sort", "downloads"), ("direction", "-1"), ("full", "true")]
     if kind == "loras":
         params.append(("filter", "lora"))
@@ -148,7 +166,7 @@ def search_hf(query, kind, token=None, limit=30):
     for m in d or []:
         rid, tags = m.get("id") or m.get("modelId"), m.get("tags") or []
         fam = hf_family(rid, tags)
-        if not fam or (kind == "models" and fam == "wan5b") or blocked(rid.replace("/", " ").replace("-", " "), tags):
+        if not fam or (kind == "models" and fam == "wan5b") or (archs and fam not in archs) or blocked(rid.replace("/", " ").replace("-", " "), tags):
             continue
         items.append({
             "source": "hf", "id": rid, "kind": kind, "name": rid, "suggested_name": civitai.slug(rid.split("/")[-1]),

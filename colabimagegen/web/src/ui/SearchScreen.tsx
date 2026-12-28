@@ -29,10 +29,15 @@ export function SearchScreen({ embedded = false }: { embedded?: boolean } = {}) 
           <Chips>
             <Chip on={st.searchKind === "loras"} onClick={() => A.setSearch({ searchKind: "loras" })}>LoRAs</Chip>
             <Chip on={st.searchKind === "models"} onClick={() => A.setSearch({ searchKind: "models" })}>Checkpoints</Chip>
+            <Chip on={st.searchKind.startsWith("video")} onClick={() => A.setSearch({ searchKind: "video" })}>Video LoRAs</Chip>
           </Chips>
+          {st.searchKind.startsWith("video") && <Chips>
+            {([["video", "All video"], ["video5b", "Small (5B)"], ["video14b", "Big (14B)"]] as const).map(([id, l]) =>
+              <Chip key={id} on={st.searchKind === id} onClick={() => A.setSearch({ searchKind: id })}>{l}</Chip>)}
+          </Chips>}
           <CategoryChips selected={group} onSelect={setGroup} />
           <Btn full icon={st.searching ? undefined : Search} disabled={st.searching} onClick={() => A.search()}>{st.searching ? <Spinner /> : "Search"}</Btn>
-          <p className="small muted">Only what your server can run is listed (SDXL, Pony, Illustrious, SD 1.5, Wan 2.2 5B video LoRAs). Real people, characters, minors and non-consent themes are left out.</p>
+          <p className="small muted">Only what your server can run is listed (SDXL, Pony, Illustrious, SD 1.5, Wan 2.2 5B and 14B video LoRAs). Real people, characters, minors and non-consent themes are left out.</p>
         </Card>
         {st.searchError && <p className="body err">{st.searchError}</p>}
         {!st.searching && !st.searchResults.length && !st.searchError && <p className="small muted">Search to see results.</p>}
