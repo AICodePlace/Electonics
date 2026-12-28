@@ -344,7 +344,7 @@ def _is_file_source(src):
 
 # ---------------------------------------------------------------- engine
 # Changes when this file changes in a way the backend relies on (it updates an older VM in place).
-SERVER_VERSION = 14
+SERVER_VERSION = 15
 
 
 class Engine:
@@ -559,6 +559,10 @@ class Engine:
                         self.pipe.delete_adapters([adapter])
                     except Exception:
                         pass
+                    if self.arch in ("wan5b", "wan14b"):
+                        # A video model can hang on its next clip after a failed LoRA: load it fresh then.
+                        self.pipe = self.i2v = self.model = None
+                        self.loaded_loras = {}
                     gc.collect()
                     torch.cuda.empty_cache()
                     raise
