@@ -79,14 +79,24 @@ class RedditSession(private val context: Context) {
                 note("app", e)
             } catch (e: IOException) { lastError = e; delay(3000); return@repeat }
 
+            // old.reddit.com usually says why in its JSON (quarantined, private…).
+            try {
+                return getJson(Reddit.listingUrl("old.reddit.com", path, after, json = true))
+            } catch (e: HttpError) {
+                if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e; return@repeat }
+                note("old", e)
+            } catch (e: IOException) { notes += "old: ${e.message}" }
+
             // The hidden browser: the same as the page you can open in the app.
             try {
                 val (status, body) = web.request(www)
                 if (status == 200 && body.trimStart().startsWith("{")) return body
                 if (status == 429) { delay(30_000L * (attempt + 1)); lastError = HttpError(429, "slow down"); return@repeat }
                 val r = runCatching { JSONObject(body).optString("reason").takeIf { it.isNotEmpty() } }.getOrNull()
+                    ?: reasonFromPage(body)
                 note("browser", HttpError(status, if (status == 200) "a web page instead of data" else
-                    "HTTP $status" + (r?.let { " ($it)" } ?: "") + if (r == null) ": " + body.take(80).replace(Regex("\\s+"), " ") else "", r?.lowercase()))
+                    "HTTP $status" + (r?.let { " ($it)" } ?: "") + (Regex("<title[^>]*>([^<]*)</title>").find(body)?.groupValues?.get(1)
+                        ?.trim()?.takeIf { it.isNotEmpty() }?.let { " \u201c${it.take(80)}\u201d" } ?: ""), r?.lowercase()))
             } catch (e: Exception) {
                 notes += "browser: ${e.message ?: e.javaClass.simpleName}"
             }
@@ -105,6 +115,16 @@ class RedditSession(private val context: Context) {
         throw lastError ?: IOException("Reddit did not answer")
     }
 
+    /** Reddit's refusal pages are web pages: guess the reason from their words, and keep the title. */
+    private fun reasonFromPage(html: String): String? {
+        val t = html.lowercase()
+        return when {
+            "quarantine" in t -> "quarantined"
+            "private community" in t || "community is private" in t -> "private"
+            else -> null
+        }
+    }
+
     private fun getJson(url: String): String {
         val text = open(url, withCookies = true).readText()
         if (!text.trimStart().startsWith("{")) throw HttpError(403, "Reddit sent a web page instead of data")
@@ -115,24 +135,28 @@ class RedditSession(private val context: Context) {
      * Accepts a quarantined community's warning for this account, as pressing its OK button on the site does.
      * Tries the API host with the session token, then www.reddit.com with the cookies and the account's modhash.
      */
-    suspend fun quarantineOptIn(community: String): Boolean {
+    suspend fun quarantineOptIn(community: String): Pair<Boolean, String> {
         val form = "sr_name=" + java.net.URLEncoder.encode(community, "UTF-8") + "&accept=true"
+        val notes = mutableListOf<String>()
         cookie("token_v2")?.let { token ->
-            if (runCatching { open("https://oauth.reddit.com/api/quarantine_optin", bearer = token, post = form).close() }.isSuccess) return true
-        }
+            runCatching { open("https://oauth.reddit.com/api/quarantine_optin", bearer = token, post = form).close() }
+                .onSuccess { return true to "accepted (API)" }.onFailure { notes += "API: ${it.message}" }
+        } ?: run { notes += "API: no session token" }
         val modhash = runCatching {
             JSONObject(getJson("https://www.reddit.com/api/me.json")).optJSONObject("data")?.optString("modhash")
         }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: runCatching { JSONObject(web.request("https://www.reddit.com/api/me.json").second).optJSONObject("data")?.optString("modhash") }
                 .getOrNull()?.takeIf { it.isNotEmpty() }
-            ?: return false
-        if (runCatching {
+            ?: return false to (notes + "no modhash from /api/me").joinToString("; ")
+        runCatching {
             open("https://www.reddit.com/api/quarantine_optin", withCookies = true, post = "$form&uh=$modhash",
                 extra = mapOf("X-Modhash" to modhash)).close()
-        }.isSuccess) return true
-        return runCatching {
-            web.request("https://www.reddit.com/api/quarantine_optin", post = "$form&uh=$modhash", headers = mapOf("X-Modhash" to modhash)).first in 200..299
-        }.getOrDefault(false)
+        }.onSuccess { return true to "accepted (www)" }.onFailure { notes += "www: ${it.message}" }
+        runCatching {
+            web.request("https://www.reddit.com/api/quarantine_optin", post = "$form&uh=$modhash", headers = mapOf("X-Modhash" to modhash))
+        }.onSuccess { (status, _) -> if (status in 200..299) return true to "accepted (browser)"; notes += "browser: HTTP $status" }
+            .onFailure { notes += "browser: ${it.message}" }
+        return false to notes.joinToString("; ")
     }
 
     /** Where a short share link leads: follows the redirects, whatever the last page answers. */

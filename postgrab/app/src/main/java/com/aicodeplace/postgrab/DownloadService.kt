@@ -125,10 +125,13 @@ class DownloadService : Service() {
                 try {
                     download(session, redgifs, source, options)
                 } catch (e: HttpError) {
-                    // Quarantined: accept its warning for the account (the OK button on the site) and try once more.
-                    if (e.reason != "quarantined" || !source.community) throw e
-                    Jobs.log("$id is quarantined: accepting Reddit's warning for your account…")
-                    if (!session.quarantineOptIn(source.name)) throw e
+                    // Quarantined, or refused without a reason: accept the warning for the account
+                    // (the OK button on the site) and try once more.
+                    if (!source.community || e.code != 403 || (e.reason != null && e.reason != "quarantined")) throw e
+                    Jobs.log("$id refused: accepting Reddit's quarantine warning for your account…")
+                    val (ok, how) = session.quarantineOptIn(source.name)
+                    Jobs.log("$id: ${if (ok) "warning accepted, trying again" else "could not accept the warning: $how"}")
+                    if (!ok) throw e
                     download(session, redgifs, source, options)
                 }
             } catch (e: CancellationException) {
