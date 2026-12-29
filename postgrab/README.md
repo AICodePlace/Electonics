@@ -15,17 +15,21 @@ on the phone and open it to install. GitHub Actions builds it on every change.
 2. **NSFW profiles** need *Show mature content* on in your Reddit account. If it is off, PostGrab says so and
    opens Reddit's settings for you.
 3. **Download.** Pick *User* or *Community* and type the name (`name`, `u/name`, `r/name` or a link; typing `r/` or
-   `u/` picks the switch for you). Choose pictures, videos and GIFs, and tap *Download*. It keeps going in the
+   `u/` picks the switch for you). Tick *Photos*, *Videos* (GIFs count as videos) or both, and tap *Download*. It keeps going in the
    background with a progress notification; *Stop* is in the app and in the notification.
 4. **Or share from the Reddit app.** Tap *Share* on a profile, a community or a post, then pick PostGrab. For a post,
    PostGrab looks up who posted it and offers *Download u/<author>* and *Download r/<community>*. Reddit's short
    share links work too.
-5. **Gallery tab.** One card per user or community, with a sample picture. Tap one to see all its files, and tap a
-   file for full screen: swipe between files, pinch to zoom pictures (double-tap to reset), videos play with controls.
+5. **Gallery tab.** Each user or community has a *Photos* card and a *Videos* card, each with a sample. Tap one to
+   see all its files, and tap a file for full screen: swipe between files, pinch to zoom pictures (double-tap to reset), videos play with controls.
 
-Files are saved in **Download/PostGrab/<username>/** and **Download/PostGrab/r/<community>/**, named
-`2026-12-29_<postid>_<n>_<title>.jpg`, so they sort by date. Under *Downloaded*, **Get new** fetches only posts since
-last time, and **Scan all** reads everything again and fills any gaps.
+Files are saved in **Download/PostGrab/<username>/** and **Download/PostGrab/r/<community>/**, in a **Photos** and a
+**Videos** folder, named `2026-12-29_<postid>_<n>_<title>.jpg`, so they sort by date.
+
+Everything you download stays under *Downloaded*, with what you chose for it. Tick *Photos* or *Videos* there to change
+it: turn on *Videos* for a user you took only photos from, tap **Get new**, and PostGrab reads all their posts once to
+fetch the videos (after that, *Get new* is quick again). **Get new** fetches only posts since last time, and
+**Scan all** reads everything again and fills any gaps.
 
 ## What it gets
 

@@ -152,7 +152,6 @@ class MainActivity : ComponentActivity() {
         var name by remember { mutableStateOf("") }
         var images by remember { mutableStateOf(true) }
         var videos by remember { mutableStateOf(true) }
-        var gifs by remember { mutableStateOf(true) }
         var deep by remember { mutableStateOf(true) }
         var community by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf<String?>(null) }
@@ -178,7 +177,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
         fun start(source: Source, full: Boolean) {
-            DownloadService.enqueue(this, source, Options(images, videos, gifs, deep, full))
+            DownloadService.enqueue(this, source, Options(images, videos, deep, full))
         }
         fun startTyped() {
             Source.parse(name, community)?.let { start(it, full = true); name = "" }
@@ -248,16 +247,15 @@ class MainActivity : ComponentActivity() {
                     supportingText = { error?.let { Text(it) } },
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Check("Pictures", images) { images = it }
-                    Check("Videos", videos) { videos = it }
-                    Check("GIFs", gifs) { gifs = it }
+                    Check("Photos", images) { images = it }
+                    Check("Videos (and GIFs)", videos) { videos = it }
                 }
                 Check("Deep scan (finds posts past Reddit's ~1,000 limit; slower)", deep) { deep = it }
                 Button(
                     onClick = { startTyped() },
-                    enabled = name.isNotBlank(),
+                    enabled = name.isNotBlank() && (images || videos),
                 ) { Text("Download") }
-                Text("Saved in Download/PostGrab/<username> or Download/PostGrab/r/<community>. " +
+                Text("Saved in Download/PostGrab/<username> or r/<community>, in Photos and Videos folders. " +
                     "Tip: in the Reddit app, tap Share on a profile, community or post and pick PostGrab.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -276,17 +274,31 @@ class MainActivity : ComponentActivity() {
 
             if (users.isNotEmpty()) Section("Downloaded") {
                 users.forEach { u ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(u.id, fontWeight = FontWeight.Medium)
-                            Text("${u.files} files · " + DateUtils.getRelativeTimeSpanString(u.lastRun), fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Text(u.id, fontWeight = FontWeight.Medium)
+                        Text("${u.files} files · " + DateUtils.getRelativeTimeSpanString(u.lastRun), fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            FilterChip(u.photos, onClick = {
+                                UserIndex.setWanted(this@MainActivity, u.id, !u.photos, u.videos); users = UserIndex.all(this@MainActivity)
+                            }, label = { Text("Photos") })
+                            FilterChip(u.videos, onClick = {
+                                UserIndex.setWanted(this@MainActivity, u.id, u.photos, !u.videos); users = UserIndex.all(this@MainActivity)
+                            }, label = { Text("Videos") })
                         }
-                        TextButton(onClick = { start(Source.fromId(u.id), full = false) }) { Text("Get new") }
-                        TextButton(onClick = { start(Source.fromId(u.id), full = true) }) { Text("Scan all") }
+                        if (u.missing.isNotEmpty()) Text("${u.missing.joinToString(" and ").replaceFirstChar { it.uppercase() }} not downloaded yet: " +
+                            "Get new reads all posts once to fetch them.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        Row {
+                            val opts = { full: Boolean -> Options(u.photos, u.videos, deep, full) }
+                            TextButton(enabled = u.photos || u.videos,
+                                onClick = { DownloadService.enqueue(this@MainActivity, Source.fromId(u.id), opts(false)) }) { Text("Get new") }
+                            TextButton(enabled = u.photos || u.videos,
+                                onClick = { DownloadService.enqueue(this@MainActivity, Source.fromId(u.id), opts(true)) }) { Text("Scan all") }
+                        }
                     }
                 }
-                Text("Get new: only posts since the last time. Scan all: read everything again and fill any gaps.",
+                Text("Tick Photos or Videos to change what is downloaded for each. Get new: only posts since the last time. " +
+                    "Scan all: read everything again and fill any gaps.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 

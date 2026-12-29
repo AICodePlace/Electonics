@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
@@ -62,15 +63,19 @@ import kotlinx.coroutines.withContext
 
 data class GalleryItem(val uri: Uri, val name: String, val user: String, val video: Boolean)
 
-data class GalleryUser(val user: String, val items: List<GalleryItem>) {
-    /** The newest picture, or the newest video's frame if there are no pictures. */
-    val cover get() = items.firstOrNull { !it.video } ?: items.first()
+/** One card: a user's or community's photos, or their videos, newest first. */
+data class GalleryAlbum(val user: String, val videos: Boolean, val items: List<GalleryItem>) {
+    val key get() = "$user|$videos"
+    val cover get() = items.first()
 }
 
-/** Everything in Download/PostGrab/<user>/, newest first (file names start with the post's date). */
+/**
+ * Everything in Download/PostGrab/<user>/ and r/<community>/: files in Photos/ go on the photos card and
+ * files in Videos/ on the videos card (files saved by older versions, straight in the folder, go by type).
+ */
 object GalleryStore {
-    fun load(context: Context): List<GalleryUser> {
-        val items = mutableListOf<GalleryItem>()
+    fun load(context: Context): List<GalleryAlbum> {
+        val items = mutableListOf<Pair<GalleryItem, Boolean>>()
         for ((collection, video) in listOf(
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI to false,
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI to true,
@@ -81,16 +86,24 @@ object GalleryStore {
                 "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("Download/PostGrab/%"), null,
             )?.use { c ->
                 while (c.moveToNext()) {
-                    // ".../PostGrab/<user>/" or ".../PostGrab/r/<community>/" → "u/<user>" or "r/<community>"
-                    val rel = c.getString(2).trimEnd('/').substringAfter("PostGrab/")
+                    var rel = c.getString(2).trimEnd('/').substringAfter("PostGrab/")
+                    var onVideos = video
+                    when {
+                        rel.endsWith("/Photos") -> { rel = rel.removeSuffix("/Photos"); onVideos = false }
+                        rel.endsWith("/Videos") -> { rel = rel.removeSuffix("/Videos"); onVideos = true }
+                    }
                     val user = if (rel.startsWith("r/")) rel else "u/$rel"
-                    items += GalleryItem(ContentUris.withAppendedId(collection, c.getLong(0)), c.getString(1), user, video)
+                    items += GalleryItem(ContentUris.withAppendedId(collection, c.getLong(0)), c.getString(1), user, video) to onVideos
                 }
             }
         }
-        return items.groupBy { it.user.lowercase() }
-            .map { (_, list) -> GalleryUser(list.first().user, list.sortedByDescending { it.name }) }
-            .sortedByDescending { it.items.first().name }
+        // Users and communities with the newest download first; photos card before videos card.
+        return items.groupBy { it.first.user.lowercase() }.values
+            .sortedByDescending { list -> list.maxOf { it.first.name } }
+            .flatMap { list ->
+                list.groupBy { it.second }.toSortedMap()
+                    .map { (v, l) -> GalleryAlbum(list.first().first.user, v, l.map { it.first }.sortedByDescending { it.name }) }
+            }
     }
 }
 
@@ -114,47 +127,53 @@ private fun Thumb(item: GalleryItem, modifier: Modifier) {
     }
 }
 
-/** The Gallery tab: a card per user; tap one for all of that user's media; tap a file to view it. */
+/** The Gallery tab: a photos card and a videos card per user or community; tap one for all of it; tap a file to view it. */
 @Composable
 fun GalleryTab(refreshKey: Any) {
     val context = LocalContext.current
-    var openUser by remember { mutableStateOf<String?>(null) }
+    var openKey by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<Int?>(null) }
-    val users by produceState<List<GalleryUser>?>(null, refreshKey, openUser) {
+    val albums by produceState<List<GalleryAlbum>?>(null, refreshKey, openKey) {
         value = withContext(Dispatchers.IO) { GalleryStore.load(context) }
     }
-    val list = users ?: run { Text("Loading…", Modifier.padding(16.dp)); return }
-    val user = list.firstOrNull { it.user == openUser }
+    val list = albums ?: run { Text("Loading…", Modifier.padding(16.dp)); return }
+    val album = list.firstOrNull { it.key == openKey }
 
     when {
-        user != null && viewer != null -> {
+        album != null && viewer != null -> {
             BackHandler { viewer = null }
-            Viewer(user.items, viewer!!)
+            Viewer(album.items, viewer!!)
         }
-        user != null -> {
-            BackHandler { openUser = null }
+        album != null -> {
+            BackHandler { openKey = null }
             Column {
-                Text("‹  ${user.user} · ${user.items.size} files", fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
-                    modifier = Modifier.fillMaxWidth().clickable { openUser = null }.padding(16.dp))
+                Text("‹  ${album.user} · ${album.items.size} ${if (album.videos) "videos" else "photos"}",
+                    fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
+                    modifier = Modifier.fillMaxWidth().clickable { openKey = null }.padding(16.dp))
                 LazyVerticalGrid(GridCells.Adaptive(110.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    itemsIndexed(user.items, key = { _, it -> it.uri.toString() }) { i, item ->
+                    itemsIndexed(album.items, key = { _, it -> it.uri.toString() }) { i, item ->
                         Thumb(item, Modifier.aspectRatio(1f).clickable { viewer = i })
                     }
                 }
             }
         }
-        list.isEmpty() -> Text("Nothing downloaded yet. Download a user and their pictures and videos show up here.",
+        list.isEmpty() -> Text("Nothing downloaded yet. Download a user or community and their photos and videos show up here.",
             Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        else -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.padding(horizontal = 12.dp),
+        else -> LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(list, key = { it.user }) { u ->
-                Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { openUser = u.user }) {
-                    Thumb(u.cover, Modifier.fillMaxWidth().aspectRatio(1f))
-                    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                        Text(u.user, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val v = u.items.count { it.video }
-                        Text("${u.items.size - v} photos · $v videos", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            list.groupBy { it.user }.forEach { (user, cards) ->
+                item(key = "head|$user", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(user, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 10.dp))
+                }
+                items(cards, key = { it.key }) { a ->
+                    Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { openKey = a.key }) {
+                        Thumb(a.cover, Modifier.fillMaxWidth().aspectRatio(1f))
+                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
+                            Text(if (a.videos) "▶  Videos" else "▣  Photos", fontWeight = FontWeight.SemiBold)
+                            Text("${a.items.size} files", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

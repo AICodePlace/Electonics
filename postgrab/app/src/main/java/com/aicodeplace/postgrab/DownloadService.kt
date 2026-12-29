@@ -36,8 +36,11 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
-/** [full]: read every listing (the first time, or "Scan everything"); otherwise only new posts. */
-data class Options(val images: Boolean = true, val videos: Boolean = true, val gifs: Boolean = true,
+/**
+ * [images]: photos; [videos]: videos and GIFs. [full]: read every listing (the first time, or "Scan all");
+ * otherwise only new posts.
+ */
+data class Options(val images: Boolean = true, val videos: Boolean = true,
                    val deep: Boolean = true, val full: Boolean = true)
 
 data class Progress(
@@ -154,7 +157,8 @@ class DownloadService : Service() {
                 for (item in work) {
                     push(current = item.fileName())
                     try {
-                        fetch(session, redgifs, source.folder, item) { bytes.addAndGet(it.toLong()) }
+                        val sub = source.folder + if (item.kind == Kind.IMAGE) "/Photos" else "/Videos"
+                        fetch(session, redgifs, sub, item) { bytes.addAndGet(it.toLong()) }
                         index.add(item.key)
                         if (saved.incrementAndGet() % 20 == 0) index.save()
                     } catch (e: CancellationException) {
@@ -170,7 +174,11 @@ class DownloadService : Service() {
 
         val seen = HashSet<String>()
         val skipped = HashMap<String, Int>()
-        val update = !o.full && index.lastRun > 0
+        index.photos = o.images
+        index.videos = o.videos
+        // A kind never fetched before (videos turned on later) needs every post read once.
+        val update = !o.full && index.lastRun > 0 && index.missing.isEmpty()
+        if (!o.full && !update && index.lastRun > 0) Jobs.log("${source.id}: reading all posts once to fetch ${index.missing.joinToString(" and ")}")
         val paths = if (update) Reddit.listingPaths(source, false) else Reddit.listingPaths(source, o.deep)
         try {
             for ((i, path) in paths.withIndex()) {
@@ -183,7 +191,7 @@ class DownloadService : Service() {
                         posts.incrementAndGet()
                         post.skipped?.let { skipped.merge(it.substringBefore(" to "), 1, Int::plus) }
                         for (item in post.media) {
-                            val wanted = when (item.kind) { Kind.IMAGE -> o.images; Kind.VIDEO -> o.videos; Kind.GIF -> o.gifs }
+                            val wanted = if (item.kind == Kind.IMAGE) o.images else o.videos
                             if (!wanted) continue
                             found.incrementAndGet()
                             if (item.key in index.done) had.incrementAndGet() else work.send(item)
@@ -200,6 +208,7 @@ class DownloadService : Service() {
             work.close()
             push(phase = "Downloading")
             workers.forEach { it.join() }
+            if (!update) index.scanned += index.wanted // every post read: "Get new" can stop early next time
         } finally {
             work.close()
             index.lastRun = System.currentTimeMillis()

@@ -21,6 +21,15 @@ class UserIndex(context: Context, val source: Source) {
     val done: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet() // read while workers add
     var files = 0
     var lastRun = 0L
+    /** What you chose to download for this user or community; you can change it later in the list. */
+    var photos = true
+    var videos = true
+    /** The kinds ("photos", "videos") whose posts have all been read once: "Get new" can stop early for those. */
+    val scanned = mutableSetOf<String>()
+
+    /** Kinds chosen but never fully read: "Get new" has to read everything once to fetch them. */
+    val missing get() = wanted - scanned
+    val wanted get() = listOfNotNull("photos".takeIf { photos }, "videos".takeIf { videos }).toSet()
 
     init {
         if (file.exists()) runCatching {
@@ -28,6 +37,12 @@ class UserIndex(context: Context, val source: Source) {
             o.optJSONArray("done")?.let { a -> for (i in 0 until a.length()) done += a.getString(i) }
             files = o.optInt("files", done.size)
             lastRun = o.optLong("lastRun")
+            photos = o.optBoolean("photos", true)
+            videos = o.optBoolean("videos", true)
+            val s = o.optJSONArray("scanned")
+            // Saved before this was kept: those runs downloaded everything.
+            if (s == null) { if (lastRun > 0) scanned += listOf("photos", "videos") }
+            else for (i in 0 until s.length()) scanned += s.getString(i)
         }
     }
 
@@ -37,29 +52,38 @@ class UserIndex(context: Context, val source: Source) {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeText(JSONObject().put("id", source.id).put("user", source.name).put("files", files).put("lastRun", lastRun)
+            .put("photos", photos).put("videos", videos).put("scanned", JSONArray(scanned.toList()))
             .put("done", JSONArray(done.toList())).toString())
         tmp.renameTo(file)
     }
 
     companion object {
         /** [id] is "u/name" or "r/name". */
-        data class Summary(val id: String, val files: Int, val lastRun: Long)
+        data class Summary(val id: String, val files: Int, val lastRun: Long, val photos: Boolean, val videos: Boolean,
+                           val missing: Set<String>)
 
         fun all(context: Context): List<Summary> =
             listOf("users", "subs").flatMap { dir ->
                 File(context.filesDir, dir).listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
                     runCatching {
                         val o = JSONObject(f.readText())
-                        Summary(o.optString("id").ifEmpty { "u/" + o.getString("user") }, o.optInt("files"), o.optLong("lastRun"))
+                        val id = o.optString("id").ifEmpty { "u/" + o.getString("user") }
+                        val i = UserIndex(context, Source.fromId(id))
+                        Summary(id, i.files, i.lastRun, i.photos, i.videos, i.missing)
                     }.getOrNull()
                 }
             }.sortedByDescending { it.lastRun }
+
+        /** Changes what to download for [id] next time. */
+        fun setWanted(context: Context, id: String, photos: Boolean, videos: Boolean) {
+            UserIndex(context, Source.fromId(id)).apply { this.photos = photos; this.videos = videos; save() }
+        }
     }
 }
 
-/** Puts finished files in Download/PostGrab/<user>/, where the gallery and file apps see them. */
+/** Puts finished files in Download/PostGrab/<user>/Photos or /Videos, where the gallery and file apps see them. */
 object Saver {
-    /** [sub]: a user's name, or r/<community>. */
+    /** [sub]: a user's name or r/<community>, then /Photos or /Videos. */
     fun folder(sub: String) = "${Environment.DIRECTORY_DOWNLOADS}/PostGrab/$sub"
 
     fun save(context: Context, sub: String, name: String, src: File) {
