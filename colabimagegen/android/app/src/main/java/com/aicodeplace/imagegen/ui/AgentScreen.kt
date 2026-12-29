@@ -250,8 +250,8 @@ internal fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String
     var video by remember { mutableStateOf(fixedVideo ?: false) }
     val begin = start?.takeIf { it.video == video && it.model in modelsFor(video) }
     var model by remember { mutableStateOf(begin?.model ?: modelsFor(video).firstOrNull() ?: "") }
-    var picked by remember { mutableStateOf(begin?.loras?.map { it.name to it.weight } ?: listOf()) }
-    var words by remember { mutableStateOf(begin?.loras?.associate { it.name to it.keywords } ?: mapOf()) }  // LoRA -> the keywords ticked
+    var picked by remember { mutableStateOf<List<Pair<String, Double>>>(begin?.loras?.map { it.name to it.weight } ?: listOf()) }
+    var words by remember { mutableStateOf<Map<String, List<String>>>(begin?.loras?.associate { it.name to it.keywords } ?: mapOf()) }  // LoRA -> the keywords ticked
     val models = modelsFor(video)
     val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, mode) else emptyList()
     var q by remember { mutableStateOf("") }
