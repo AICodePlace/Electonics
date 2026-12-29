@@ -4,8 +4,8 @@
   "version": "5.0.1",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node initiate && vite",
+    "build": "node initiate && tsc --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
