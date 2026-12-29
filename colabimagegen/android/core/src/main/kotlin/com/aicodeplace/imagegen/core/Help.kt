@@ -34,6 +34,8 @@ val HELP: Map<String, HelpTopic> = mapOf(
     "PROMPT_AI" to HelpTopic("Prompt AI", listOf(
         "Write an idea in your own words: Prompt AI picks the model and LoRAs and writes the prompt, then sends it to Create or Video.",
         "Simple: one prompt. Complex: plans up to 30 different prompts from one idea and makes them all. Story: turns your words into a story plan.",
+        "Complex, LoRAs auto or manual: auto lets the AI pick the model and LoRAs that fit your idea; manual uses the model and LoRAs you pick with + (and the keywords you tick) in every prompt.",
+        "Add to Workflow (on a prompt, or Add all): each prompt becomes its own Workflow set, made as it is. Write more ideas, or pick other models and LoRAs, add those too, then run them all from the Workflow tab.",
         "It follows the current mode's rules (GPU, Manage, Rules & keywords). It needs the GPU to be on.",
     )),
     "AGENT" to HelpTopic("Agent", listOf(

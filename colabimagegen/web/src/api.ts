@@ -206,6 +206,13 @@ function parseResult(o: any): PromptResult {
 
 /** The Complex tab's job: variations of an idea, each written into a full prompt (shown as they come). */
 export interface PlanItem extends PromptResult { idea: string }
+/** Complex, manual: the model and LoRAs the owner picked with + (words: the keywords they ticked). */
+export interface CxPick { video: boolean; model: string; loras: { name: string; weight: number; words: string[] }[] }
+/** A finished prompt as its own Workflow set (made as it is, count times). */
+export const resultToSet = (r: PromptResult, count = 1): WfImage => ({
+  album: "", model: r.model, loras: r.loras.map(([name, weight]) => ({ name, weight })), count, kind: r.target === "video" ? "video" : "image",
+  shape: ["portrait", "landscape", "square"].includes(r.shape) ? r.shape : "portrait", prompt: r.prompt,
+  seconds: Math.max(2, Math.min(5, Math.floor(r.seconds ?? 3))), exact: true, negative: r.negativePrompt ?? "" });
 export interface Plan { id: string; status: string; count: number; variations: string[]; items: PlanItem[]; errors: number; progress: string; error: string | null }
 export const planRunning = (p: Plan | null) => !!p && (p.status === "planning" || p.status === "writing");
 const parsePlan = (o: any): Plan => ({ id: o.id ?? "", status: o.status ?? "", count: num(o.count, 1), variations: strings(o.variations),
@@ -605,8 +612,10 @@ export class ApiClient {
   startBatch = async (ideas: string[], mode: string, model: string | null, count: number, label: boolean, video = false, seconds: number | null = null) =>
     parseBatch(await this.request("POST", "/api/batch", { ideas, mode, count, label, target: video ? "video" : "image",
       ...(video && seconds ? { seconds } : {}), ...(model ? { model } : {}) }));
-  startPlan = async (idea: string, target: string, count: number, model: string | null, mode: string) =>
-    parsePlan(await this.request("POST", "/api/promptai/plan", { idea, target, count, mode, ...(model ? { model } : {}) }));
+  /** pick: the owner's model and LoRAs (manual); none: Prompt AI picks the LoRAs that fit the idea (auto). */
+  startPlan = async (idea: string, target: string, count: number, model: string | null, mode: string, pick: CxPick | null = null) =>
+    parsePlan(await this.request("POST", "/api/promptai/plan", { idea, target, count, mode, ...(model ? { model } : {}),
+      ...(pick ? { pick: { model: pick.model, loras: pick.loras.map((l) => ({ name: l.name, weight: l.weight, keywords: l.words })) } } : {}) }));
   plan = async (id: string) => parsePlan(await this.request("GET", `/api/promptai/plan/${enc(id)}`));
   cancelPlan = async (id: string) => parsePlan(await this.request("POST", `/api/promptai/plan/${enc(id)}/cancel`, {}));
   /** Runs finished prompts through Multi (each made count times; videos once). */
@@ -660,6 +669,8 @@ export class ApiClient {
   deletePreset = async (id: string) => this.request("DELETE", `/api/presets/${enc(id)}`);
   workflowDraft = async (): Promise<WfDraft> => parseDraft(await this.request("GET", "/api/workflow/draft"));
   saveWorkflowDraft = async (d: WfDraft): Promise<void> => { await this.request("PUT", "/api/workflow/draft", d); };
+  /** Puts sets at the end of the Workflow tab's list; returns how many. */
+  addWorkflowSets = async (sets: WfImage[]): Promise<number> => (await this.request("POST", "/api/workflow/draft/sets", { sets })).added ?? 0;
   startWorkflow = async (body: unknown): Promise<WfRun> => this.request("POST", "/api/workflow", body);
   workflows = async (): Promise<WfRun[]> => (await this.request("GET", "/api/workflow")).workflows ?? [];
   savedWorkflows = async (): Promise<WfSaved[]> => ((await this.request("GET", "/api/workflow/saved")).saved ?? [])
@@ -721,7 +732,9 @@ export class ApiClient {
 /** keywords: the LoRA keywords to put in every prompt of the set (empty: Prompt AI picks). */
 export interface WfImage { album: string; model: string; loras: { name: string; weight: number; keywords?: string[] }[]; count: number; shape: string; prompt: string;
   /** image: pictures; video: clips (seconds long). */
-  kind: "image" | "video"; seconds: number }
+  kind: "image" | "video"; seconds: number;
+  /** A finished prompt (from Prompt AI → Complex): each picture is made from it as it is, not rewritten. */
+  exact?: boolean; negative?: string }
 export interface WfDraft { stories: string; images: WfImage[]; stories_on: boolean; images_on: boolean; auto_gpu: boolean;
   /** After each story: make its cover / its pictures. */
   story_cover: boolean; story_pictures: boolean }
@@ -742,6 +755,7 @@ const parseDraft = (o: any): WfDraft => ({
     shape: ["portrait", "landscape", "square"].includes(x.shape) ? x.shape : "portrait", prompt: String(x.prompt ?? ""),
     kind: x.kind === "video" ? "video" : "image", seconds: Math.max(2, Math.min(5, +x.seconds || 3)),
     loras: (Array.isArray(x.loras) ? x.loras : []).map((l: any) => ({ name: String(l?.name ?? ""), weight: +l?.weight || 0.8, keywords: strings(l?.keywords) })).filter((l: any) => l.name),
+    ...(x.exact ? { exact: true, negative: String(x.negative ?? "") } : {}),
   })),
 });
 

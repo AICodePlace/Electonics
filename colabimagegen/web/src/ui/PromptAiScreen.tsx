@@ -1,10 +1,11 @@
 import { noStories } from "../api";
-import { useEffect } from "react";
-import { BookOpen, Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, PenLine, Play, RefreshCw, Sparkles, Settings, Square, Wand2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BookOpen, Check, Copy, Eraser, Film, Image as ImageIcon, Lightbulb, ListPlus, PenLine, Play, Plus, RefreshCw, Sparkles, Settings, Square, Wand2, X } from "lucide-react";
 import { useApp, A, currentPromptModel, say } from "../store";
 import { isReady, planRunning } from "../api";
 import { Btn, Card, Chip, Chips, Field, GpuNeeded, IconBtn, Progress, Slider, Switch, llmStateText } from "./common";
 import { cap } from "./CreateScreen";
+import { PickDialog } from "./AgentScreen";
 
 /** Prompt AI: describe an idea, get a finished prompt with the right model and LoRAs, sent to Create or Video. */
 export function PromptAiScreen() {
@@ -51,12 +52,29 @@ function ComplexPrompt() {
   }, [batchOn]);
   const made = batch ? batch.items.filter((i) => i.status === "done").length : 0;
   const total = st.plan?.count ?? 0;
+  const [picking, setPicking] = useState(false);
+  const pick = st.cxPick && st.cxPick.video === video ? st.cxPick : null;
   return <>
     <TargetSwitch />
+    <Switch on={st.cxAuto} onChange={(v) => A.updateCx({ cxAuto: v })} label={st.cxAuto ? "LoRAs: auto" : "LoRAs: manual"}
+      hint={st.cxAuto ? "The AI picks the model and the LoRAs that fit your idea. Turn off to pick them yourself."
+        : "Your model and LoRAs go in every prompt. Turn on to let the AI pick them from your idea."} />
+    {!st.cxAuto && <div className="row nowrap">
+      <div className="grow" style={{ minWidth: 0 }}>
+        {pick ? <>
+          <div className="body ellipsis">Model: {pick.model}</div>
+          <div className="small muted ellipsis">{pick.loras.length ? pick.loras.map((l) => `${l.name} ${l.weight}${l.words.length ? ` (${l.words.join(", ")})` : ""}`).join(", ") : "No LoRA"}</div>
+        </> : <span className="small muted">Pick a {video ? "video" : "picture"} model and LoRAs with +.</span>}
+      </div>
+      <IconBtn icon={Plus} label="Pick model and LoRAs" onClick={() => setPicking(true)} />
+      {pick && <IconBtn icon={X} label="Clear the pick" onClick={() => A.updateCx({ cxPick: null })} />}
+    </div>}
+    {picking && <PickDialog kind={video ? "video" : "image"} start={pick} onClose={() => setPicking(false)}
+      onPick={(p) => { A.updateCx({ cxPick: p }); setPicking(false); }} />}
     <Field label="Your idea" rows={5} value={st.cxIdea} onChange={(v) => A.updateCx({ cxIdea: v })}
       placeholder={video ? "a woman in a summer dress on a beach at sunset, different moves and camera angles"
         : "deskate2 in underwear of different colours, in bed, living room and kitchen, relaxed poses"}
-      hint="Name a LoRA (e.g. deskate2) or a model to use it in every prompt. Say what should change between them." />
+      hint={st.cxAuto ? "Name a LoRA (e.g. deskate2) or a model to use it in every prompt. Say what should change between them." : "Say what should change between them."} />
     <Switch on={st.cxMulti} onChange={(v) => A.updateCx({ cxMulti: v })} label="Multiple prompts"
       hint="The AI plans different variations of the idea, then writes each one with the model and LoRAs that fit." />
     {st.cxMulti && <div className="row nowrap">
@@ -66,7 +84,7 @@ function ComplexPrompt() {
     </div>}
     {running
       ? <Btn big full kind="outlined" icon={Square} onClick={() => A.cancelPlan()}>Stop writing</Btn>
-      : <Btn big full icon={Wand2} disabled={!ready || !st.cxIdea.trim()} onClick={() => A.writePlan()}>
+      : <Btn big full icon={Wand2} disabled={!ready || !st.cxIdea.trim() || (!st.cxAuto && !pick)} onClick={() => A.writePlan()}>
           {st.cxMulti ? `Write ${st.cxCount} prompts` : "Write the prompt"}</Btn>}
     {running && <>
       <p className="body">{cap(st.plan!.progress || (st.plan!.status === "planning" ? "planning the variations" : "writing"))}</p>
@@ -88,6 +106,7 @@ function ComplexPrompt() {
             : <p className="small">No LoRA needed.</p>}
           <div className="row even">
             <Btn kind="outlined" icon={Check} onClick={() => A.applyPrompt(r, true)}>Use in {r.target === "video" ? "Video" : "Create"}</Btn>
+            <Btn kind="outlined" icon={ListPlus} disabled={st.actionBusy} onClick={() => A.planToWorkflow([r])}>Add to Workflow</Btn>
             <Btn kind="outlined" icon={Copy} onClick={() => { navigator.clipboard?.writeText(r.prompt); say("Copied"); }}>Copy</Btn>
           </div>
         </Card>
@@ -99,6 +118,9 @@ function ComplexPrompt() {
         </div>}
         <Btn big full icon={Play} disabled={!ready || st.actionBusy || batchOn} onClick={() => A.runPlan()}>
           {items.length === 1 ? "Make it" : `Make all ${items.length}`}</Btn>
+        <Btn full kind="outlined" icon={ListPlus} disabled={st.actionBusy} onClick={() => A.planToWorkflow(items)}>
+          {items.length === 1 ? "Add it to the Workflow" : `Add all ${items.length} to the Workflow`}</Btn>
+        <p className="small muted">Each prompt becomes its own Workflow set, made as it is{items[0].target !== "video" ? ", with the pictures-of-each number above" : ""}. Add more ideas, models or LoRAs the same way, then run them on the Workflow tab.</p>
         {batch && <p className="small muted">{batchOn ? `Making: ${made} of ${batch.items.length} done. It goes on with the page closed; everything lands in the gallery.`
           : `Finished: ${made} of ${batch.items.length} made${batch.items.some((x) => x.status === "error") ? ` (${batch.items.filter((x) => x.status === "error").length} failed)` : ""}.`}</p>}
       </Card>}

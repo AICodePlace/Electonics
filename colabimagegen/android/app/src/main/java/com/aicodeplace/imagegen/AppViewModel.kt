@@ -1533,6 +1533,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var cxPer by mutableStateOf(prefs.getInt("cx_per", 1))
         private set
+    /** Complex: true, the AI picks the model and LoRAs that fit the idea; false, the owner's pick ([cxPick]) is used. */
+    var cxAuto by mutableStateOf(prefs.getBoolean("cx_auto", true))
+        private set
+    var cxPick by mutableStateOf(com.aicodeplace.imagegen.core.CxPick.load(prefs.getString("cx_pick", null)))
+        private set
+    fun updateCxPick(auto: Boolean = cxAuto, pick: com.aicodeplace.imagegen.core.CxPick? = cxPick) {
+        cxAuto = auto; cxPick = pick
+        prefs.edit().putBoolean("cx_auto", auto).putString("cx_pick", pick?.save()).apply()
+    }
     var plan by mutableStateOf<com.aicodeplace.imagegen.core.Plan?>(null)
         private set
     var planItems by mutableStateOf(com.aicodeplace.imagegen.core.PlanItem.listFromJson(prefs.getString("cx_items", null)))
@@ -1555,9 +1564,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (plan?.isRunning == true) return
         val m = currentPromptModel ?: return say("There is no prompt model on the server.")
         val count = if (cxMulti) cxCount.coerceIn(2, 30) else 1
+        val pick = if (cxAuto) null else cxPick
+        if (!cxAuto && (pick == null || pick.video != (aiTarget == "video")))
+            return say("Manual: pick ${if (aiTarget == "video") "a video" else "a picture"} model and LoRAs with + first.")
         viewModelScope.launch {
             try {
-                var p = call { it.startPlan(cxIdea, aiTarget, count, m.name, mode) }
+                var p = call { it.startPlan(cxIdea, aiTarget, count, m.name, mode, pick) }
                 plan = p; storePlanItems(emptyList()); planBatch = null
                 if (count > 1) watch(WatchItem("plan", p.id, "Writing $count prompts"))
                 while (p.isRunning) {
@@ -1573,6 +1585,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             } catch (e: Exception) { say(errorText(e)); plan = null }
         }
+    }
+    /** Each prompt the owner liked becomes its own Workflow set, made as it is ([cxPer] pictures; clips: 1). */
+    fun planToWorkflow(items: List<com.aicodeplace.imagegen.core.PlanItem>) = action {
+        if (items.isEmpty()) return@action
+        val n = call { c -> c.addWorkflowSets(items.map { com.aicodeplace.imagegen.core.WfImage.fromResult(it.result, cxPer) }) }
+        say("Added $n set${if (n == 1) "" else "s"} to the Workflow tab: run them there.")
     }
     fun cancelPlan() { val p = plan ?: return; viewModelScope.launch { runCatching { call { it.cancelPlan(p.id) } } } }
     fun removePlanItem(i: Int) = storePlanItems(planItems.filterIndexed { k, _ -> k != i })

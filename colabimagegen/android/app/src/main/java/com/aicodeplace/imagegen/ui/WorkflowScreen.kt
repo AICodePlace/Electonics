@@ -202,7 +202,7 @@ fun WorkflowScreen(vm: AppViewModel) {
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(x.model + x.loras.joinToString("") { " · ${it.name} ${it.weight}" + if (it.keywords.isEmpty()) "" else " (${it.keywords.joinToString(", ")})" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.bodySmall, color = c.onSurfaceVariant)
-                            Text(x.prompt, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                            Text((if (x.exact) "Exact prompt: " else "") + x.prompt, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                         }
                         IconButton({ copying = false; editing = i to x }) { Icon(Icons.Outlined.Edit, "Edit") }
                         IconButton({ copying = true; editing = i to x }) { Icon(Icons.Outlined.ContentCopy, "Copy into a new set") }
@@ -221,7 +221,7 @@ fun WorkflowScreen(vm: AppViewModel) {
                         }
                     }
                 }
-                OutlinedButton({ copying = false; editing = -1 to (d.images.lastOrNull()?.copy(prompt = "") ?: WfImage()) }, Modifier.fillMaxWidth()) {
+                OutlinedButton({ copying = false; editing = -1 to (d.images.lastOrNull()?.copy(prompt = "", exact = false, negative = "") ?: WfImage()) }, Modifier.fillMaxWidth()) {
                     IconLabel(Icons.Outlined.Add, "Add set")
                 }
             }
@@ -435,10 +435,19 @@ private fun SetDialog(vm: AppViewModel, item: WfImage, copy: Boolean, onClose: (
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     SHAPES.forEach { (k, l) -> FilterChip(x.shape == k, { x = x.copy(shape = k) }, label = { Text(l) }) }
                 }
-                OutlinedTextField(x.prompt, { x = x.copy(prompt = it) }, Modifier.fillMaxWidth(), minLines = 3,
-                    label = { Text(if (x.video) "What the clips show" else "What the pictures show") }, placeholder = { Text("summer dresses on a beach at sunset, candid") })
-                Text("Prompt AI writes a different prompt for each ${if (x.video) "clip" else "picture"} from this, with your model and LoRAs.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (x.exact) {
+                    OutlinedTextField(x.prompt, { x = x.copy(prompt = it) }, Modifier.fillMaxWidth(), minLines = 4,
+                        label = { Text("Prompt (made as it is)") })
+                    OutlinedTextField(x.negative, { x = x.copy(negative = it) }, Modifier.fillMaxWidth(), minLines = 2,
+                        label = { Text("Avoid (negative prompt)") })
+                    Text("A finished prompt from Prompt AI → Complex: each ${if (x.video) "clip" else "picture"} is made from it as it is, with a new seed.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    OutlinedTextField(x.prompt, { x = x.copy(prompt = it) }, Modifier.fillMaxWidth(), minLines = 3,
+                        label = { Text(if (x.video) "What the clips show" else "What the pictures show") }, placeholder = { Text("summer dresses on a beach at sunset, candid") })
+                    Text("Prompt AI writes a different prompt for each ${if (x.video) "clip" else "picture"} from this, with your model and LoRAs.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 }
             }
         },

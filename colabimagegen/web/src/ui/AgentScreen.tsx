@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, FolderOpen, MessageSquarePlus, Plus, Send, Square, Trash2, Wrench, X } from "lucide-react";
-import { AgentChat, MODES, familyOf, imageModelsIn, lorasFor, modeLabel, searchLoras, videoModelsIn } from "../api";
+import { AgentChat, CxPick, MODES, familyOf, imageModelsIn, lorasFor, modeLabel, searchLoras, videoModelsIn } from "../api";
 import { call, errorText, say, useApp } from "../store";
 import { Btn, Chip, Chips, Dialog, IconBtn, LoraName, LoraSearch, MsgTools, Picker, Progress, Slider, ModelPicker } from "./common";
 
@@ -153,16 +153,18 @@ export function AgentScreen() {
   );
 }
 
-/** The + picker: a model and up to 4 LoRAs, put into the message with their exact names so the agent need not guess. */
-function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (text: string) => void }) {
+/** The + picker: a model and up to 4 LoRAs, put into the message with their exact names so the agent need not guess.
+ *  Prompt AI → Complex uses it too (onPick): there the kind is fixed (kind) and the lists show the app's mode only. */
+export function PickDialog({ onClose, onInsert, onPick, kind, start }: { onClose: () => void; onInsert?: (text: string) => void;
+  onPick?: (p: CxPick) => void; kind?: "image" | "video"; start?: CxPick | null }) {
   const s = useApp((x) => x.state);
   const appMode = useApp((x) => x.mode);
   // Which mode's models and LoRAs the lists show (only a filter here: the app's mode is not changed).
   const [mode, setMode] = useState(appMode);
-  const [video, setVideo] = useState(() => localStorage.getItem(PICK_KEY) === "video");
+  const [video, setVideo] = useState(() => kind ? kind === "video" : localStorage.getItem(PICK_KEY) === "video");
   const models = s ? (video ? videoModelsIn(s, mode) : imageModelsIn(s, mode)) : [];
-  const [model, setModel] = useState(() => { const m = localStorage.getItem(PICK_KEY + ".model") || ""; return models.includes(m) ? m : models[0] || ""; });
-  const [picked, setPicked] = useState<{ name: string; weight: number; words: string[] }[]>([]);
+  const [model, setModel] = useState(() => { const m = (start && start.video === video ? start.model : "") || localStorage.getItem(PICK_KEY + ".model") || ""; return models.includes(m) ? m : models[0] || ""; });
+  const [picked, setPicked] = useState<{ name: string; weight: number; words: string[] }[]>(() => start && start.video === video && start.model === model ? start.loras : []);
   const loras = s && model ? lorasFor(s, model, mode) : [];
   const [q, setQ] = useState("");
   const shown = searchLoras(loras, q, (k) => picked.some((l) => l.name === k));
@@ -184,12 +186,12 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
   return (
     <Dialog title="Add model and LoRAs" wide onClose={onClose} actions={<>
       <Btn kind="text" onClick={onClose}>Cancel</Btn>
-      <Btn disabled={!model} onClick={() => { localStorage.setItem(PICK_KEY + ".model", model); onInsert(text()); }}>Insert</Btn>
+      <Btn disabled={!model} onClick={() => { localStorage.setItem(PICK_KEY + ".model", model); if (onPick) onPick({ video, model, loras: picked }); else onInsert?.(text()); }}>{onPick ? "Use" : "Insert"}</Btn>
     </>}>
       <div className="col">
-        <Chips><Chip on={!video} onClick={() => kindTo(false)}>Pictures</Chip><Chip on={video} onClick={() => kindTo(true)}>Video clips</Chip></Chips>
-        <span className="label">Show models and LoRAs of</span>
-        <Chips>{MODES.map((m) => <Chip key={m} on={m === mode} onClick={() => modeTo(m)}>{modeLabel(m)}</Chip>)}</Chips>
+        {!kind && <Chips><Chip on={!video} onClick={() => kindTo(false)}>Pictures</Chip><Chip on={video} onClick={() => kindTo(true)}>Video clips</Chip></Chips>}
+        {!onPick && <span className="label">Show models and LoRAs of</span>}
+        {!onPick && <Chips>{MODES.map((m) => <Chip key={m} on={m === mode} onClick={() => modeTo(m)}>{modeLabel(m)}</Chip>)}</Chips>}
         {!s && <p className="small muted">Not connected to the server.</p>}
         {s && models.length === 0 && <p className="small muted">No {video ? "video" : "picture"} models on the server for this mode.</p>}
         {s && models.length > 0 && <ModelPicker label="Model" value={model} options={models} family={(m) => familyOf(s, m) ?? s.models[m]} onPick={pickModel} />}
@@ -220,7 +222,7 @@ function PickDialog({ onClose, onInsert }: { onClose: () => void; onInsert: (tex
             })}
           </div>
         </div>}
-        {model && <p className="small muted">Goes into your message: <code>{text()}</code></p>}
+        {model && !onPick && <p className="small muted">Goes into your message: <code>{text()}</code></p>}
       </div>
     </Dialog>
   );

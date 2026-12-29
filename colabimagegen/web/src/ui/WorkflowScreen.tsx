@@ -133,7 +133,7 @@ export function WorkflowScreen() {
       {runSet && (() => {
         const x = runSet.run.images[runSet.index];
         const editable = x.status === "waiting" && ["running", "queued", "scheduled", "paused"].includes(runSet.run.status);
-        return <SetDialog item={{ album: x.album, model: x.model, loras: x.loras, count: x.count, shape: x.shape, prompt: x.prompt, kind: x.kind, seconds: x.seconds || 3 }}
+        return <SetDialog item={{ album: x.album, model: x.model, loras: x.loras, count: x.count, shape: x.shape, prompt: x.prompt, kind: x.kind, seconds: x.seconds || 3, ...(x.exact ? { exact: true, negative: x.negative ?? "" } : {}) }}
           readOnly={!editable} onClose={() => setRunSet(null)}
           onSave={(n) => call((c) => c.editWorkflowSet(runSet.run.id, runSet.index, n)).then(() => { setRunSet(null); say("Set changed."); loadRuns(); }).catch((e) => say(errorText(e)))}
           onDelete={editable ? () => call((c) => c.deleteWorkflowSet(runSet.run.id, runSet.index)).then(() => { setRunSet(null); say("Set deleted."); loadRuns(); }).catch((e) => say(errorText(e))) : undefined} />;
@@ -170,7 +170,7 @@ export function WorkflowScreen() {
               <div className="grow" style={{ minWidth: 0 }}>
                 <div className="body ellipsis"><b>{x.album || "No album"}</b> · {x.kind === "video" ? `${x.count} clip${x.count === 1 ? "" : "s"} of ${x.seconds} s` : `${x.count} picture${x.count === 1 ? "" : "s"}`}</div>
                 <div className="small muted ellipsis">{x.model}{x.loras.length ? " · " + x.loras.map((l) => `${l.name} ${l.weight}${l.keywords?.length ? ` (${l.keywords.join(", ")})` : ""}`).join(", ") : ""}</div>
-                <div className="small ellipsis">{x.prompt}</div>
+                <div className="small ellipsis">{x.exact ? "Exact prompt: " : ""}{x.prompt}</div>
               </div>
               <div className="wf-tools">
                 <IconBtn icon={ArrowUp} label="Move up" disabled={i === 0} onClick={() => move(i, -1)} />
@@ -181,7 +181,7 @@ export function WorkflowScreen() {
               </div>
             </div>
           ))}
-          <Btn kind="outlined" icon={Plus} full onClick={() => setEditing({ index: -1, item: d.images[d.images.length - 1] ? { ...d.images[d.images.length - 1], prompt: "" } :
+          <Btn kind="outlined" icon={Plus} full onClick={() => setEditing({ index: -1, item: d.images[d.images.length - 1] ? { ...d.images[d.images.length - 1], prompt: "", exact: undefined, negative: undefined } :
             { album: "", model: "", loras: [], count: 10, shape: "portrait", prompt: "", kind: "image", seconds: 3 } })}>Add set</Btn>
         </>}
       </Card>
@@ -324,9 +324,15 @@ const NO_ALBUM = "\u0000no album";
           <Slider value={x.seconds} min={2} max={5} step={1} onChange={(v) => setX({ ...x, seconds: Math.round(v) })} /></div>}
         <div className="col"><span className="field-label">Shape</span>
           <Chips>{SHAPES.map(([k, l]) => <Chip key={k} on={x.shape === k} onClick={() => setX({ ...x, shape: k })}>{l}</Chip>)}</Chips></div>
-        <Field label={video ? "What the clips show" : "What the pictures show"} rows={4} value={x.prompt} onChange={(v) => setX({ ...x, prompt: v })}
-          placeholder="summer dresses on a beach at sunset, candid, natural light" />
-        <p className="small muted">Prompt AI writes a different prompt for each {video ? "clip" : "picture"} from this, with your model and LoRAs.</p>
+        {x.exact ? <>
+          <Field label="Prompt (made as it is)" rows={5} value={x.prompt} onChange={(v) => setX({ ...x, prompt: v })} />
+          <Field label="Avoid (negative prompt)" rows={2} value={x.negative ?? ""} onChange={(v) => setX({ ...x, negative: v })} />
+          <p className="small muted">A finished prompt from Prompt AI → Complex: each {video ? "clip" : "picture"} is made from it as it is, with a new seed.</p>
+        </> : <>
+          <Field label={video ? "What the clips show" : "What the pictures show"} rows={4} value={x.prompt} onChange={(v) => setX({ ...x, prompt: v })}
+            placeholder="summer dresses on a beach at sunset, candid, natural light" />
+          <p className="small muted">Prompt AI writes a different prompt for each {video ? "clip" : "picture"} from this, with your model and LoRAs.</p>
+        </>}
       </div>
     </Dialog>
   );

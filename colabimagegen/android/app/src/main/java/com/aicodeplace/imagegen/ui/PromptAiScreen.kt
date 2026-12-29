@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Movie
@@ -106,6 +107,34 @@ private fun ComplexPrompt(vm: AppViewModel) {
         while (batchOn) { kotlinx.coroutines.delay(5000); vm.refreshBatches() }
     }
     TargetSwitch(vm)
+    var picking by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val pick = vm.cxPick?.takeIf { it.video == video }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(if (vm.cxAuto) "LoRAs: auto" else "LoRAs: manual", style = MaterialTheme.typography.bodyLarge)
+            Text(if (vm.cxAuto) "The AI picks the model and the LoRAs that fit your idea. Turn off to pick them yourself."
+                else "Your model and LoRAs go in every prompt. Turn on to let the AI pick them from your idea.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(vm.cxAuto, { vm.updateCxPick(auto = it) })
+    }
+    if (!vm.cxAuto) Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            if (pick != null) {
+                Text("Model: ${pick.model}", style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(if (pick.loras.isEmpty()) "No LoRA" else pick.loras.joinToString(", ") { l ->
+                    "${l.name} ${"%.2f".format(java.util.Locale.US, l.weight)}" + if (l.keywords.isEmpty()) "" else " (${l.keywords.joinToString(", ")})" },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            } else Text("Pick a ${if (video) "video" else "picture"} model and LoRAs with +.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        androidx.compose.material3.IconButton({ picking = true }) { Icon(Icons.Outlined.Add, "Pick model and LoRAs") }
+        if (pick != null) androidx.compose.material3.IconButton({ vm.updateCxPick(pick = null) }) { Icon(Icons.Outlined.Close, "Clear the pick") }
+    }
+    if (picking) PickDialog(vm, { picking = false }, fixedVideo = video, start = pick,
+        onPick = { p -> vm.updateCxPick(pick = p); picking = false })
     OutlinedTextField(
         vm.cxIdea, { vm.updateCx(idea = it) }, Modifier.fillMaxWidth(), minLines = 5,
         label = { Text("Your idea") },
@@ -113,7 +142,8 @@ private fun ComplexPrompt(vm: AppViewModel) {
             Text(if (video) "a woman in a summer dress on a beach at sunset, different moves and camera angles"
             else "deskate2 in underwear of different colours, in bed, living room and kitchen, relaxed poses")
         },
-        supportingText = { Text("Name a LoRA (e.g. deskate2) or a model to use it in every prompt. Say what should change between them.") },
+        supportingText = { Text(if (vm.cxAuto) "Name a LoRA (e.g. deskate2) or a model to use it in every prompt. Say what should change between them."
+            else "Say what should change between them.") },
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -130,7 +160,7 @@ private fun ComplexPrompt(vm: AppViewModel) {
         Text("${vm.cxCount}", style = MaterialTheme.typography.labelLarge)
     }
     if (running) OutlinedButton({ vm.cancelPlan() }, Modifier.fillMaxWidth().height(56.dp)) { IconLabel(Icons.Outlined.Stop, "Stop writing") }
-    else Button({ vm.writePlan() }, Modifier.fillMaxWidth().height(56.dp), enabled = ready && vm.cxIdea.isNotBlank()) {
+    else Button({ vm.writePlan() }, Modifier.fillMaxWidth().height(56.dp), enabled = ready && vm.cxIdea.isNotBlank() && (vm.cxAuto || pick != null)) {
         IconLabel(Icons.Outlined.AutoFixHigh, if (vm.cxMulti) "Write ${vm.cxCount} prompts" else "Write the prompt",
             style = MaterialTheme.typography.titleMedium)
     }
@@ -168,6 +198,9 @@ private fun ComplexPrompt(vm: AppViewModel) {
                         IconLabel(Icons.Outlined.ContentCopy, "Copy")
                     }
                 }
+                OutlinedButton({ vm.planToWorkflow(listOf(it)) }, Modifier.fillMaxWidth(), enabled = !vm.actionBusy) {
+                    IconLabel(Icons.AutoMirrored.Outlined.PlaylistAdd, "Add to Workflow")
+                }
                 if (!running) TextButton({ vm.removePlanItem(i) }) { IconLabel(Icons.Outlined.Close, "Remove") }
             }
         }
@@ -183,6 +216,12 @@ private fun ComplexPrompt(vm: AppViewModel) {
                 IconLabel(Icons.Outlined.PlayArrow, if (items.size == 1) "Make it" else "Make all ${items.size}",
                     style = MaterialTheme.typography.titleMedium)
             }
+            OutlinedButton({ vm.planToWorkflow(items) }, Modifier.fillMaxWidth(), enabled = !vm.actionBusy) {
+                IconLabel(Icons.AutoMirrored.Outlined.PlaylistAdd, if (items.size == 1) "Add it to the Workflow" else "Add all ${items.size} to the Workflow")
+            }
+            Text("Each prompt becomes its own Workflow set, made as it is" + (if (!items.first().result.isVideo) ", with the pictures-of-each number above" else "") +
+                ". Add more ideas, models or LoRAs the same way, then run them on the Workflow tab.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (batch != null) {
                 val made = batch.done
                 val failed = batch.items.count { b -> b.status == "error" }

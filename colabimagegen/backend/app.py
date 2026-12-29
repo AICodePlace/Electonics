@@ -2610,19 +2610,36 @@ def prompt_plan(body: dict = Body(...)):
     name = prompt_model_for_gpu(body.get("model") or next((n for n, m in llms.items() if m["role"] == "prompt"), None))
     if name not in llms:
         raise HTTPException(400, "Unknown prompt model.")
-    try:
-        promptai.candidates(idea, target, CATALOG.listing(), mode)  # refuses now, not halfway through
+    pick = _plan_pick(body.get("pick"), target)
+    try:  # refuses now, not halfway through
+        promptai.candidates(_pick_idea(idea, pick), target, CATALOG.listing(), mode)
     except promptai.PromptAIError as e:
         raise HTTPException(400, str(e))
     pid = uuid.uuid4().hex[:10]
     PLAN_JOBS[pid] = {"id": pid, "created": time.time(), "status": "planning", "idea": idea, "target": target,
-                      "mode": mode, "count": count, "model": name, "variations": [], "items": [], "errors": 0,
+                      "mode": mode, "count": count, "model": name, "pick": pick, "variations": [], "items": [], "errors": 0,
                       "progress": "", "error": None, "cancel": False}
     for old in sorted(PLAN_JOBS, key=lambda k: PLAN_JOBS[k]["created"])[:-10]:
         PLAN_JOBS.pop(old, None)
     B.last_activity = time.time()
     threading.Thread(target=_run_plan, args=(pid,), daemon=True).start()
     return _plan_view(PLAN_JOBS[pid])
+
+
+def _plan_pick(pick, target):
+    """Manual: {model, loras: [{name, weight, keywords?}]} the owner picked, checked; None: Prompt AI picks (auto)."""
+    if not isinstance(pick, dict) or not pick.get("model"):
+        return None
+    _, sets = _wf_clean({"images": [{"prompt": "x", "model": pick.get("model"), "loras": pick.get("loras") or [],
+                                     "kind": target}]})
+    return {"model": sets[0]["model"], "loras": sets[0]["loras"]}
+
+
+def _pick_idea(idea, pick):
+    """The idea with the picked model and LoRAs named (and their keywords), so Prompt AI writes for them."""
+    if not pick:
+        return idea
+    return _wf_ideas({"model": pick["model"], "loras": pick["loras"], "prompt": idea, "count": 1})[0]
 
 
 def _plan_view(p):
@@ -2672,10 +2689,13 @@ def _run_plan(pid):
                 break
             p["progress"] = f"writing prompt {i + 1} of {len(p['variations'])}"
             try:
-                messages, schema, cands = promptai.build(v, target, CATALOG.listing(),
+                pick = p.get("pick")
+                messages, schema, cands = promptai.build(_pick_idea(v, pick), target, CATALOG.listing(),
                                                          CATALOG.listing().get("default_model"), mode, expert=True)
                 res = _chat_result(p["model"], messages, {"temperature": 0.7, "num_predict": 800}, schema,
                                    lambda text, c=cands: promptai.check(text, target, c), "Prompt AI")
+                if pick:  # manual: exactly the owner's model and LoRAs
+                    res = _forced(res, {**pick, "shape": None})
                 p["items"].append({**res, "idea": v})
             except (promptai.PromptAIError, RuntimeError) as e:
                 p["errors"] += 1
@@ -2776,7 +2796,8 @@ def _wf_clean(body):
     for n, x in enumerate((body.get("images") or [])[:50], 1):
         x = x or {}
         album = " ".join(str(x.get("album") or "").split())[:80]
-        prompt = str(x.get("prompt") or "").strip()[:2000]
+        exact = bool(x.get("exact"))  # a finished prompt (Prompt AI → Complex): made as it is, not rewritten
+        prompt = str(x.get("prompt") or "").strip()[:4000 if exact else 2000]
         model = str(x.get("model") or "")
         if not prompt:  # no album: the pictures stay out of albums until the owner sorts them
             raise HTTPException(400, f"Picture set {n}: give it a description.")
@@ -2801,7 +2822,8 @@ def _wf_clean(body):
             raise HTTPException(400, f"Set {n}: the number must be 1 to 50 (clips: 2 to 5 seconds).")
         shape = x.get("shape") if x.get("shape") in WF_SHAPES else "portrait"
         images.append({"album": album, "model": model, "loras": loras, "count": count, "shape": shape,
-                       "prompt": prompt, "kind": "video" if video else "image", "seconds": seconds if video else None})
+                       "prompt": prompt, "kind": "video" if video else "image", "seconds": seconds if video else None,
+                       **({"exact": True, "negative": str(x.get("negative") or "").strip()[:2000]} if exact else {})})
     return stories, images
 
 
@@ -2867,6 +2889,20 @@ def save_workflow_draft(body: dict = Body(...)):
     tmp.write_text(json.dumps(d))
     tmp.replace(WORKFLOW_DRAFT)
     return d
+
+
+@app.post("/api/workflow/draft/sets", dependencies=[Depends(auth)])
+def add_workflow_sets(body: dict = Body(...)):
+    """{sets: [picture or clip sets, as in a workflow]} -> {added, draft}: put at the end of the Workflow tab's list
+    (Prompt AI → Complex: each result the owner liked becomes its own set)."""
+    _, sets = _wf_clean({"images": body.get("sets") or []})
+    if not sets:
+        raise HTTPException(400, "Nothing to add.")
+    d = workflow_draft()
+    if len(d.get("images") or []) + len(sets) > 50:
+        raise HTTPException(400, "The Workflow list holds 50 sets: make or remove some first.")
+    d["images"] = list(d.get("images") or []) + sets
+    return {"added": len(sets), "draft": save_workflow_draft(d)}
 
 
 def _wf_view(w):
@@ -3170,8 +3206,13 @@ def _wf_images(w, x):
     if w["cancel"]:
         raise RuntimeError("cancelled")
     video = x.get("kind") == "video"
-    b = _new_batch(_wf_ideas(x), w["mode"], 1, False, w["prompt_model"], target="video" if video else "image",
-                   seconds=x.get("seconds") if video else None,
+    plans = None
+    if x.get("exact"):  # the prompt is finished: each picture is made from it as it is (a new seed each)
+        plans = [{"prompt": x["prompt"], "negative_prompt": x.get("negative") or None, "model": x["model"],
+                  "loras": [{"name": l["name"], "weight": l["weight"]} for l in x["loras"]], "shape": x["shape"],
+                  "notes": None} for _ in range(x["count"])]
+    b = _new_batch([x["prompt"]] * x["count"] if plans else _wf_ideas(x), w["mode"], 1, False, w["prompt_model"],
+                   target="video" if video else "image", seconds=x.get("seconds") if video else None, plans=plans,
                    force={"model": x["model"], "loras": x["loras"], "shape": x["shape"],
                           "real_person": bool(x.get("real_person"))})
     x.update(status="making", batch_id=b["id"])

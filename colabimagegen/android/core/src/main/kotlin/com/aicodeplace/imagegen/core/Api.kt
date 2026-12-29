@@ -1100,9 +1100,10 @@ class ApiClient(baseUrl: String, private val key: String) {
         "POST", "/api/batch", JSONObject().put("ideas", JSONArray(ideas)).put("mode", mode).put("count", count)
             .put("label", label).put("target", if (video) "video" else "image")
             .apply { if (model != null) put("model", model); if (video && seconds != null) put("seconds", seconds) }))
-    fun startPlan(idea: String, target: String, count: Int, model: String?, mode: String) = Plan.parse(request(
+    /** [pick]: the owner's model and LoRAs (manual); null: Prompt AI picks the LoRAs that fit the idea (auto). */
+    fun startPlan(idea: String, target: String, count: Int, model: String?, mode: String, pick: CxPick? = null) = Plan.parse(request(
         "POST", "/api/promptai/plan", JSONObject().put("idea", idea).put("target", target).put("count", count)
-            .put("mode", mode).apply { if (model != null) put("model", model) }))
+            .put("mode", mode).apply { if (model != null) put("model", model); if (pick != null) put("pick", pick.toJson()) }))
     fun plan(id: String) = Plan.parse(request("GET", "/api/promptai/plan/${enc(id)}"))
     fun cancelPlan(id: String) = Plan.parse(request("POST", "/api/promptai/plan/${enc(id)}/cancel", JSONObject()))
     /** Runs finished prompts through Multi (each made count times; videos once). */
@@ -1248,6 +1249,9 @@ class ApiClient(baseUrl: String, private val key: String) {
     fun deletePreset(id: String) { request("DELETE", "/api/presets/${enc(id)}") }
     fun workflowDraft(): WfDraft = WfDraft.parse(request("GET", "/api/workflow/draft"))
     fun saveWorkflowDraft(d: WfDraft) { request("POST", "/api/workflow/draft", d.toJson()) }
+    /** Puts sets at the end of the Workflow tab's list; returns how many. */
+    fun addWorkflowSets(sets: List<WfImage>): Int = request("POST", "/api/workflow/draft/sets",
+        JSONObject().put("sets", JSONArray(sets.map { it.toJson() }))).optInt("added")
     fun startWorkflow(body: JSONObject): WfRun = WfRun.parse(request("POST", "/api/workflow", body))
     fun workflows(): List<WfRun> = request("GET", "/api/workflow").optJSONArray("workflows")?.let { a ->
         (0 until a.length()).map { WfRun.parse(a.getJSONObject(it)) } } ?: emptyList()
@@ -1449,10 +1453,12 @@ data class WfLora(val name: String, val weight: Double, val keywords: List<Strin
 data class WfImage(val album: String = "", val model: String = "", val loras: List<WfLora> = emptyList(), val count: Int = 10,
                    val shape: String = "portrait", val prompt: String = "",
                    /** "image": pictures; "video": clips of [seconds] seconds. */
-                   val kind: String = "image", val seconds: Int = 3) {
+                   val kind: String = "image", val seconds: Int = 3,
+                   /** A finished prompt (Prompt AI → Complex): each picture is made from it as it is, not rewritten. */
+                   val exact: Boolean = false, val negative: String = "") {
     val video get() = kind == "video"
     fun toJson(): JSONObject = JSONObject().put("album", album).put("model", model).put("count", count).put("shape", shape)
-        .put("kind", kind).put("seconds", seconds)
+        .put("kind", kind).put("seconds", seconds).apply { if (exact) put("exact", true).put("negative", negative) }
         .put("prompt", prompt).put("loras", JSONArray().apply { loras.forEach { put(JSONObject().put("name", it.name).put("weight", it.weight).put("keywords", JSONArray(it.keywords))) } })
 
     companion object {
@@ -1461,7 +1467,27 @@ data class WfImage(val album: String = "", val model: String = "", val loras: Li
                 .map { l -> WfLora(l.optString("name"), l.optDouble("weight", 0.8),
                     l.optJSONArray("keywords")?.let { k -> (0 until k.length()).map { k.optString(it) }.filter { it.isNotBlank() } } ?: emptyList()) }.filter { it.name.isNotBlank() } } ?: emptyList(),
             o.optInt("count", 1).coerceIn(1, 50), o.optString("shape", "portrait").takeIf { it in listOf("portrait", "landscape", "square") } ?: "portrait",
-            o.optString("prompt"), if (o.optString("kind") == "video") "video" else "image", o.optInt("seconds", 3).coerceIn(2, 5))
+            o.optString("prompt"), if (o.optString("kind") == "video") "video" else "image", o.optInt("seconds", 3).coerceIn(2, 5),
+            o.optBoolean("exact"), if (o.isNull("negative")) "" else o.optString("negative"))
+
+        /** A finished prompt as its own Workflow set (made as it is, [count] times). */
+        fun fromResult(r: PromptResult, count: Int = 1) = WfImage("", r.model, r.loras.map { (n, w) -> WfLora(n, w) },
+            if (r.isVideo) 1 else count.coerceIn(1, 50), r.shape.takeIf { it in listOf("portrait", "landscape", "square") } ?: "portrait",
+            r.prompt, if (r.isVideo) "video" else "image", (r.seconds ?: 3.0).toInt().coerceIn(2, 5), true, r.negativePrompt ?: "")
+    }
+}
+
+/** Prompt AI → Complex, manual: the model and LoRAs the owner picked with + ([WfLora.keywords]: the ones they ticked). */
+data class CxPick(val video: Boolean, val model: String, val loras: List<WfLora>) {
+    fun toJson(): JSONObject = JSONObject().put("model", model).put("loras", JSONArray().apply {
+        loras.forEach { put(JSONObject().put("name", it.name).put("weight", it.weight).put("keywords", JSONArray(it.keywords))) } })
+    fun save(): String = toJson().put("video", video).toString()
+    companion object {
+        fun load(s: String?): CxPick? = try {
+            val o = JSONObject(s ?: return null)
+            val w = WfImage.parse(o)
+            CxPick(o.optBoolean("video"), w.model, w.loras).takeIf { it.model.isNotBlank() }
+        } catch (_: Exception) { null }
     }
 }
 

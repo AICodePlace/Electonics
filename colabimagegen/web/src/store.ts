@@ -1,4 +1,4 @@
-import { noStories, CivitaiStats } from "./api";
+import { noStories, CivitaiStats, CxPick, resultToSet } from "./api";
 // The app's state and actions: the web version of the Android app's AppViewModel.
 import { create } from "zustand";
 import {
@@ -82,7 +82,7 @@ interface S {
   savedChats: SavedChatInfo[]; chatSavedId: string | null;
   aiIdea: string; aiTarget: string; aiModel: string | null; aiAutoSend: boolean; aiBusy: boolean; aiStatus: string; aiResult: PromptResult | null;
   stText: string; stParts: number; stBusy: boolean; stStatus: string; stPlan: StoryPlan | null; createKind: string;
-  aiTab: string; cxIdea: string; cxMulti: boolean; cxCount: number; cxPer: number; plan: Plan | null; planItems: PlanItem[]; planBatch: string | null;
+  aiTab: string; cxIdea: string; cxMulti: boolean; cxCount: number; cxPer: number; cxAuto: boolean; cxPick: CxPick | null; plan: Plan | null; planItems: PlanItem[]; planBatch: string | null;
   videoDraft: VideoDraft; videoJob: Job | null; videoResult: string | null;
   resumed: boolean;
 }
@@ -120,6 +120,7 @@ export const useApp = create<S>(() => ({
   stText: load("st_text", ""), stParts: load("st_parts", 0), stBusy: false, stStatus: "", stPlan: load<StoryPlan | null>("st_plan", null),
   createKind: load("create_kind", "CREATE"),
   aiTab: load("ai_tab", "simple"), cxIdea: load("cx_idea", ""), cxMulti: load("cx_multi", true), cxCount: load("cx_count", 10), cxPer: load("cx_per", 1),
+  cxAuto: load("cx_auto", true), cxPick: load<CxPick | null>("cx_pick", null),
   plan: null, planItems: load("cx_items", []), planBatch: null,
   videoDraft: { ...EMPTY_VDRAFT, ...load<Partial<VideoDraft>>("vdraft", {}) }, videoJob: null, videoResult: null,
   resumed: false,
@@ -758,10 +759,11 @@ export const A = {
   setCreateKind(k: "CREATE" | "VIDEO" | "MULTI") { save("create_kind", k); set({ createKind: k, tab: k }); },
 
   // -- Prompt AI, Complex tab
-  updateCx(p: Partial<Pick<S, "aiTab" | "cxIdea" | "cxMulti" | "cxCount" | "cxPer">>) {
+  updateCx(p: Partial<Pick<S, "aiTab" | "cxIdea" | "cxMulti" | "cxCount" | "cxPer" | "cxAuto" | "cxPick">>) {
     set(p);
     const s = get();
     save("ai_tab", s.aiTab); save("cx_idea", s.cxIdea); save("cx_multi", s.cxMulti); save("cx_count", s.cxCount); save("cx_per", s.cxPer);
+    save("cx_auto", s.cxAuto); save("cx_pick", s.cxPick);
   },
   /** Plans the variations and writes every prompt on the server; the list fills as they come. */
   writePlan() {
@@ -772,9 +774,11 @@ export const A = {
     const m = currentPromptModel();
     if (!m) return say("There is no prompt model on the server.");
     const count = s.cxMulti ? Math.max(2, Math.min(30, s.cxCount)) : 1;
+    const pick = s.cxAuto ? null : s.cxPick;
+    if (!s.cxAuto && (!pick || pick.video !== (s.aiTarget === "video"))) return say(`Manual: pick ${s.aiTarget === "video" ? "a video" : "a picture"} model and LoRAs with + first.`);
     (async () => {
       try {
-        let p = await call((c) => c.startPlan(s.cxIdea, s.aiTarget, count, m.name, s.mode));
+        let p = await call((c) => c.startPlan(s.cxIdea, s.aiTarget, count, m.name, s.mode, pick));
         set({ plan: p, planItems: [], planBatch: null });
         while (planRunning(p)) {
           await sleep(2000);
@@ -787,6 +791,15 @@ export const A = {
         try { setLlms(await call((c) => c.llms())); } catch { /* keep */ }
       } catch (e) { say(errorText(e)); set({ plan: null }); }
     })();
+  },
+  /** Each prompt the owner liked becomes its own Workflow set, made as it is (count pictures; clips: 1). */
+  planToWorkflow(items: PlanItem[]) {
+    action(async () => {
+      if (!items.length) return;
+      const per = get().cxPer;
+      const n = await call((c) => c.addWorkflowSets(items.map((r) => resultToSet(r, r.target === "video" ? 1 : per))));
+      say(`Added ${n} set${n === 1 ? "" : "s"} to the Workflow tab: run them there.`);
+    });
   },
   cancelPlan() { const p = get().plan; if (p) call((c) => c.cancelPlan(p.id)).catch((e) => say(errorText(e))); },
   removePlanItem(i: number) { const items = get().planItems.filter((_, k) => k !== i); set({ planItems: items }); save("cx_items", items); },

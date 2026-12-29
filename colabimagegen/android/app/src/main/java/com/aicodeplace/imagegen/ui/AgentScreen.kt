@@ -159,7 +159,7 @@ fun AgentScreen(vm: AppViewModel) {
         }
     }
 
-    if (picking) PickDialog(vm, { picking = false }) { text ->
+    if (picking) PickDialog(vm, { picking = false }, onInsert = { text ->
         val sel = field.selection
         val before = field.text.substring(0, sel.min)
         val after = field.text.substring(sel.max)
@@ -167,7 +167,7 @@ fun AgentScreen(vm: AppViewModel) {
             (if (after.isEmpty() || !after.first().isWhitespace()) " " else "")
         field = TextFieldValue(before + piece + after, TextRange(before.length + piece.length))
         picking = false
-    }
+    })
 
     if (open) AlertDialog(
         onDismissRequest = { open = false },
@@ -239,15 +239,19 @@ private fun StepLine(s: AgentStep) {
  *  and for each LoRA the keywords to use, if the owner ticks some (none: Prompt AI picks, as before). */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String) -> Unit) {
+internal fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String) -> Unit = {},
+                        /** Prompt AI → Complex: the kind is fixed ([fixedVideo]), the app's mode only, and the pick comes back here. */
+                        fixedVideo: Boolean? = null, start: com.aicodeplace.imagegen.core.CxPick? = null,
+                        onPick: ((com.aicodeplace.imagegen.core.CxPick) -> Unit)? = null) {
     val s = vm.state
     // Which mode's models and LoRAs the lists show (only a filter here: the app's mode is not changed).
     var mode by remember { mutableStateOf(vm.mode) }
     fun modelsFor(video: Boolean, m: String = mode) = (if (video) s?.videoModelsIn(m) else s?.imageModelsIn(m)).orEmpty()
-    var video by remember { mutableStateOf(false) }
-    var model by remember { mutableStateOf(modelsFor(false).firstOrNull() ?: "") }
-    var picked by remember { mutableStateOf(listOf<Pair<String, Double>>()) }
-    var words by remember { mutableStateOf(mapOf<String, List<String>>()) }  // LoRA -> the keywords ticked
+    var video by remember { mutableStateOf(fixedVideo ?: false) }
+    val begin = start?.takeIf { it.video == video && it.model in modelsFor(video) }
+    var model by remember { mutableStateOf(begin?.model ?: modelsFor(video).firstOrNull() ?: "") }
+    var picked by remember { mutableStateOf(begin?.loras?.map { it.name to it.weight } ?: listOf()) }
+    var words by remember { mutableStateOf(begin?.loras?.associate { it.name to it.keywords } ?: mapOf()) }  // LoRA -> the keywords ticked
     val models = modelsFor(video)
     val loras = if (s != null && model.isNotBlank()) s.lorasFor(model, mode) else emptyList()
     var q by remember { mutableStateOf("") }
@@ -257,19 +261,23 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text("Add model and LoRAs") },
-        confirmButton = { Button({ onInsert(text()) }, enabled = model.isNotBlank()) { Text("Insert") } },
+        confirmButton = { Button({
+            if (onPick != null) onPick(com.aicodeplace.imagegen.core.CxPick(video, model,
+                picked.map { (n, w) -> com.aicodeplace.imagegen.core.WfLora(n, w, words[n].orEmpty()) }))
+            else onInsert(text())
+        }, enabled = model.isNotBlank()) { Text(if (onPick != null) "Use" else "Insert") } },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (fixedVideo == null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(false to "Pictures", true to "Video clips").forEach { (v, l) ->
                         FilterChip(video == v, {
                             if (video != v) { video = v; model = modelsFor(v).firstOrNull() ?: ""; picked = emptyList() }
                         }, label = { Text(l) })
                     }
                 }
-                Text("Show models and LoRAs of", style = MaterialTheme.typography.labelLarge)
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (onPick == null) Text("Show models and LoRAs of", style = MaterialTheme.typography.labelLarge)
+                if (onPick == null) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     MODES.forEach { m ->
                         FilterChip(mode == m, {
                             if (mode != m && s != null) {
@@ -321,7 +329,7 @@ private fun PickDialog(vm: AppViewModel, onClose: () -> Unit, onInsert: (String)
                         }
                     }
                 }
-                if (model.isNotBlank()) Text("Goes into your message: " + text(), style = MaterialTheme.typography.bodySmall,
+                if (model.isNotBlank() && onPick == null) Text("Goes into your message: " + text(), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
