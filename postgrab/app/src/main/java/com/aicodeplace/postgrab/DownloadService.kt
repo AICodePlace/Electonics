@@ -91,6 +91,7 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var worker: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var session: RedditSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -114,7 +115,7 @@ class DownloadService : Service() {
     }
 
     private suspend fun runQueue() {
-        val session = RedditSession(this)
+        val session = RedditSession(this).also { this.session = it }
         val redgifs = RedGifs(session)
         while (true) {
             val (id, options) = Jobs.queue.value.firstOrNull() ?: break
@@ -152,9 +153,9 @@ class DownloadService : Service() {
         e is HttpError && e.reason == "gated" ->
             "behind a warning page. Open it on Reddit, press the button to view it, then Try again."
         e is HttpError && e.code == 404 -> if (source.community) "no such community, or it was banned." else "no such user, or the account is gone."
-        e is HttpError && e.code == 403 -> if (source.community)
-            "Reddit refused (403). The community may be private, banned or quarantined (open it once on reddit.com to accept a quarantine), or the sign-in has expired."
-        else "Reddit refused (403). The profile may be suspended or hidden, or the sign-in has expired: sign in again."
+        e is HttpError && e.code == 403 && session?.signedIn != true ->
+            "refused because you are not signed in. Sign in to Reddit on the Download tab, then Try again."
+        e is HttpError && e.code == 403 -> "refused by Reddit without saying why. What each try got: ${e.message}"
         else -> e.message ?: e.javaClass.simpleName
     }
 
@@ -283,6 +284,7 @@ class DownloadService : Service() {
     private fun updateNotification(p: Progress) = getSystemService(NotificationManager::class.java).notify(ID, notification(p))
 
     override fun onDestroy() {
+        session?.let { s -> CoroutineScope(Dispatchers.Main).launch { runCatching { s.web.close() } } }
         scope.cancel()
         wakeLock?.let { if (it.isHeld) it.release() }
         Jobs.progress.update { it.copy(running = false) }

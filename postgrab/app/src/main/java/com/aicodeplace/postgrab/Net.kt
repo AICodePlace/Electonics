@@ -21,7 +21,7 @@ class HttpError(val code: Int, msg: String, val reason: String? = null) : IOExce
  * WebView, and the WebView's own browser name, so requests look like the same browser.
  * The password is never seen or kept; only the cookies, which stay in the app's private storage.
  */
-class RedditSession(context: Context) {
+class RedditSession(private val context: Context) {
     val userAgent: String = WebSettings.getDefaultUserAgent(context)
 
     private val cookies get() = CookieManager.getInstance().getCookie("https://www.reddit.com").orEmpty()
@@ -51,30 +51,56 @@ class RedditSession(context: Context) {
         return null
     }
 
+    /** The hidden browser, for when Reddit refuses the app's own requests. */
+    val web by lazy { WebFetch(context) }
+
     /**
      * One page of a listing, e.g. "/user/x/submitted?sort=new". Tries www.reddit.com with the
-     * cookies first, then the API host the Reddit website itself uses, with its session token.
-     * Waits and retries when Reddit asks to slow down.
+     * cookies first; if Reddit refuses, asks again through the hidden sign-in browser, then the
+     * API host the Reddit website itself uses, with its session token.
+     * Waits and retries when Reddit asks to slow down. When all fail, the error lists what each answered.
      */
     suspend fun listing(path: String, after: String?): String {
         val www = Reddit.listingUrl("www.reddit.com", path, after, json = true)
         var lastError: IOException? = null
         repeat(4) { attempt ->
+            val notes = mutableListOf<String>()
+            var reason: String? = null
+            var code = 403
+            fun note(where: String, e: Exception) {
+                notes += "$where: ${e.message}"
+                if (e is HttpError) { code = e.code; if (e.reason != null) reason = e.reason }
+            }
             try {
                 return getJson(www)
             } catch (e: HttpError) {
                 if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e; return@repeat }
-                // Reddit said why (quarantined, private, banned…): the API host would say the same.
-                if (e.code == 404 || e.reason != null) throw e
-                lastError = e
-            } catch (e: IOException) { lastError = e; delay(3000) ; return@repeat }
-            // www refused (403, or a page instead of data): use the API host with the session token.
-            val token = cookie("token_v2") ?: throw lastError!!
+                if (e.code == 404 && e.reason == null) throw e
+                note("app", e)
+            } catch (e: IOException) { lastError = e; delay(3000); return@repeat }
+
+            // The hidden browser: the same as the page you can open in the app.
             try {
+                val (status, body) = web.request(www)
+                if (status == 200 && body.trimStart().startsWith("{")) return body
+                if (status == 429) { delay(30_000L * (attempt + 1)); lastError = HttpError(429, "slow down"); return@repeat }
+                val r = runCatching { JSONObject(body).optString("reason").takeIf { it.isNotEmpty() } }.getOrNull()
+                note("browser", HttpError(status, if (status == 200) "a web page instead of data" else
+                    "HTTP $status" + (r?.let { " ($it)" } ?: "") + if (r == null) ": " + body.take(80).replace(Regex("\\s+"), " ") else "", r?.lowercase()))
+            } catch (e: Exception) {
+                notes += "browser: ${e.message ?: e.javaClass.simpleName}"
+            }
+
+            // The API host the website uses, with its session token.
+            val token = cookie("token_v2")
+            if (token == null) notes += "API: no session token (sign in again)"
+            else try {
                 return open(Reddit.listingUrl("oauth.reddit.com", path, after, json = false), bearer = token).readText()
             } catch (e: HttpError) {
-                if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e } else throw e
+                if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e; return@repeat }
+                note("API", e)
             }
+            throw HttpError(code, notes.joinToString("; "), reason)
         }
         throw lastError ?: IOException("Reddit did not answer")
     }
@@ -89,18 +115,24 @@ class RedditSession(context: Context) {
      * Accepts a quarantined community's warning for this account, as pressing its OK button on the site does.
      * Tries the API host with the session token, then www.reddit.com with the cookies and the account's modhash.
      */
-    fun quarantineOptIn(community: String): Boolean {
+    suspend fun quarantineOptIn(community: String): Boolean {
         val form = "sr_name=" + java.net.URLEncoder.encode(community, "UTF-8") + "&accept=true"
         cookie("token_v2")?.let { token ->
             if (runCatching { open("https://oauth.reddit.com/api/quarantine_optin", bearer = token, post = form).close() }.isSuccess) return true
         }
         val modhash = runCatching {
             JSONObject(getJson("https://www.reddit.com/api/me.json")).optJSONObject("data")?.optString("modhash")
-        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
-        return runCatching {
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: runCatching { JSONObject(web.request("https://www.reddit.com/api/me.json").second).optJSONObject("data")?.optString("modhash") }
+                .getOrNull()?.takeIf { it.isNotEmpty() }
+            ?: return false
+        if (runCatching {
             open("https://www.reddit.com/api/quarantine_optin", withCookies = true, post = "$form&uh=$modhash",
                 extra = mapOf("X-Modhash" to modhash)).close()
-        }.isSuccess
+        }.isSuccess) return true
+        return runCatching {
+            web.request("https://www.reddit.com/api/quarantine_optin", post = "$form&uh=$modhash", headers = mapOf("X-Modhash" to modhash)).first in 200..299
+        }.getOrDefault(false)
     }
 
     /** Where a short share link leads: follows the redirects, whatever the last page answers. */
