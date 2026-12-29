@@ -1,0 +1,154 @@
+package com.aicodeplace.postgrab
+
+import android.content.Context
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+class HttpError(val code: Int, msg: String) : IOException(msg)
+
+/**
+ * Talks to Reddit as the signed-in account: the session cookies the login page left in the
+ * WebView, and the WebView's own browser name, so requests look like the same browser.
+ * The password is never seen or kept; only the cookies, which stay in the app's private storage.
+ */
+class RedditSession(context: Context) {
+    val userAgent: String = WebSettings.getDefaultUserAgent(context)
+
+    private val cookies get() = CookieManager.getInstance().getCookie("https://www.reddit.com").orEmpty()
+
+    val signedIn get() = cookie("reddit_session") != null || cookies.contains("token_v2")
+
+    private fun cookie(name: String) = cookies.split(';').map { it.trim() }
+        .firstOrNull { it.startsWith("$name=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() }
+
+    data class Me(val name: String, val over18: Boolean)
+
+    /** Who is signed in, or null. */
+    fun me(): Me? {
+        runCatching {
+            val d = JSONObject(getJson("https://www.reddit.com/api/me.json")).optJSONObject("data")
+            if (d != null && d.optString("name").isNotEmpty()) return Me(d.getString("name"), d.optBoolean("over_18"))
+        }
+        cookie("token_v2")?.let { token ->
+            runCatching {
+                val d = JSONObject(open("https://oauth.reddit.com/api/v1/me", bearer = token).readText())
+                if (d.optString("name").isNotEmpty()) return Me(d.getString("name"), d.optBoolean("over_18"))
+            }
+        }
+        return null
+    }
+
+    /**
+     * One page of a listing, e.g. "/user/x/submitted?sort=new". Tries www.reddit.com with the
+     * cookies first, then the API host the Reddit website itself uses, with its session token.
+     * Waits and retries when Reddit asks to slow down.
+     */
+    suspend fun listing(path: String, after: String?): String {
+        val query = "&limit=100&raw_json=1" + (after?.let { "&after=$it" } ?: "")
+        val www = "https://www.reddit.com" + path.replaceFirst("?", ".json?") + query
+        var lastError: IOException? = null
+        repeat(4) { attempt ->
+            try {
+                return getJson(www)
+            } catch (e: HttpError) {
+                if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e; return@repeat }
+                if (e.code == 404) throw e
+                lastError = e
+            } catch (e: IOException) { lastError = e; delay(3000) ; return@repeat }
+            // www refused (403, or a page instead of data): use the API host with the session token.
+            val token = cookie("token_v2") ?: throw lastError!!
+            try {
+                return open("https://oauth.reddit.com$path$query", bearer = token).readText()
+            } catch (e: HttpError) {
+                if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e } else throw e
+            }
+        }
+        throw lastError ?: IOException("Reddit did not answer")
+    }
+
+    private fun getJson(url: String): String {
+        val text = open(url, withCookies = true).readText()
+        if (!text.trimStart().startsWith("{")) throw HttpError(403, "Reddit sent a web page instead of data")
+        return text
+    }
+
+    /** Opens a URL with this browser's name; throws [HttpError] for anything but 2xx. */
+    fun open(url: String, withCookies: Boolean = false, bearer: String? = null, extra: Map<String, String> = emptyMap()): Response {
+        var current = url
+        repeat(5) {
+            val c = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", userAgent)
+                setRequestProperty("Accept", "application/json, */*")
+                if (withCookies && cookies.isNotEmpty()) setRequestProperty("Cookie", cookies)
+                bearer?.let { setRequestProperty("Authorization", "Bearer $it") }
+                extra.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val code = c.responseCode
+            if (code in 300..399) {
+                current = URL(URL(current), c.getHeaderField("Location") ?: throw HttpError(code, "bad redirect")).toString()
+                c.disconnect()
+                return@repeat
+            }
+            if (code !in 200..299) {
+                c.disconnect()
+                throw HttpError(code, "HTTP $code for ${URL(current).host}")
+            }
+            return Response(c)
+        }
+        throw IOException("too many redirects")
+    }
+
+    class Response(private val c: HttpURLConnection) {
+        val length get() = c.contentLengthLong
+        val type: String get() = c.contentType.orEmpty()
+        fun stream(): InputStream = c.inputStream
+        fun readText() = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+        fun saveTo(f: File, onBytes: (Int) -> Unit) {
+            c.inputStream.use { inp ->
+                f.outputStream().use { out ->
+                    val buf = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        onBytes(n)
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        fun signOut() {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+        }
+    }
+}
+
+/** RedGifs needs a short-lived guest token, made for the same browser name. */
+class RedGifs(private val session: RedditSession) {
+    private var token: String? = null
+    private var tokenAt = 0L
+
+    fun videoUrl(id: String): String? {
+        if (token == null || System.currentTimeMillis() - tokenAt > 20 * 60_000) {
+            token = JSONObject(session.open("https://api.redgifs.com/v2/auth/temporary").readText()).getString("token")
+            tokenAt = System.currentTimeMillis()
+        }
+        val text = session.open("https://api.redgifs.com/v2/gifs/$id", bearer = token).readText()
+        return com.aicodeplace.postgrab.core.Reddit.redgifsUrl(text)
+    }
+}
