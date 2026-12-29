@@ -19,6 +19,14 @@ import java.nio.ByteBuffer
 class UserIndex(context: Context, val source: Source) {
     private val file = fileFor(context, source)
     val done: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet() // read while workers add
+    /**
+     * Media already saved, by address ("url:…") and by contents ("sha:…"): the same picture posted to many
+     * communities, or crossposted, is saved once.
+     */
+    val media: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /** True if [key] was new (and is now taken): two workers never save the same file. */
+    fun claim(key: String) = media.add(key)
     var files = 0
     var lastRun = 0L
     /** What you chose to download for this user or community; you can change it later in the list. */
@@ -35,6 +43,7 @@ class UserIndex(context: Context, val source: Source) {
         if (file.exists()) runCatching {
             val o = JSONObject(file.readText())
             o.optJSONArray("done")?.let { a -> for (i in 0 until a.length()) done += a.getString(i) }
+            o.optJSONArray("media")?.let { a -> for (i in 0 until a.length()) media += a.getString(i) }
             files = o.optInt("files", done.size)
             lastRun = o.optLong("lastRun")
             photos = o.optBoolean("photos", true)
@@ -53,7 +62,7 @@ class UserIndex(context: Context, val source: Source) {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(JSONObject().put("id", source.id).put("user", source.name).put("files", files).put("lastRun", lastRun)
             .put("photos", photos).put("videos", videos).put("scanned", JSONArray(scanned.toList()))
-            .put("done", JSONArray(done.toList())).toString())
+            .put("done", JSONArray(done.toList())).put("media", JSONArray(media.toList())).toString())
         tmp.renameTo(file)
     }
 
@@ -87,8 +96,43 @@ class UserIndex(context: Context, val source: Source) {
     }
 }
 
+/** SHA-256 of a file's contents, to spot copies whatever they are called. */
+fun sha256(input: java.io.InputStream): String = input.use { inp ->
+    val md = java.security.MessageDigest.getInstance("SHA-256")
+    val buf = ByteArray(256 * 1024)
+    while (true) { val n = inp.read(buf); if (n < 0) break; md.update(buf, 0, n) }
+    md.digest().joinToString("") { "%02x".format(it) }
+}
+
 /** Deletes a user's or community's downloaded files. */
 object Deleter {
+    /**
+     * Deletes copies among [folder]'s files (same contents), keeping the oldest post's file; remembers each kept
+     * file's contents in [index] so later downloads skip copies too. Returns (copies deleted, copies Android
+     * wants consent to delete).
+     */
+    fun removeCopies(context: Context, folder: String, index: UserIndex): Pair<Int, List<android.net.Uri>> {
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val files = mutableListOf<Pair<android.net.Uri, String>>()
+        context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'", arrayOf(likePrefix(folder) + "%"), null)?.use { c ->
+            while (c.moveToNext()) files += android.content.ContentUris.withAppendedId(collection, c.getLong(0)) to c.getString(1)
+        }
+        val seen = HashSet<String>()
+        var deleted = 0
+        val consent = mutableListOf<android.net.Uri>()
+        for ((uri, _) in files.sortedBy { it.second }) { // names start with the post's date: oldest first
+            val hash = runCatching { context.contentResolver.openInputStream(uri)?.let(::sha256) }.getOrNull() ?: continue
+            if (seen.add(hash)) { index.media += "sha:$hash"; continue }
+            try { if (context.contentResolver.delete(uri, null, null) > 0) deleted++ } catch (e: SecurityException) { consent += uri }
+        }
+        index.save()
+        return deleted to consent
+    }
+
+    private fun likePrefix(folder: String) =
+        "${Environment.DIRECTORY_DOWNLOADS}/PostGrab/$folder/".replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     data class Result(val deleted: Int, val needConsent: List<android.net.Uri>)
 
     /** Everything in Download/PostGrab/<folder>/ and its Photos and Videos folders. */
@@ -119,6 +163,12 @@ object Deleter {
 object Saver {
     /** [sub]: a user's name or r/<community>, then /Photos or /Videos. */
     fun folder(sub: String) = "${Environment.DIRECTORY_DOWNLOADS}/PostGrab/$sub"
+
+    /** True if [sub] already has a file called [name] (e.g. saved just before the app was killed). */
+    fun exists(context: Context, sub: String, name: String): Boolean =
+        context.contentResolver.query(MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL), arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ?",
+            arrayOf(folder(sub) + "/", name), null)?.use { it.count > 0 } ?: false
 
     fun save(context: Context, sub: String, name: String, src: File) {
         val values = ContentValues().apply {

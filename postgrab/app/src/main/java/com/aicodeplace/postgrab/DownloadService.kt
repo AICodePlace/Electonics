@@ -52,6 +52,7 @@ data class Progress(
     val saved: Int = 0,
     val had: Int = 0,
     val failed: Int = 0,
+    val copies: Int = 0,
     val bytes: Long = 0,
     val current: String = "",
 )
@@ -167,10 +168,10 @@ class DownloadService : Service() {
         val p = MutableStateFlow(Progress(user = source.id, running = true, phase = "Reading the posts"))
         val tick = launch { while (isActive) { Jobs.progress.value = p.value; updateNotification(p.value); delay(700) } }
         val posts = AtomicInteger(); val found = AtomicInteger(); val saved = AtomicInteger()
-        val had = AtomicInteger(); val failed = AtomicInteger(); val bytes = AtomicLong()
+        val had = AtomicInteger(); val failed = AtomicInteger(); val bytes = AtomicLong(); val copies = AtomicInteger()
         fun push(phase: String? = null, current: String? = null) = p.update {
             it.copy(phase = phase ?: it.phase, posts = posts.get(), found = found.get(), saved = saved.get(), had = had.get(),
-                failed = failed.get(), bytes = bytes.get(), current = current ?: it.current)
+                failed = failed.get(), bytes = bytes.get(), copies = copies.get(), current = current ?: it.current)
         }
 
         Jobs.log("${source.id}: started${if (index.files > 0) " (already have ${index.files} files)" else ""}")
@@ -181,12 +182,13 @@ class DownloadService : Service() {
                     push(current = item.fileName())
                     try {
                         val sub = source.folder + if (item.kind == Kind.IMAGE) "/Photos" else "/Videos"
-                        fetch(session, redgifs, sub, item) { bytes.addAndGet(it.toLong()) }
+                        val new = fetch(session, redgifs, sub, item, index) { bytes.addAndGet(it.toLong()) }
                         index.add(item.key)
-                        if (saved.incrementAndGet() % 20 == 0) index.save()
+                        if (new) { if (saved.incrementAndGet() % 5 == 0) index.save() } else copies.incrementAndGet()
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        index.media.remove(mediaKey(item)) // not saved: try it again next time
                         failed.incrementAndGet()
                         Jobs.log("✗ ${item.fileName()}: ${e.message}")
                     }
@@ -217,7 +219,12 @@ class DownloadService : Service() {
                             val wanted = if (item.kind == Kind.IMAGE) o.images else o.videos
                             if (!wanted) continue
                             found.incrementAndGet()
-                            if (item.key in index.done) had.incrementAndGet() else work.send(item)
+                            when {
+                                item.key in index.done -> had.incrementAndGet()
+                                // The same media in another post (crosspost, or posted to several communities).
+                                !index.claim(mediaKey(item)) -> { copies.incrementAndGet(); index.add(item.key) }
+                                else -> work.send(item)
+                            }
                         }
                     }
                     push()
@@ -241,12 +248,20 @@ class DownloadService : Service() {
             Jobs.progress.value = p.value.copy(running = false)
         }
         val extra = skipped.entries.joinToString { "${it.value} ${it.key}${if (it.value > 1) "s" else ""}" }
-        Jobs.log("${source.id}: ${saved.get()} new files, ${had.get()} already had, ${failed.get()} failed, " +
+        Jobs.log("${source.id}: ${saved.get()} new files, ${had.get()} already had, ${copies.get()} copies skipped, ${failed.get()} failed, " +
             "${posts.get()} posts read" + (if (extra.isNotEmpty()) " (no media: $extra)" else ""))
     }
 
-    /** Downloads one item to a temporary file, joins sound if any, and saves it. */
-    private fun fetch(session: RedditSession, redgifs: RedGifs, folder: String, item: MediaItem, onBytes: (Int) -> Unit) {
+    /** The media's address without its query (preview links carry a changing signature). */
+    private fun mediaKey(item: MediaItem) = item.redgifsId?.let { "rg:${it.lowercase()}" } ?: "url:" + item.url.substringBefore('?')
+
+    /**
+     * Downloads one item to a temporary file, joins sound if any, and saves it.
+     * Returns false when it was a copy of a file already saved (same contents or same name), so nothing was saved.
+     */
+    private fun fetch(session: RedditSession, redgifs: RedGifs, folder: String, item: MediaItem, index: UserIndex,
+                      onBytes: (Int) -> Unit): Boolean {
+        if (Saver.exists(this, folder, item.fileName())) return false
         val tmp = File(cacheDir, "dl-${item.key}.part")
         val audio = File(cacheDir, "dl-${item.key}.audio")
         val joined = File(cacheDir, "dl-${item.key}.mp4")
@@ -262,7 +277,10 @@ class DownloadService : Service() {
                     break
                 }
             }
+            // A re-upload of the same file under another post: same contents, so keep one.
+            if (!index.claim("sha:" + sha256(result.inputStream()))) return false
             Saver.save(this, folder, item.fileName(), result)
+            return true
         } finally {
             tmp.delete(); audio.delete(); joined.delete()
         }

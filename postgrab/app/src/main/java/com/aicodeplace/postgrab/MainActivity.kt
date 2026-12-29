@@ -61,6 +61,7 @@ import com.aicodeplace.postgrab.core.Reddit
 import com.aicodeplace.postgrab.core.Shared
 import com.aicodeplace.postgrab.core.Source
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -173,10 +174,30 @@ class MainActivity : ComponentActivity() {
 
         val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
         var deleting by remember { mutableStateOf<String?>(null) }
+        var cleaning by remember { mutableStateOf<String?>(null) }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         // Android's own "Allow PostGrab to delete these files?" for files an earlier install saved.
         val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
             Jobs.log(if (r.resultCode == RESULT_OK) "Deleted the files from the earlier install too." else "Kept the files from the earlier install.")
         }
+        /** Deletes copies of the same file among [id]'s downloads, keeping one of each. */
+        fun removeCopies(id: String) {
+            cleaning = id
+            scope.launch {
+                val src = Source.fromId(id)
+                val (n, consentNeeded) = withContext(Dispatchers.IO) {
+                    Deleter.removeCopies(this@MainActivity, src.folder, UserIndex(this@MainActivity, src))
+                }
+                Jobs.log("$id: ${if (n == 0 && consentNeeded.isEmpty()) "no copies found" else "$n copies deleted"}")
+                if (consentNeeded.isNotEmpty()) {
+                    if (Build.VERSION.SDK_INT >= 30) consent.launch(androidx.activity.result.IntentSenderRequest.Builder(
+                        android.provider.MediaStore.createDeleteRequest(contentResolver, consentNeeded).intentSender).build())
+                    else Jobs.log("$id: ${consentNeeded.size} copies from an earlier install were kept; delete them in a file app.")
+                }
+                cleaning = null
+            }
+        }
+
         fun delete(id: String, withFiles: Boolean) {
             val src = Source.fromId(id)
             UserIndex.forget(this@MainActivity, id)
@@ -318,7 +339,7 @@ class MainActivity : ComponentActivity() {
                 if (todo > 0) LinearProgressIndicator(progress = { (progress.saved + progress.failed).toFloat() / todo }, Modifier.fillMaxWidth())
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text("${progress.posts} posts read · ${progress.found} files found\n" +
-                    "${progress.saved} saved · ${progress.had} already had · ${progress.failed} failed · ${mb(progress.bytes)}", fontSize = 14.sp)
+                    "${progress.saved} saved · ${progress.had} already had · ${progress.copies} copies skipped · ${progress.failed} failed · ${mb(progress.bytes)}", fontSize = 14.sp)
                 if (progress.current.isNotEmpty()) Text(progress.current, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
                 if (queue.size > 1) Text("Next: " + queue.drop(1).joinToString { it.first }, fontSize = 13.sp)
                 OutlinedButton(onClick = { DownloadService.stop(this@MainActivity) }) { Text("Stop") }
@@ -340,15 +361,20 @@ class MainActivity : ComponentActivity() {
                         }
                         if (u.missing.isNotEmpty()) Text("${u.missing.joinToString(" and ").replaceFirstChar { it.uppercase() }} not downloaded yet: " +
                             "Get new reads all posts once to fetch them.", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                        val busy = queue.any { it.first.equals(u.id, true) }
                         Row {
                             val opts = { full: Boolean -> Options(u.photos, u.videos, deep, full) }
                             TextButton(enabled = u.photos || u.videos,
                                 onClick = { DownloadService.enqueue(this@MainActivity, Source.fromId(u.id), opts(false)) }) { Text("Get new") }
                             TextButton(enabled = u.photos || u.videos,
                                 onClick = { DownloadService.enqueue(this@MainActivity, Source.fromId(u.id), opts(true)) }) { Text("Scan all") }
-                            val busy = queue.any { it.first.equals(u.id, true) }
                             TextButton(enabled = !busy, onClick = { deleting = u.id }) {
                                 Text("Delete", color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error)
+                            }
+                        }
+                        Row {
+                            TextButton(enabled = !busy && cleaning == null, onClick = { removeCopies(u.id) }) {
+                                Text(if (cleaning == u.id) "Looking for copies…" else "Remove duplicates")
                             }
                         }
                     }
