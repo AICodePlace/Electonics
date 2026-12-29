@@ -61,6 +61,8 @@ object Jobs {
     val progress = MutableStateFlow(Progress())
     val queue = MutableStateFlow<List<Pair<String, Options>>>(emptyList())
     val log = MutableStateFlow<List<String>>(emptyList())
+    /** A community or user Reddit refused, with why: the screen offers to open it on Reddit and try again. */
+    val blocked = MutableStateFlow<Pair<String, String>?>(null)
     private val time = SimpleDateFormat("HH:mm", Locale.getDefault())
     fun log(line: String) = log.update { (listOf("${time.format(Date())}  $line") + it).take(80) }
 }
@@ -118,11 +120,22 @@ class DownloadService : Service() {
             val (id, options) = Jobs.queue.value.firstOrNull() ?: break
             val source = Source.fromId(id)
             try {
-                download(session, redgifs, source, options)
+                Jobs.blocked.update { if (it?.first == id) null else it }
+                try {
+                    download(session, redgifs, source, options)
+                } catch (e: HttpError) {
+                    // Quarantined: accept its warning for the account (the OK button on the site) and try once more.
+                    if (e.reason != "quarantined" || !source.community) throw e
+                    Jobs.log("$id is quarantined: accepting Reddit's warning for your account…")
+                    if (!session.quarantineOptIn(source.name)) throw e
+                    download(session, redgifs, source, options)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Jobs.log("$id: ${describe(e, source)}")
+                val why = describe(e, source)
+                Jobs.log("$id: $why")
+                if (e is HttpError && e.code in setOf(403, 451)) Jobs.blocked.value = id to why
             } finally {
                 Jobs.progress.update { it.copy(running = false) }
             }
@@ -132,6 +145,12 @@ class DownloadService : Service() {
     }
 
     private fun describe(e: Exception, source: Source) = when {
+        e is HttpError && e.reason == "quarantined" ->
+            "quarantined. Reddit did not take the app's OK: open it on Reddit, press the button to view it, then Try again."
+        e is HttpError && e.reason == "private" -> "private: only its members can see it, and your account is not one."
+        e is HttpError && e.reason == "banned" -> "banned by Reddit, so nothing can be downloaded."
+        e is HttpError && e.reason == "gated" ->
+            "behind a warning page. Open it on Reddit, press the button to view it, then Try again."
         e is HttpError && e.code == 404 -> if (source.community) "no such community, or it was banned." else "no such user, or the account is gone."
         e is HttpError && e.code == 403 -> if (source.community)
             "Reddit refused (403). The community may be private, banned or quarantined (open it once on reddit.com to accept a quarantine), or the sign-in has expired."

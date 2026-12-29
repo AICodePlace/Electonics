@@ -96,6 +96,14 @@ class RedditTest {
         assertNull(r("https://i.redd.it/abc.jpg"))
     }
 
+    @Test fun communityShareLinkWithDigits() {
+        val link = "https://www.reddit.com/r/Dolcett_Fantasy_2/s/6Ckj9s8xqZ"
+        assertEquals(Source(true, "Dolcett_Fantasy_2"), Source.parse(link, community = false))
+        assertEquals(Shared.Short(link), Reddit.readShare(link))
+        assertEquals(Shared.Found(Source(true, "Dolcett_Fantasy_2")),
+            Reddit.readShare("https://www.reddit.com/r/Dolcett_Fantasy_2/?share_id=abc&utm_medium=android_app"))
+    }
+
     @Test fun postInfo() {
         val json = """[{"data":{"children":[{"kind":"t3","data":{"author":"bob","subreddit":"pics"}}]}},{}]"""
         assertEquals("bob" to "pics", Reddit.parsePostInfo(json))

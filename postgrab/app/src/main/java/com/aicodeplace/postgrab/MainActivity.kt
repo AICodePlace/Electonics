@@ -93,10 +93,7 @@ class MainActivity : ComponentActivity() {
         try {
             var s = Reddit.readShare(text) ?: return@withContext emptyList<Source>() to "There is no Reddit profile, community or post in what was shared."
             if (s is Shared.Short) {
-                val r = session.open(s.url, withCookies = true)
-                val final = r.url
-                r.close()
-                s = Reddit.readShare(final)?.takeIf { it !is Shared.Short }
+                s = Reddit.readShare(session.resolve(s.url))?.takeIf { it !is Shared.Short }
                     ?: return@withContext emptyList<Source>() to "That share link did not lead to a profile, community or post."
             }
             when (s) {
@@ -147,6 +144,7 @@ class MainActivity : ComponentActivity() {
         val progress by Jobs.progress.collectAsState()
         val queue by Jobs.queue.collectAsState()
         val log by Jobs.log.collectAsState()
+        val blocked by Jobs.blocked.collectAsState()
         var users by remember { mutableStateOf(UserIndex.all(this)) }
 
         var name by remember { mutableStateOf("") }
@@ -215,6 +213,23 @@ class MainActivity : ComponentActivity() {
                             "(set one in Reddit's account settings if you need to).",
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+
+            blocked?.let { (id, why) ->
+                val src = Source.fromId(id)
+                Section("Reddit refused $id") {
+                    Text("$id is $why", fontSize = 14.sp)
+                    Text("Open on Reddit shows it in the sign-in window as your account. Press its OK or View button, " +
+                        "tap Done, then Try again.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            login.launch(Intent(this@MainActivity, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_URL,
+                                "https://www.reddit.com/" + (if (src.community) "r/" else "user/") + src.name + "/"))
+                        }) { Text("Open on Reddit") }
+                        OutlinedButton(onClick = { Jobs.blocked.value = null; start(src, full = true) }) { Text("Try again") }
+                    }
+                    TextButton(onClick = { Jobs.blocked.value = null }) { Text("Close") }
                 }
             }
 

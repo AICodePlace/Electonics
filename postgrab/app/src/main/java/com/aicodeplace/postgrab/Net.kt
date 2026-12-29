@@ -13,7 +13,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-class HttpError(val code: Int, msg: String) : IOException(msg)
+/** [reason]: what Reddit's error says, e.g. "quarantined", "private", "banned" or "gated". */
+class HttpError(val code: Int, msg: String, val reason: String? = null) : IOException(msg)
 
 /**
  * Talks to Reddit as the signed-in account: the session cookies the login page left in the
@@ -24,6 +25,9 @@ class RedditSession(context: Context) {
     val userAgent: String = WebSettings.getDefaultUserAgent(context)
 
     private val cookies get() = CookieManager.getInstance().getCookie("https://www.reddit.com").orEmpty()
+
+    /** The session cookies plus Reddit's "I confirmed I am over 18" cookie, which the site sets when you press OK. */
+    private val requestCookies get() = cookies.let { if (it.contains("over18=")) it else if (it.isEmpty()) "over18=1" else "$it; over18=1" }
 
     val signedIn get() = cookie("reddit_session") != null || cookies.contains("token_v2")
 
@@ -60,7 +64,8 @@ class RedditSession(context: Context) {
                 return getJson(www)
             } catch (e: HttpError) {
                 if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e; return@repeat }
-                if (e.code == 404) throw e
+                // Reddit said why (quarantined, private, banned…): the API host would say the same.
+                if (e.code == 404 || e.reason != null) throw e
                 lastError = e
             } catch (e: IOException) { lastError = e; delay(3000) ; return@repeat }
             // www refused (403, or a page instead of data): use the API host with the session token.
@@ -80,8 +85,46 @@ class RedditSession(context: Context) {
         return text
     }
 
-    /** Opens a URL with this browser's name; throws [HttpError] for anything but 2xx. */
-    fun open(url: String, withCookies: Boolean = false, bearer: String? = null, extra: Map<String, String> = emptyMap()): Response {
+    /**
+     * Accepts a quarantined community's warning for this account, as pressing its OK button on the site does.
+     * Tries the API host with the session token, then www.reddit.com with the cookies and the account's modhash.
+     */
+    fun quarantineOptIn(community: String): Boolean {
+        val form = "sr_name=" + java.net.URLEncoder.encode(community, "UTF-8") + "&accept=true"
+        cookie("token_v2")?.let { token ->
+            if (runCatching { open("https://oauth.reddit.com/api/quarantine_optin", bearer = token, post = form).close() }.isSuccess) return true
+        }
+        val modhash = runCatching {
+            JSONObject(getJson("https://www.reddit.com/api/me.json")).optJSONObject("data")?.optString("modhash")
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
+        return runCatching {
+            open("https://www.reddit.com/api/quarantine_optin", withCookies = true, post = "$form&uh=$modhash",
+                extra = mapOf("X-Modhash" to modhash)).close()
+        }.isSuccess
+    }
+
+    /** Where a short share link leads: follows the redirects, whatever the last page answers. */
+    fun resolve(url: String): String {
+        var current = url
+        repeat(6) {
+            val c = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000; readTimeout = 20_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", userAgent)
+                if (requestCookies.isNotEmpty()) setRequestProperty("Cookie", requestCookies)
+            }
+            val code = c.responseCode
+            val next = c.getHeaderField("Location")
+            c.disconnect()
+            if (code !in 300..399 || next == null) return current
+            current = URL(URL(current), next).toString()
+        }
+        return current
+    }
+
+    /** Opens a URL with this browser's name; throws [HttpError] for anything but 2xx. [post]: a form to send. */
+    fun open(url: String, withCookies: Boolean = false, bearer: String? = null, extra: Map<String, String> = emptyMap(),
+             post: String? = null): Response {
         var current = url
         repeat(5) {
             val c = (URL(current).openConnection() as HttpURLConnection).apply {
@@ -90,9 +133,15 @@ class RedditSession(context: Context) {
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", userAgent)
                 setRequestProperty("Accept", "application/json, */*")
-                if (withCookies && cookies.isNotEmpty()) setRequestProperty("Cookie", cookies)
+                if (withCookies) setRequestProperty("Cookie", requestCookies)
                 bearer?.let { setRequestProperty("Authorization", "Bearer $it") }
                 extra.forEach { (k, v) -> setRequestProperty(k, v) }
+                if (post != null) {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                    outputStream.use { it.write(post.toByteArray()) }
+                }
             }
             val code = c.responseCode
             if (code in 300..399) {
@@ -101,8 +150,13 @@ class RedditSession(context: Context) {
                 return@repeat
             }
             if (code !in 200..299) {
+                // Reddit's errors say why, e.g. {"reason": "quarantined", "message": "Forbidden", "error": 403}.
+                val reason = runCatching {
+                    val body = c.errorStream?.use { it.readBytes() }?.toString(Charsets.UTF_8).orEmpty()
+                    JSONObject(body).optString("reason").takeIf { it.isNotEmpty() }
+                }.getOrNull()
                 c.disconnect()
-                throw HttpError(code, "HTTP $code for ${URL(current).host}")
+                throw HttpError(code, "HTTP $code for ${URL(current).host}" + (reason?.let { " ($it)" } ?: ""), reason?.lowercase())
             }
             return Response(c)
         }
