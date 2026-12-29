@@ -1,0 +1,24 @@
+{"kind":"Listing","data":{"after":"t3_zz9","children":[
+ {"kind":"t3","data":{"id":"gal1","title":"My trip: day 1!","subreddit":"pics","created_utc":1767000000.0,"is_gallery":true,
+   "gallery_data":{"items":[{"media_id":"b2"},{"media_id":"a1"},{"media_id":"bad"},{"media_id":"c3"}]},
+   "media_metadata":{
+     "a1":{"status":"valid","e":"Image","m":"image/png","s":{"u":"https://preview.redd.it/a1.png?width=800&amp;s=abc","x":800,"y":600}},
+     "b2":{"status":"valid","e":"Image","m":"image/jpg","s":{"u":"https://preview.redd.it/b2.jpg?width=1080&amp;s=def"}},
+     "bad":{"status":"failed"},
+     "c3":{"status":"valid","e":"AnimatedImage","m":"image/gif","s":{"gif":"https://i.redd.it/c3.gif","mp4":"https://preview.redd.it/c3.gif?format=mp4&amp;s=x"}}}}},
+ {"kind":"t3","data":{"id":"vid1","title":"Video with sound","subreddit":"videos","created_utc":1767000100,
+   "url":"https://v.redd.it/abc123","is_video":true,
+   "secure_media":{"reddit_video":{"fallback_url":"https://v.redd.it/abc123/DASH_1080.mp4?source=fallback","has_audio":true,"is_gif":false}}}},
+ {"kind":"t3","data":{"id":"gif1","title":"silent loop","subreddit":"gifs","created_utc":1767000200,
+   "media":{"reddit_video":{"fallback_url":"https://v.redd.it/zz/DASH_480.mp4?source=fallback","is_gif":true}}}},
+ {"kind":"t3","data":{"id":"img1","title":"","subreddit":"pics","created_utc":1767000300,"url":"https://i.redd.it/xyz.jpeg","post_hint":"image"}},
+ {"kind":"t3","data":{"id":"imgur1","title":"imgur gifv","subreddit":"gifs","created_utc":1767000400,"url":"https://i.imgur.com/AbCd.gifv"}},
+ {"kind":"t3","data":{"id":"rg1","title":"rg","subreddit":"x","created_utc":1767000500,"url":"https://www.redgifs.com/watch/HappyBigDog"}},
+ {"kind":"t3","data":{"id":"xp1","title":"crosspost","subreddit":"mine","created_utc":1767000600,"url":"/r/videos/comments/vid1/",
+   "crosspost_parent_list":[{"id":"orig","secure_media":{"reddit_video":{"fallback_url":"https://v.redd.it/orig9/DASH_720.mp4?source=fallback","has_audio":false}}}]}},
+ {"kind":"t3","data":{"id":"txt1","title":"just words","subreddit":"x","created_utc":1767000700,"is_self":true,"url":"https://www.reddit.com/r/x/comments/txt1/"}},
+ {"kind":"t3","data":{"id":"lnk1","title":"news","subreddit":"x","created_utc":1767000800,"url":"https://example.com/story?id=4"}},
+ {"kind":"t3","data":{"id":"hint1","title":"hinted","subreddit":"x","created_utc":1767000900,"url":"https://somehost.com/photo/77","post_hint":"image",
+   "preview":{"images":[{"source":{"url":"https://preview.redd.it/hint.jpg?auto=webp&amp;s=1"}}]}}},
+ {"kind":"t1","data":{"id":"comment"}}
+]}}
