@@ -81,7 +81,9 @@ object GalleryStore {
                 "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("Download/PostGrab/%"), null,
             )?.use { c ->
                 while (c.moveToNext()) {
-                    val user = c.getString(2).trimEnd('/').substringAfterLast('/')
+                    // ".../PostGrab/<user>/" or ".../PostGrab/r/<community>/" → "u/<user>" or "r/<community>"
+                    val rel = c.getString(2).trimEnd('/').substringAfter("PostGrab/")
+                    val user = if (rel.startsWith("r/")) rel else "u/$rel"
                     items += GalleryItem(ContentUris.withAppendedId(collection, c.getLong(0)), c.getString(1), user, video)
                 }
             }
@@ -132,7 +134,7 @@ fun GalleryTab(refreshKey: Any) {
         user != null -> {
             BackHandler { openUser = null }
             Column {
-                Text("‹  u/${user.user} · ${user.items.size} files", fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
+                Text("‹  ${user.user} · ${user.items.size} files", fontWeight = FontWeight.SemiBold, fontSize = 18.sp,
                     modifier = Modifier.fillMaxWidth().clickable { openUser = null }.padding(16.dp))
                 LazyVerticalGrid(GridCells.Adaptive(110.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -150,7 +152,7 @@ fun GalleryTab(refreshKey: Any) {
                 Column(Modifier.clip(RoundedCornerShape(12.dp)).clickable { openUser = u.user }) {
                     Thumb(u.cover, Modifier.fillMaxWidth().aspectRatio(1f))
                     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
-                        Text("u/${u.user}", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(u.user, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         val v = u.items.count { it.video }
                         Text("${u.items.size - v} photos · $v videos", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

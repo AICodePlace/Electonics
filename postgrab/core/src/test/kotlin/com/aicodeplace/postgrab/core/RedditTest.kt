@@ -66,6 +66,55 @@ class RedditTest {
         assertNull(Reddit.cleanUsername("x"))
     }
 
+    @Test fun communities() {
+        assertEquals(Source(true, "EarthPorn"), Source.parse("r/EarthPorn", community = false))
+        assertEquals(Source(true, "pics"), Source.parse("https://www.reddit.com/r/pics/comments/abc/title/", false))
+        assertEquals(Source(true, "de"), Source.parse("de", community = true)) // a bare name follows the switch
+        assertEquals(Source(false, "de_user"), Source.parse("de_user", community = false))
+        assertEquals(Source(false, "bob"), Source.parse("u/bob", community = true)) // u/ wins over the switch
+        assertNull(Source.parse("r/has-dash", false)) // dashes are not allowed in community names
+        assertEquals("r/pics", Source(true, "pics").id)
+        assertEquals("r/pics", Source(true, "pics").folder)
+        assertEquals("bob", Source(false, "bob").folder)
+        assertEquals(Source(true, "pics"), Source.fromId("r/pics"))
+        assertEquals(Source(false, "bob"), Source.fromId("u/bob"))
+    }
+
+    @Test fun sharedLinks() {
+        fun r(t: String) = Reddit.readShare(t)
+        assertEquals(Shared.Found(Source(false, "bob_1")), r("https://www.reddit.com/user/bob_1/"))
+        assertEquals(Shared.Short("https://www.reddit.com/u/bob_1/s/AbCdE12"), r("Check this out https://www.reddit.com/u/bob_1/s/AbCdE12"))
+        assertEquals(Shared.Found(Source(true, "pics")), r("https://reddit.com/r/pics/"))
+        assertEquals(Shared.Found(Source(true, "pics")), r("https://old.reddit.com/r/pics/top/?t=all"))
+        assertEquals(Shared.PostLink("1abcde", "pics"),
+            r("A nice photo\nhttps://www.reddit.com/r/pics/comments/1abcde/a_nice_photo/?utm_source=share"))
+        assertEquals(Shared.PostLink("1abcde", null), r("https://redd.it/1abcde"))
+        assertEquals(Shared.PostLink("xyz12", null), r("https://www.reddit.com/user/bob/comments/xyz12/title/"))
+        assertEquals(Shared.Short("https://www.reddit.com/r/pics/s/Xy12AbC"), r("https://www.reddit.com/r/pics/s/Xy12AbC"))
+        assertEquals(Shared.Found(Source(false, "bob_1")), r("u/bob_1"))
+        assertNull(r("https://example.com/r/pics"))
+        assertNull(r("https://i.redd.it/abc.jpg"))
+    }
+
+    @Test fun postInfo() {
+        val json = """[{"data":{"children":[{"kind":"t3","data":{"author":"bob","subreddit":"pics"}}]}},{}]"""
+        assertEquals("bob" to "pics", Reddit.parsePostInfo(json))
+        assertEquals(null to "pics", Reddit.parsePostInfo(json.replace("bob", "[deleted]")))
+    }
+
+    @Test fun communityListings() {
+        val paths = Reddit.listingPaths(Source(true, "pics"), deep = true)
+        assertEquals("/r/pics/new", paths.first())
+        assertEquals(7, paths.toSet().size)
+        assertEquals(listOf("/r/pics/new"), Reddit.listingPaths(Source(true, "pics"), deep = false))
+        assertEquals("https://www.reddit.com/r/pics/top.json?t=all&limit=100&raw_json=1&after=t3_x",
+            Reddit.listingUrl("www.reddit.com", "/r/pics/top?t=all", "t3_x", json = true))
+        assertEquals("https://oauth.reddit.com/r/pics/new?limit=100&raw_json=1",
+            Reddit.listingUrl("oauth.reddit.com", "/r/pics/new", null, json = false))
+        assertEquals("https://www.reddit.com/user/bob/submitted.json?sort=new&limit=100&raw_json=1",
+            Reddit.listingUrl("www.reddit.com", "/user/bob/submitted?sort=new", null, json = true))
+    }
+
     @Test fun deepScanReadsMoreSorts() {
         assertEquals(1, Reddit.listingPaths("abc", false).size)
         assertEquals(4, Reddit.listingPaths("abc", true).toSet().size)

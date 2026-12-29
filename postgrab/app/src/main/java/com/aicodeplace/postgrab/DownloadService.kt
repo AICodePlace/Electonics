@@ -14,6 +14,7 @@ import androidx.core.app.ServiceCompat
 import com.aicodeplace.postgrab.core.Kind
 import com.aicodeplace.postgrab.core.MediaItem
 import com.aicodeplace.postgrab.core.Reddit
+import com.aicodeplace.postgrab.core.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,7 +41,7 @@ data class Options(val images: Boolean = true, val videos: Boolean = true, val g
                    val deep: Boolean = true, val full: Boolean = true)
 
 data class Progress(
-    val user: String = "",
+    val user: String = "", // "u/name" or "r/name"
     val running: Boolean = false,
     val phase: String = "",
     val posts: Int = 0,
@@ -62,7 +63,7 @@ object Jobs {
 }
 
 /**
- * Downloads every post of the users in [Jobs.queue], one user at a time: reads the listings
+ * Downloads every post of the users and communities in [Jobs.queue], one at a time: reads the listings
  * (pacing itself for Reddit) while three workers download what it finds.
  */
 class DownloadService : Service() {
@@ -71,8 +72,9 @@ class DownloadService : Service() {
         private const val CHANNEL = "downloads"
         private const val ID = 1
 
-        fun enqueue(context: Context, user: String, options: Options) {
-            Jobs.queue.update { q -> if (q.any { it.first.equals(user, true) }) q else q + (user to options) }
+        fun enqueue(context: Context, source: Source, options: Options) {
+            val id = source.id
+            Jobs.queue.update { q -> if (q.any { it.first.equals(id, true) }) q else q + (id to options) }
             context.startForegroundService(Intent(context, DownloadService::class.java))
         }
 
@@ -110,30 +112,33 @@ class DownloadService : Service() {
         val session = RedditSession(this)
         val redgifs = RedGifs(session)
         while (true) {
-            val (user, options) = Jobs.queue.value.firstOrNull() ?: break
+            val (id, options) = Jobs.queue.value.firstOrNull() ?: break
+            val source = Source.fromId(id)
             try {
-                download(session, redgifs, user, options)
+                download(session, redgifs, source, options)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Jobs.log("u/$user: ${describe(e, user)}")
+                Jobs.log("$id: ${describe(e, source)}")
             } finally {
                 Jobs.progress.update { it.copy(running = false) }
             }
-            Jobs.queue.update { q -> q.filterNot { it.first == user } }
+            Jobs.queue.update { q -> q.filterNot { it.first == id } }
         }
         stopSelf()
     }
 
-    private fun describe(e: Exception, user: String) = when {
-        e is HttpError && e.code == 404 -> "no such user, or the account is gone."
-        e is HttpError && e.code == 403 -> "Reddit refused (403). The profile may be suspended or hidden, or the sign-in has expired: sign in again."
+    private fun describe(e: Exception, source: Source) = when {
+        e is HttpError && e.code == 404 -> if (source.community) "no such community, or it was banned." else "no such user, or the account is gone."
+        e is HttpError && e.code == 403 -> if (source.community)
+            "Reddit refused (403). The community may be private, banned or quarantined (open it once on reddit.com to accept a quarantine), or the sign-in has expired."
+        else "Reddit refused (403). The profile may be suspended or hidden, or the sign-in has expired: sign in again."
         else -> e.message ?: e.javaClass.simpleName
     }
 
-    private suspend fun download(session: RedditSession, redgifs: RedGifs, user: String, o: Options) = coroutineScope {
-        val index = UserIndex(this@DownloadService, user)
-        val p = MutableStateFlow(Progress(user = user, running = true, phase = "Reading the posts"))
+    private suspend fun download(session: RedditSession, redgifs: RedGifs, source: Source, o: Options) = coroutineScope {
+        val index = UserIndex(this@DownloadService, source)
+        val p = MutableStateFlow(Progress(user = source.id, running = true, phase = "Reading the posts"))
         val tick = launch { while (isActive) { Jobs.progress.value = p.value; updateNotification(p.value); delay(700) } }
         val posts = AtomicInteger(); val found = AtomicInteger(); val saved = AtomicInteger()
         val had = AtomicInteger(); val failed = AtomicInteger(); val bytes = AtomicLong()
@@ -142,14 +147,14 @@ class DownloadService : Service() {
                 failed = failed.get(), bytes = bytes.get(), current = current ?: it.current)
         }
 
-        Jobs.log("u/$user: started${if (index.files > 0) " (already have ${index.files} files)" else ""}")
+        Jobs.log("${source.id}: started${if (index.files > 0) " (already have ${index.files} files)" else ""}")
         val work = Channel<MediaItem>(capacity = 500)
         val workers = List(3) {
             launch {
                 for (item in work) {
                     push(current = item.fileName())
                     try {
-                        fetch(session, redgifs, user, item) { bytes.addAndGet(it.toLong()) }
+                        fetch(session, redgifs, source.folder, item) { bytes.addAndGet(it.toLong()) }
                         index.add(item.key)
                         if (saved.incrementAndGet() % 20 == 0) index.save()
                     } catch (e: CancellationException) {
@@ -166,7 +171,7 @@ class DownloadService : Service() {
         val seen = HashSet<String>()
         val skipped = HashMap<String, Int>()
         val update = !o.full && index.lastRun > 0
-        val paths = if (update) Reddit.listingPaths(user, false) else Reddit.listingPaths(user, o.deep)
+        val paths = if (update) Reddit.listingPaths(source, false) else Reddit.listingPaths(source, o.deep)
         try {
             for ((i, path) in paths.withIndex()) {
                 var after: String? = null
@@ -204,12 +209,12 @@ class DownloadService : Service() {
             Jobs.progress.value = p.value.copy(running = false)
         }
         val extra = skipped.entries.joinToString { "${it.value} ${it.key}${if (it.value > 1) "s" else ""}" }
-        Jobs.log("u/$user: ${saved.get()} new files, ${had.get()} already had, ${failed.get()} failed, " +
+        Jobs.log("${source.id}: ${saved.get()} new files, ${had.get()} already had, ${failed.get()} failed, " +
             "${posts.get()} posts read" + (if (extra.isNotEmpty()) " (no media: $extra)" else ""))
     }
 
     /** Downloads one item to a temporary file, joins sound if any, and saves it. */
-    private fun fetch(session: RedditSession, redgifs: RedGifs, user: String, item: MediaItem, onBytes: (Int) -> Unit) {
+    private fun fetch(session: RedditSession, redgifs: RedGifs, folder: String, item: MediaItem, onBytes: (Int) -> Unit) {
         val tmp = File(cacheDir, "dl-${item.key}.part")
         val audio = File(cacheDir, "dl-${item.key}.audio")
         val joined = File(cacheDir, "dl-${item.key}.mp4")
@@ -225,7 +230,7 @@ class DownloadService : Service() {
                     break
                 }
             }
-            Saver.save(this, user, item.fileName(), result)
+            Saver.save(this, folder, item.fileName(), result)
         } finally {
             tmp.delete(); audio.delete(); joined.delete()
         }
@@ -237,7 +242,7 @@ class DownloadService : Service() {
         val todo = p.found - p.had
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(if (p.user.isEmpty()) "PostGrab" else "u/${p.user}")
+            .setContentTitle(p.user.ifEmpty { "PostGrab" })
             .setContentText(if (p.user.isEmpty()) "Starting…" else "${p.phase}: ${p.saved + p.failed} of $todo new files")
             .setProgress(todo.coerceAtLeast(0), p.saved + p.failed, todo <= 0)
             .setContentIntent(open)

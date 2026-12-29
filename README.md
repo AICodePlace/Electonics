@@ -59,8 +59,8 @@ Download [PageKeeper.apk](https://github.com/AICodePlace/Electonics/releases/dow
 Live download and upload speed, ping, CPU, memory and temperature graphs, plus interfaces, connected devices (with Wi-Fi signal), where each device's traffic goes (live connections by device and by site, incoming connections) and the router log, for a MikroTik RouterBOARD over the RouterOS API. Enter the IP, username and password in Settings.
 Download [RouterMonitor.apk](https://github.com/AICodePlace/electonics/releases/download/routermon-latest/RouterMonitor.apk). See [`routermon/README.md`](routermon/README.md).
 
-# PostGrab: download a Reddit user's media (`postgrab/`)
-Enter a username and it downloads everything they posted (pictures, galleries, GIFs, videos with sound) to `Download/PostGrab/<user>`. You sign in on Reddit's own page, so it sees what your account sees, NSFW profiles included. A Gallery tab shows each user with a sample picture, and opens all their photos and videos.
+# PostGrab: download a Reddit user's or community's media (`postgrab/`)
+Enter a username or a community (subreddit), or share a profile, community or post to it from the Reddit app, and it downloads everything posted there (pictures, galleries, GIFs, videos with sound) to `Download/PostGrab/`. You sign in on Reddit's own page, so it sees what your account sees, NSFW included. A Gallery tab shows each user and community with a sample picture, and opens all their photos and videos.
 Download [PostGrab.apk](https://github.com/AICodePlace/Electonics/releases/download/postgrab-latest/PostGrab.apk). See [`postgrab/README.md`](postgrab/README.md).
 
 # DirSync: phone ⇄ Ubuntu folder sync (`dirsync/`)

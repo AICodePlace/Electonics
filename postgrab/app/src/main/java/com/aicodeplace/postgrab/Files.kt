@@ -9,14 +9,15 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.os.Environment
 import android.provider.MediaStore
+import com.aicodeplace.postgrab.core.Source
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 
-/** What has been downloaded for each user, so a second run only fetches new posts. */
-class UserIndex(context: Context, val user: String) {
-    private val file = File(context.filesDir, "users/${user.lowercase()}.json")
+/** What has been downloaded for each user or community, so a second run only fetches new posts. */
+class UserIndex(context: Context, val source: Source) {
+    private val file = File(context.filesDir, "${if (source.community) "subs" else "users"}/${source.name.lowercase()}.json")
     val done: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet() // read while workers add
     var files = 0
     var lastRun = 0L
@@ -35,35 +36,37 @@ class UserIndex(context: Context, val user: String) {
     @Synchronized fun save() {
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
-        tmp.writeText(JSONObject().put("user", user).put("files", files).put("lastRun", lastRun)
+        tmp.writeText(JSONObject().put("id", source.id).put("user", source.name).put("files", files).put("lastRun", lastRun)
             .put("done", JSONArray(done.toList())).toString())
         tmp.renameTo(file)
     }
 
     companion object {
-        data class Summary(val user: String, val files: Int, val lastRun: Long)
+        /** [id] is "u/name" or "r/name". */
+        data class Summary(val id: String, val files: Int, val lastRun: Long)
 
         fun all(context: Context): List<Summary> =
-            File(context.filesDir, "users").listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
-                runCatching {
-                    val o = JSONObject(f.readText())
-                    Summary(o.getString("user"), o.optInt("files"), o.optLong("lastRun"))
-                }.getOrNull()
+            listOf("users", "subs").flatMap { dir ->
+                File(context.filesDir, dir).listFiles { f -> f.name.endsWith(".json") }.orEmpty().mapNotNull { f ->
+                    runCatching {
+                        val o = JSONObject(f.readText())
+                        Summary(o.optString("id").ifEmpty { "u/" + o.getString("user") }, o.optInt("files"), o.optLong("lastRun"))
+                    }.getOrNull()
+                }
             }.sortedByDescending { it.lastRun }
-
-        fun forget(context: Context, user: String) { File(context.filesDir, "users/${user.lowercase()}.json").delete() }
     }
 }
 
 /** Puts finished files in Download/PostGrab/<user>/, where the gallery and file apps see them. */
 object Saver {
-    fun folder(user: String) = "${Environment.DIRECTORY_DOWNLOADS}/PostGrab/$user"
+    /** [sub]: a user's name, or r/<community>. */
+    fun folder(sub: String) = "${Environment.DIRECTORY_DOWNLOADS}/PostGrab/$sub"
 
-    fun save(context: Context, user: String, name: String, src: File) {
+    fun save(context: Context, sub: String, name: String, src: File) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime(name))
-            put(MediaStore.MediaColumns.RELATIVE_PATH, folder(user))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, folder(sub))
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val resolver = context.contentResolver

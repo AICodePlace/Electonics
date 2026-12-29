@@ -4,6 +4,7 @@ import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebStorage
+import com.aicodeplace.postgrab.core.Reddit
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.io.File
@@ -52,8 +53,7 @@ class RedditSession(context: Context) {
      * Waits and retries when Reddit asks to slow down.
      */
     suspend fun listing(path: String, after: String?): String {
-        val query = "&limit=100&raw_json=1" + (after?.let { "&after=$it" } ?: "")
-        val www = "https://www.reddit.com" + path.replaceFirst("?", ".json?") + query
+        val www = Reddit.listingUrl("www.reddit.com", path, after, json = true)
         var lastError: IOException? = null
         repeat(4) { attempt ->
             try {
@@ -66,7 +66,7 @@ class RedditSession(context: Context) {
             // www refused (403, or a page instead of data): use the API host with the session token.
             val token = cookie("token_v2") ?: throw lastError!!
             try {
-                return open("https://oauth.reddit.com$path$query", bearer = token).readText()
+                return open(Reddit.listingUrl("oauth.reddit.com", path, after, json = false), bearer = token).readText()
             } catch (e: HttpError) {
                 if (e.code == 429) { delay(30_000L * (attempt + 1)); lastError = e } else throw e
             }
@@ -110,7 +110,10 @@ class RedditSession(context: Context) {
     }
 
     class Response(private val c: HttpURLConnection) {
+        /** Where the last redirect led. */
+        val url: String get() = c.url.toString()
         val length get() = c.contentLengthLong
+        fun close() = c.disconnect()
         val type: String get() = c.contentType.orEmpty()
         fun stream(): InputStream = c.inputStream
         fun readText() = c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }

@@ -1,7 +1,7 @@
-# PostGrab: download a Reddit user's media (Android)
+# PostGrab: download a Reddit user's or community's media (Android)
 
-Enter a Reddit username and PostGrab downloads everything they posted: pictures, galleries, GIFs and
-videos (with sound). Then browse it all in the built-in gallery.
+Enter a Reddit username or a community (subreddit) and PostGrab downloads everything posted there: pictures,
+galleries, GIFs and videos (with sound). Then browse it all in the built-in gallery.
 
 Download [**PostGrab.apk**](https://github.com/AICodePlace/Electonics/releases/download/postgrab-latest/PostGrab.apk)
 on the phone and open it to install. GitHub Actions builds it on every change.
@@ -14,15 +14,18 @@ on the phone and open it to install. GitHub Actions builds it on every change.
    (Reddit's account settings let you set a password if you signed up with Google).
 2. **NSFW profiles** need *Show mature content* on in your Reddit account. If it is off, PostGrab says so and
    opens Reddit's settings for you.
-3. **Download.** Type a username (`name`, `u/name` or a profile link), or share a profile link to PostGrab from the
-   Reddit app. Choose pictures, videos and GIFs, and tap *Download*. It keeps going in the background with a
-   progress notification; *Stop* is in the app and in the notification.
-4. **Gallery tab.** One card per user, with a sample picture. Tap a user to see all their files, and tap a file for
-   full screen: swipe between files, pinch to zoom pictures (double-tap to reset), videos play with controls.
+3. **Download.** Pick *User* or *Community* and type the name (`name`, `u/name`, `r/name` or a link; typing `r/` or
+   `u/` picks the switch for you). Choose pictures, videos and GIFs, and tap *Download*. It keeps going in the
+   background with a progress notification; *Stop* is in the app and in the notification.
+4. **Or share from the Reddit app.** Tap *Share* on a profile, a community or a post, then pick PostGrab. For a post,
+   PostGrab looks up who posted it and offers *Download u/<author>* and *Download r/<community>*. Reddit's short
+   share links work too.
+5. **Gallery tab.** One card per user or community, with a sample picture. Tap one to see all its files, and tap a
+   file for full screen: swipe between files, pinch to zoom pictures (double-tap to reset), videos play with controls.
 
-Files are saved in **Download/PostGrab/<username>/**, named `2026-12-29_<postid>_<n>_<title>.jpg`, so they sort by
-date. Under *Users*, **Get new** fetches only posts since last time, and **Scan all** reads everything again and fills
-any gaps.
+Files are saved in **Download/PostGrab/<username>/** and **Download/PostGrab/r/<community>/**, named
+`2026-12-29_<postid>_<n>_<title>.jpg`, so they sort by date. Under *Downloaded*, **Get new** fetches only posts since
+last time, and **Scan all** reads everything again and fills any gaps.
 
 ## What it gets
 
@@ -38,8 +41,11 @@ any gaps.
 | Text posts, links to other sites | skipped (the activity log counts them) |
 
 Limits: PostGrab sees what your account sees on reddit.com, nothing more. Following a user unlocks nothing extra,
-and posts a user hid from their profile are not listed. Reddit stops each listing at about 1,000 posts, so *Deep scan*
-(on by default) also reads the top, hot and controversial listings to find older posts. Imgur albums are not
+and posts a user hid from their profile are not listed. Private communities work only if your account is a member;
+a quarantined community must be opened once on reddit.com to accept the warning. Reddit stops each listing at about
+1,000 posts, so *Deep scan* (on by default) also reads the top, hot and controversial listings (for communities also
+top of the year, month and week) to find older posts. A big community can have far more posts than all those
+listings reach together, so expect its most recent and most popular posts, not every post ever. Imgur albums are not
 downloaded. PostGrab pauses about a second between listing pages to stay within Reddit's limits.
 
 ## How it works

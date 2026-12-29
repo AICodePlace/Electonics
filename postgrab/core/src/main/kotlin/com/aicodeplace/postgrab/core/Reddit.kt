@@ -41,25 +41,115 @@ data class MediaItem(
     }
 }
 
+/** What to download: a user's posts or a community (subreddit). */
+data class Source(val community: Boolean, val name: String) {
+    /** "u/name" or "r/name": the key in the queue and in saved state, and what the screen shows. */
+    val id get() = (if (community) "r/" else "u/") + name
+
+    /** Folder under Download/PostGrab: a user's name, or r/<name> (no username is one letter, so these never clash). */
+    val folder get() = if (community) "r/$name" else name
+
+    companion object {
+        fun fromId(id: String) = Source(id.startsWith("r/"), id.substringAfter('/'))
+
+        /**
+         * Reads "name", "u/name", "r/name", "/user/name" or a profile or community link. A bare name is a
+         * community when [community] is set, otherwise a user.
+         */
+        fun parse(input: String, community: Boolean): Source? {
+            val s = input.trim().trimEnd('/')
+            Regex("""(?:^|/)r/([A-Za-z0-9_]+)(?=$|[/?#\s])""").find(s)?.let { return valid(Source(true, it.groupValues[1])) }
+            Regex("""(?:^|/)(?:u|user)/([A-Za-z0-9_-]+)(?=$|[/?#\s])""").find(s)?.let { return valid(Source(false, it.groupValues[1])) }
+            if (s.contains('/')) return null
+            return valid(Source(community, s))
+        }
+
+        private fun valid(src: Source): Source? {
+            val ok = if (src.community) Regex("""[A-Za-z0-9_]{2,21}""") else Regex("""[A-Za-z0-9_-]{3,20}""")
+            return src.takeIf { ok.matches(it.name) }
+        }
+    }
+}
+
+/** What a link shared to the app points at. */
+sealed class Shared {
+    /** A profile or a community. */
+    data class Found(val source: Source) : Shared()
+    /** One post: the app looks up who posted it, then offers that user or the community. */
+    data class PostLink(val id: String, val community: String?) : Shared()
+    /** A short share link (reddit.com/r/x/s/…, redd.it/…): open it to see where it leads, then read again. */
+    data class Short(val url: String) : Shared()
+}
+
 data class Post(val id: String, val title: String, val media: List<MediaItem>, val skipped: String?)
 
 data class Listing(val posts: List<Post>, val after: String?)
 
 object Reddit {
     /** The listing pages to read for a user. Deep scan reads more sorts, as each stops at about 1,000 posts. */
-    fun listingPaths(user: String, deep: Boolean): List<String> {
-        val base = "/user/$user/submitted"
-        val paths = mutableListOf("$base?sort=new")
-        if (deep) paths += listOf("$base?sort=top&t=all", "$base?sort=hot", "$base?sort=controversial&t=all")
+    fun listingPaths(user: String, deep: Boolean): List<String> = listingPaths(Source(false, user), deep)
+
+    /**
+     * The listings to read, newest first. Each stops at about 1,000 posts, so deep scan reads more
+     * sorts; a busy community gets top of the year, month and week too, which reach different posts.
+     */
+    fun listingPaths(source: Source, deep: Boolean): List<String> {
+        if (!source.community) {
+            val base = "/user/${source.name}/submitted"
+            val paths = mutableListOf("$base?sort=new")
+            if (deep) paths += listOf("$base?sort=top&t=all", "$base?sort=hot", "$base?sort=controversial&t=all")
+            return paths
+        }
+        val base = "/r/${source.name}"
+        val paths = mutableListOf("$base/new")
+        if (deep) paths += listOf("$base/hot", "$base/top?t=all", "$base/top?t=year", "$base/top?t=month",
+            "$base/top?t=week", "$base/controversial?t=all")
         return paths
     }
 
-    /** Usernames are 3-20 letters, digits, - and _; accepts "u/name", "/user/name" and profile links. */
-    fun cleanUsername(input: String): String? {
-        var s = input.trim().trimEnd('/')
-        Regex("""(?:reddit\.com)?/?(?:u|user)/([A-Za-z0-9_-]+)""").find(s)?.let { s = it.groupValues[1] }
-        return s.takeIf { Regex("""[A-Za-z0-9_-]{3,20}""").matches(it) }
+    /** The full URL of one listing page on [host]; `.json` goes on the path, before any query. */
+    fun listingUrl(host: String, path: String, after: String?, json: Boolean): String {
+        val base = path.substringBefore('?')
+        val query = path.substringAfter('?', "")
+        val params = listOfNotNull(query.ifEmpty { null }, "limit=100", "raw_json=1", after?.let { "after=$it" })
+        return "https://$host$base${if (json) ".json" else ""}?" + params.joinToString("&")
     }
+
+    /**
+     * Reads what the Reddit app or a browser shares: a link, often with the post's title before it.
+     * Returns null when there is no Reddit link in it.
+     */
+    fun readShare(text: String): Shared? {
+        val url = Regex("""https?://[^\s<>"]+""").find(text)?.value?.trimEnd('.', ',', ')')
+            ?: return Source.parse(text, false)?.let { Shared.Found(it) }
+        val host = Regex("""^https?://([^/?#]+)""").find(url)?.groupValues?.get(1)?.lowercase() ?: return null
+        val path = url.substringAfter(host, "").substringBefore('?').substringBefore('#').trimEnd('/')
+        if (host == "redd.it" || host.endsWith(".redd.it") && !host.startsWith("i.") && !host.startsWith("v.")) {
+            val id = path.trim('/')
+            return if (Regex("""[a-z0-9]{4,10}""").matches(id)) Shared.PostLink(id, null) else null
+        }
+        if (host != "reddit.com" && !host.endsWith(".reddit.com")) return null
+        val parts = path.split('/').filter { it.isNotEmpty() }
+        // /comments/<id> and /r/<sub>/comments/<id>/<title>, and /user/<name>/comments/<id>
+        val c = parts.indexOf("comments")
+        if (c >= 0 && c + 1 < parts.size) {
+            val sub = if (parts.firstOrNull() == "r") parts.getOrNull(1) else null
+            return Shared.PostLink(parts[c + 1], sub)
+        }
+        if (parts.getOrNull(2) == "s") return Shared.Short(url)
+        if (parts.firstOrNull() in setOf("r", "u", "user")) return Source.parse(path, false)?.let { Shared.Found(it) }
+        return null
+    }
+
+    /** Who posted a post and where, from /comments/<id>.json: (author or null if deleted, community). */
+    fun parsePostInfo(json: String): Pair<String?, String> {
+        val d = JSONArray(json).getJSONObject(0).getJSONObject("data").getJSONArray("children").getJSONObject(0).getJSONObject("data")
+        val author = d.optString("author").takeIf { it.isNotEmpty() && it != "[deleted]" }
+        return author to d.getString("subreddit")
+    }
+
+    /** Usernames are 3-20 letters, digits, - and _; accepts "u/name", "/user/name" and profile links. */
+    fun cleanUsername(input: String): String? = Source.parse(input, false)?.takeIf { !it.community }?.name
 
     fun parseListing(text: String): Listing {
         val data = JSONObject(text).getJSONObject("data")
