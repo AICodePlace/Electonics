@@ -17,7 +17,7 @@ import java.nio.ByteBuffer
 
 /** What has been downloaded for each user or community, so a second run only fetches new posts. */
 class UserIndex(context: Context, val source: Source) {
-    private val file = File(context.filesDir, "${if (source.community) "subs" else "users"}/${source.name.lowercase()}.json")
+    private val file = fileFor(context, source)
     val done: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet() // read while workers add
     var files = 0
     var lastRun = 0L
@@ -74,10 +74,44 @@ class UserIndex(context: Context, val source: Source) {
                 }
             }.sortedByDescending { it.lastRun }
 
+        private fun fileFor(context: Context, source: Source) =
+            File(context.filesDir, "${if (source.community) "subs" else "users"}/${source.name.lowercase()}.json")
+
+        /** Takes [id] off the Downloaded list; its files stay. A later download starts afresh (skipping nothing). */
+        fun forget(context: Context, id: String) { fileFor(context, Source.fromId(id)).delete() }
+
         /** Changes what to download for [id] next time. */
         fun setWanted(context: Context, id: String, photos: Boolean, videos: Boolean) {
             UserIndex(context, Source.fromId(id)).apply { this.photos = photos; this.videos = videos; save() }
         }
+    }
+}
+
+/** Deletes a user's or community's downloaded files. */
+object Deleter {
+    data class Result(val deleted: Int, val needConsent: List<android.net.Uri>)
+
+    /** Everything in Download/PostGrab/<folder>/ and its Photos and Videos folders. */
+    fun files(context: Context, folder: String): List<android.net.Uri> {
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        // LIKE treats _ and % as wildcards, and usernames have _: escape them.
+        val prefix = "${Environment.DIRECTORY_DOWNLOADS}/PostGrab/$folder/".replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val out = mutableListOf<android.net.Uri>()
+        context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'", arrayOf("$prefix%"), null)?.use { c ->
+            while (c.moveToNext()) out += android.content.ContentUris.withAppendedId(collection, c.getLong(0))
+        }
+        return out
+    }
+
+    /** Deletes what this install saved; files from an earlier install need Android's consent ([Result.needConsent]). */
+    fun delete(context: Context, folder: String): Result {
+        var n = 0
+        val consent = mutableListOf<android.net.Uri>()
+        for (uri in files(context, folder)) {
+            try { if (context.contentResolver.delete(uri, null, null) > 0) n++ } catch (e: SecurityException) { consent += uri }
+        }
+        return Result(n, consent)
     }
 }
 

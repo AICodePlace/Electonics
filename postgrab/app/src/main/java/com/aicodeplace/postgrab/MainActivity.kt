@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -171,6 +172,42 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(progress.running) { users = UserIndex.all(this@MainActivity) }
 
         val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+        var deleting by remember { mutableStateOf<String?>(null) }
+        // Android's own "Allow PostGrab to delete these files?" for files an earlier install saved.
+        val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+            Jobs.log(if (r.resultCode == RESULT_OK) "Deleted the files from the earlier install too." else "Kept the files from the earlier install.")
+        }
+        fun delete(id: String, withFiles: Boolean) {
+            val src = Source.fromId(id)
+            UserIndex.forget(this@MainActivity, id)
+            if (withFiles) {
+                val r = Deleter.delete(this@MainActivity, src.folder)
+                Jobs.log("$id: removed, ${r.deleted} files deleted")
+                if (r.needConsent.isNotEmpty()) {
+                    if (Build.VERSION.SDK_INT >= 30) consent.launch(androidx.activity.result.IntentSenderRequest.Builder(
+                        android.provider.MediaStore.createDeleteRequest(contentResolver, r.needConsent).intentSender).build())
+                    else Jobs.log("$id: ${r.needConsent.size} files from an earlier install were kept; delete them in a file app.")
+                }
+            } else Jobs.log("$id: removed from the list; its files are still in Download/PostGrab/${src.folder}")
+            users = UserIndex.all(this@MainActivity)
+        }
+        deleting?.let { id ->
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                title = { Text("Delete $id?") },
+                text = { Text("Remove from list: the files stay in Download/PostGrab/${Source.fromId(id).folder}.\n\n" +
+                    "Delete files too: also deletes all its downloaded photos and videos. This cannot be undone.") },
+                confirmButton = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        TextButton(onClick = { delete(id, withFiles = false); deleting = null }) { Text("Remove from list") }
+                        TextButton(onClick = { delete(id, withFiles = true); deleting = null }) {
+                            Text("Delete files too", color = MaterialTheme.colorScheme.error)
+                        }
+                        TextButton(onClick = { deleting = null }) { Text("Cancel") }
+                    }
+                },
+            )
+        }
         val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
         LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notify.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
@@ -309,6 +346,10 @@ class MainActivity : ComponentActivity() {
                                 onClick = { DownloadService.enqueue(this@MainActivity, Source.fromId(u.id), opts(false)) }) { Text("Get new") }
                             TextButton(enabled = u.photos || u.videos,
                                 onClick = { DownloadService.enqueue(this@MainActivity, Source.fromId(u.id), opts(true)) }) { Text("Scan all") }
+                            val busy = queue.any { it.first.equals(u.id, true) }
+                            TextButton(enabled = !busy, onClick = { deleting = u.id }) {
+                                Text("Delete", color = if (busy) Color.Unspecified else MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }

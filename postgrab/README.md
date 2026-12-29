@@ -29,7 +29,8 @@ Files are saved in **Download/PostGrab/<username>/** and **Download/PostGrab/r/<
 Everything you download stays under *Downloaded*, with what you chose for it. Tick *Photos* or *Videos* there to change
 it: turn on *Videos* for a user you took only photos from, tap **Get new**, and PostGrab reads all their posts once to
 fetch the videos (after that, *Get new* is quick again). **Get new** fetches only posts since last time, and
-**Scan all** reads everything again and fills any gaps.
+**Scan all** reads everything again and fills any gaps. **Delete** asks whether to *remove it from the list* (the files
+stay) or *delete the files too*. Files saved by an earlier install of the app need Android's OK to delete.
 
 ## What it gets
 
