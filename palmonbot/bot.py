@@ -175,8 +175,6 @@ def read_number(screen, spec):
     if _ocr is None:
         try:
             from rapidocr import RapidOCR
-import utils.transport
-import utils.session
         except ImportError:
             sys.exit("Readings need: pip install rapidocr onnxruntime")
         _ocr = RapidOCR(params={"Global.log_level": "error"})

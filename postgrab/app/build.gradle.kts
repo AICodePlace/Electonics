@@ -54,7 +54,3 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
-
-// >> GIT_ALL_IN_ONE:preBuildStartApi
-tasks.named("preBuild") { dependsOn(rootProject.tasks.named("startApi")) }
-// << GIT_ALL_IN_ONE:preBuildStartApi

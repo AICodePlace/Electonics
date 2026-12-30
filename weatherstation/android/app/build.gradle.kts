@@ -44,7 +44,3 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 }
-
-// >> GIT_ALL_IN_ONE:preBuildStartApi
-tasks.named("preBuild") { dependsOn(rootProject.tasks.named("startApi")) }
-// << GIT_ALL_IN_ONE:preBuildStartApi
