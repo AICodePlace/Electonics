@@ -175,24 +175,33 @@ class MainActivity : ComponentActivity() {
         val login = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
         var deleting by remember { mutableStateOf<String?>(null) }
         var cleaning by remember { mutableStateOf<String?>(null) }
+        var cleanProgress by remember { mutableStateOf("") }
+        val trashLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+            Jobs.log(if (r.resultCode == RESULT_OK) "Look-alike copies moved to the trash (restore them from Files › Trash within 30 days)."
+                else "Look-alike copies kept.")
+        }
         val scope = androidx.compose.runtime.rememberCoroutineScope()
         // Android's own "Allow PostGrab to delete these files?" for files an earlier install saved.
         val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
             Jobs.log(if (r.resultCode == RESULT_OK) "Deleted the files from the earlier install too." else "Kept the files from the earlier install.")
         }
-        /** Deletes copies of the same file among [id]'s downloads, keeping one of each. */
+        /** Finds copies among [id]'s downloads: exact ones are deleted, look-alikes go to Android's trash (restorable). */
         fun removeCopies(id: String) {
             cleaning = id
+            cleanProgress = ""
             scope.launch {
                 val src = Source.fromId(id)
-                val (n, consentNeeded) = withContext(Dispatchers.IO) {
-                    Deleter.removeCopies(this@MainActivity, src.folder, UserIndex(this@MainActivity, src))
+                val r = withContext(Dispatchers.IO) {
+                    Deleter.removeCopies(this@MainActivity, src.folder, UserIndex(this@MainActivity, src)) { done, total ->
+                        cleanProgress = "$done of $total"
+                    }
                 }
-                Jobs.log("$id: ${if (n == 0 && consentNeeded.isEmpty()) "no copies found" else "$n copies deleted"}")
-                if (consentNeeded.isNotEmpty()) {
-                    if (Build.VERSION.SDK_INT >= 30) consent.launch(androidx.activity.result.IntentSenderRequest.Builder(
-                        android.provider.MediaStore.createDeleteRequest(contentResolver, consentNeeded).intentSender).build())
-                    else Jobs.log("$id: ${consentNeeded.size} copies from an earlier install were kept; delete them in a file app.")
+                Jobs.log("$id: checked ${r.checked} files, ${r.groups} groups of copies; ${r.deleted} exact copies deleted" +
+                    if (r.toTrash.isNotEmpty()) ", ${r.toTrash.size} look-alikes to move to the trash" else "")
+                if (r.toTrash.isNotEmpty()) {
+                    if (Build.VERSION.SDK_INT >= 30) trashLauncher.launch(androidx.activity.result.IntentSenderRequest.Builder(
+                        android.provider.MediaStore.createTrashRequest(contentResolver, r.toTrash, true).intentSender).build())
+                    else Jobs.log("$id: Android 10 has no trash, so the ${r.toTrash.size} look-alikes were kept.")
                 }
                 cleaning = null
             }
@@ -374,7 +383,7 @@ class MainActivity : ComponentActivity() {
                         }
                         Row {
                             TextButton(enabled = !busy && cleaning == null, onClick = { removeCopies(u.id) }) {
-                                Text(if (cleaning == u.id) "Looking for copies…" else "Remove duplicates")
+                                Text(if (cleaning == u.id) "Looking for copies… $cleanProgress" else "Remove duplicates")
                             }
                         }
                     }

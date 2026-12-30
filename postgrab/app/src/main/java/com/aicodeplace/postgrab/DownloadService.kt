@@ -279,6 +279,12 @@ class DownloadService : Service() {
             }
             // A re-upload of the same file under another post: same contents, so keep one.
             if (!index.claim("sha:" + sha256(result.inputStream()))) return false
+            // A re-compressed repost: different bytes, same picture.
+            val look = if (item.kind == Kind.IMAGE) Looks.ofFile(result) else null
+            if (look != null) synchronized(index) {
+                if (Looks.known(index, look)) return false
+                index.media += Looks.key(look.first, look.second, look.third)
+            }
             Saver.save(this, folder, item.fileName(), result)
             return true
         } finally {
