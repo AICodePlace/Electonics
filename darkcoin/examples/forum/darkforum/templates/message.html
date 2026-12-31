@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="card narrow center"><h1>{{ title }}</h1><p class="muted">{{ text }}</p>
+{% if action %}<a class="btn" href="{{ action[0] }}">{{ action[1] }}</a>{% else %}<a class="btn secondary" href="/">Back to the forums</a>{% endif %}</div>
+{% endblock %}

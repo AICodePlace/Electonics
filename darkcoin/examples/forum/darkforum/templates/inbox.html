@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar %}
+{% block title %}Messages · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><div><h1>Messages</h1><p class="muted">Private conversations. VIPs can write to any member; members can answer a VIP.</p></div>
+  {% if is_vip(user) %}<a class="btn" href="/messages/new">✉ New message</a>{% else %}<a class="btn secondary" href="/vip">★ Get VIP to start conversations</a>{% endif %}</div>
+<div class="card list">
+{% for c in conversations %}
+  <a class="topic-row {{ 'unread' if c.new }}" href="/messages/{{ c.id }}">{{ avatar(c.other_name) }}
+    <span class="t-main"><b>{{ c.other_name }}{% if c.new %} <b class="count">{{ c.new }}</b>{% endif %}</b><span class="muted small clip">{{ c.last_body }}</span></span>
+    <span class="t-last muted small">{{ c.last_at|ago }}</span></a>
+{% else %}<div class="empty"><p class="muted">No conversations yet.</p></div>{% endfor %}
+</div>
+{% endblock %}

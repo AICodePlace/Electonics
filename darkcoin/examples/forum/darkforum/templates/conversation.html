@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, photo_grid, photo_input %}
+{% block title %}{{ cv.other_name }} · Messages · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="crumbs"><a href="/messages">Messages</a> › {{ cv.other_name }}</div>
+<div class="head"><h1>{{ avatar(cv.other_name) }} <a href="/u/{{ cv.other_name }}">{{ cv.other_name }}</a></h1></div>
+<div class="chat">
+{% for m in messages %}
+  <div class="bubble {{ 'mine' if m.user_id == user.id }}" id="m{{ m.id }}">
+    <div class="text">{{ m.body|render }}</div>{{ photo_grid(photos[m.id]) }}
+    <span class="muted tiny">{{ m.created_at|ago }}</span></div>
+{% endfor %}
+</div>
+{% if can_write %}
+<form class="card reply" method="post" action="/messages/{{ cv.id }}" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <textarea name="body" rows="3" maxlength="5000" required placeholder="Write a message…"></textarea>
+  {{ photo_input() }}<button data-once>Send</button>
+</form>
+{% else %}<div class="alert warn">{{ cv.other_name }} is no longer VIP. <a href="/vip">Become VIP</a> to keep writing.</div>{% endif %}
+{% endblock %}

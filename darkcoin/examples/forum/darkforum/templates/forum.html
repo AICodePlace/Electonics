@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, pager %}
+{% block title %}{{ forum.name }} · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="crumbs"><a href="/">Forums</a> › {{ forum.name }}</div>
+<div class="head"><div><h1>{{ forum.name }}{% if forum.vip_only %} <span class="badge vip">VIP</span>{% endif %}</h1><p class="muted">{{ forum.description }}</p></div>
+  {% if can_post(user) %}<a class="btn" href="/f/{{ forum.id }}/new">+ New topic</a>{% elif not is_member(user) %}<a class="btn" href="/join">Join to post</a>{% endif %}</div>
+<div class="card list">
+{% for t in topics %}
+  <a class="topic-row" href="/t/{{ t.id }}">
+    {{ avatar(t.author) }}
+    <span class="t-main"><b>{% if t.pinned %}<span class="tag pin">Pinned</span> {% endif %}{% if t.locked %}<span class="tag">Locked</span> {% endif %}{{ t.title }}</b>
+      <span class="muted small">by {{ t.author }} · {{ t.created_at|ago }}{% if t.photos %} · 📷 {{ t.photos }}{% endif %}</span></span>
+    <span class="t-replies"><b>{{ t.replies }}</b> {{ 'reply' if t.replies == 1 else 'replies' }}</span>
+    <span class="t-last muted small">{{ t.last_user }}<br>{{ t.last_post_at|ago }}</span>
+  </a>
+{% else %}
+  <div class="empty"><p class="muted">No topics yet.{% if can_post(user) %} <a href="/f/{{ forum.id }}/new">Start the first one</a>.{% endif %}</p></div>
+{% endfor %}
+</div>
+{{ pager(page_no, pages, '/f/' ~ forum.id ~ '?') }}
+{% endblock %}

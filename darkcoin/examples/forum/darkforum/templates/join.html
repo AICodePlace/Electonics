@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Join · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="join">
+  <div class="card">
+    <h1>Join {{ s.name }}</h1>
+    <ol class="steps">
+      <li class="{{ 'done' if user else 'now' }}"><b>Sign in with DarkCoin</b><span>No new password: your DarkCoin account is your login.</span></li>
+      <li class="{{ 'now' if user }}"><b>Pick a username</b><span>This is the name other members see.</span></li>
+      <li><b>Pay {{ fmt(fee) }} DC, once</b><span>On DarkCoin's own page, from your wallet. Then you are in.</span></li>
+    </ol>
+    {% if not user %}
+      <a class="btn block" href="/login?next=/join">Continue with DarkCoin</a>
+      <p class="hint center">No DarkCoin account? You can open one on the next page and top up from 1 €.</p>
+    {% else %}
+      {% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
+      <form method="post" action="/join">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="username">Username</label>
+        <input id="username" name="username" required minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" autocomplete="off"
+               value="{{ username or user.username or '' }}" placeholder="e.g. night_owl">
+        <div class="hint">3 to 20 letters, digits or _. Signed in with DarkCoin as {{ user.dc_name }}.</div>
+        <label class="check"><input type="checkbox" name="agree" value="1" required> I will be respectful, post only photos I may share, and nothing illegal.</label>
+        <button class="block">Pay {{ fmt(fee) }} DC and join</button>
+      </form>
+      <p class="hint center">You confirm the payment on DarkCoin's page. The forum never sees your DarkCoin password.</p>
+    {% endif %}
+  </div>
+  <div class="card perks">
+    <h2>What you get</h2>
+    <div class="perk"><b>Member · {{ fmt(fee) }} DC once</b><span>Read everything, open topics, reply, share photos.</span></div>
+    <div class="perk vip"><b>★ VIP · {{ fmt(vip_price) }} DC / {{ vip_days }} days</b><span>Private messages with any member, VIP-only forums, a VIP badge.</span></div>
+  </div>
+</div>
+{% endblock %}

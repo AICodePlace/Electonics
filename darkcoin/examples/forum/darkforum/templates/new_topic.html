@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_ui.html" import photo_input %}
+{% block title %}New topic · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="crumbs"><a href="/">Forums</a> › <a href="/f/{{ forum.id }}">{{ forum.name }}</a> › New topic</div>
+<form class="card" method="post" action="/f/{{ forum.id }}/new" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h1>New topic in {{ forum.name }}</h1>
+  {% if error %}<div class="alert bad">{{ error }}</div>{% endif %}
+  <label for="title">Title</label><input id="title" name="title" maxlength="120" required value="{{ title }}">
+  <label for="body">Message</label><textarea id="body" name="body" rows="9" maxlength="20000" required>{{ body }}</textarea>
+  {{ photo_input() }}
+  <button data-once>Post topic</button>
+</form>
+{% endblock %}

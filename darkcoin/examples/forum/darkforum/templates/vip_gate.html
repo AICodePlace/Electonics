@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block body %}
+<div class="card narrow center gate"><span class="big-star">★</span><h1>{{ forum.name }} is for VIPs</h1>
+  <p class="muted">VIP is {{ fmt(price) }} DC for {{ days }} days: VIP forums and private messages with any member.</p>
+  <a class="btn" href="/vip">Become VIP</a></div>
+{% endblock %}

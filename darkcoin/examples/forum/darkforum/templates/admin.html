@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, badges %}
+{% block title %}Admin · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><h1>Admin</h1>
+  <nav class="tabs"><a href="#overview">Overview</a><a href="#forums">Forums</a><a href="#members">Members</a><a href="#settings">VIP price</a><a href="#payments">Payments</a></nav></div>
+
+<section id="overview" class="kpis">
+  <div class="card kpi"><span>Members</span><b>{{ counts.members }}</b><small>{{ counts.pending }} signed in but not paid</small></div>
+  <div class="card kpi"><span>VIPs now</span><b>{{ counts.vips }}</b><small>{{ fmt(vip_price) }} DC / {{ vip_days }} days</small></div>
+  <div class="card kpi"><span>Joining fees</span><b>{{ fmt(income.join[0]) }} DC</b><small>{{ income.join[1] }} {{ income.join[1]|plural('payment') }}</small></div>
+  <div class="card kpi"><span>VIP income</span><b>{{ fmt(income.vip[0]) }} DC</b><small>{{ income.vip[1] }} {{ income.vip[1]|plural('payment') }}</small></div>
+</section>
+
+<section id="forums" class="card">
+  <h2>Forums</h2>
+  {% for f in forums %}
+  <form class="forum-edit" method="post" action="/admin/forums/{{ f.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="order"><button class="secondary sm" name="action" value="up" title="Move up" {{ 'disabled' if loop.first }}>↑</button><button class="secondary sm" name="action" value="down" title="Move down" {{ 'disabled' if loop.last }}>↓</button></div>
+    <input name="name" value="{{ f.name }}" maxlength="60" required aria-label="Name">
+    <input name="description" value="{{ f.description }}" maxlength="300" placeholder="Description" aria-label="Description">
+    <label class="check"><input type="checkbox" name="vip_only" value="1" {{ 'checked' if f.vip_only }}> VIP only</label>
+    <span class="muted small nowrap">{{ f.topics }} {{ f.topics|plural('topic') }}</span>
+    <button class="sm" name="action" value="save">Save</button>
+    <button class="danger sm" name="action" value="delete" data-confirm="Delete “{{ f.name }}” with its {{ f.topics }} {{ f.topics|plural('topic') }}, {{ f.posts }} posts and their photos? This can't be undone.">Delete</button>
+  </form>
+  {% else %}<p class="muted">No forums yet. Create the first one below.</p>{% endfor %}
+  <h3>New forum</h3>
+  <form class="forum-edit new" method="post" action="/admin/forums"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <input name="name" maxlength="60" required placeholder="Name, e.g. General">
+    <input name="description" maxlength="300" placeholder="What it is for">
+    <label class="check"><input type="checkbox" name="vip_only" value="1"> VIP only</label>
+    <button class="sm">+ Create forum</button>
+  </form>
+</section>
+
+<section id="members" class="card">
+  <div class="row-between"><h2>Members</h2><form class="search" method="get" action="/admin#members"><input name="q" value="{{ q }}" placeholder="Username, DarkCoin name or usr_ id"></form></div>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>Member</th><th>DarkCoin</th><th>Status</th><th>Posts</th><th>Actions</th></tr></thead>
+    <tbody>
+    {% for m in members %}<tr>
+      <td>{% if m.username %}{{ avatar(m.username, 'sm') }} <a href="/u/{{ m.username }}">{{ m.username }}</a>{% else %}<span class="muted">(not chosen)</span>{% endif %}</td>
+      <td class="small">{{ m.dc_name }}<br><span class="muted mono">{{ m.dc_user }}</span></td>
+      <td>{% if m.role == 'pending' %}<span class="badge">Not paid</span>{% else %}{{ badges(m) }}{% if m.role == 'member' and not m.banned and m.vip_until <= now %}<span class="badge">Member</span>{% endif %}{% endif %}
+        {% if m.vip_until > now and m.role != 'admin' %}<div class="muted tiny">VIP until {{ m.vip_until|date }}</div>{% endif %}</td>
+      <td>{{ m.posts }}</td>
+      <td>{% if m.role != 'pending' %}<form class="actions" method="post" action="/admin/members/{{ m.id }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="q" value="{{ q }}">
+        {% if m.role == 'admin' %}<button class="secondary sm" name="action" value="make_member" data-confirm="Remove admin rights from {{ m.username }}?">Remove admin</button>
+        {% else %}<button class="secondary sm" name="action" value="make_admin" data-confirm="Make {{ m.username }} an admin? Admins can change everything.">Make admin</button>
+          {% if m.banned %}<button class="secondary sm" name="action" value="unban">Unsuspend</button>{% else %}<button class="danger sm" name="action" value="ban" data-confirm="Suspend {{ m.username }}? They can read but not post, and are signed out.">Suspend</button>{% endif %}{% endif %}
+        <span class="give"><input name="days" type="number" min="1" max="3650" value="30" aria-label="VIP days"><button class="secondary sm" name="action" value="give_vip">Give VIP days</button></span>
+        {% if m.vip_until > now %}<button class="secondary sm" name="action" value="end_vip">End VIP</button>{% endif %}
+      </form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+</section>
+
+<section id="settings" class="card narrowish">
+  <h2>VIP price</h2>
+  <form method="post" action="/admin/settings" class="inline-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Price (DC)<input name="vip_price" value="{{ fmt(vip_price) }}" inputmode="decimal" required></label>
+    <label>Length (days)<input name="vip_days" type="number" min="1" max="365" value="{{ vip_days }}" required></label>
+    <button>Save</button></form>
+  <p class="hint">New purchases use the new price. The joining fee is {{ fmt(s.join_fee) }} DC (set by FORUM_JOIN_FEE on the server).</p>
+</section>
+
+<section id="payments" class="card">
+  <h2>Payments</h2>
+  <div class="table-wrap"><table class="table">
+    <thead><tr><th>When</th><th>Member</th><th>What</th><th class="r">Amount</th><th>Status</th><th>DarkCoin payment</th></tr></thead>
+    <tbody>{% for p in payments %}<tr><td class="small">{{ p.created_at|ago }}</td><td>{{ p.username or p.dc_name }}</td>
+      <td>{{ 'Joining fee' if p.kind == 'join' else 'VIP, ' ~ p.days ~ ' days' }}</td><td class="r mono">{{ fmt(p.amount) }} DC</td>
+      <td>{% if p.status == 'paid' %}<span class="badge ok">Paid</span>{% else %}<span class="badge">Not paid</span>{% endif %}</td>
+      <td class="mono small">{{ p.dc_payment or '' }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No payments yet.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}

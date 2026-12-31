@@ -48,6 +48,7 @@
 cd darkcoin/server && python3 -m pytest -q tests
 cd ../sdk/python && python3 -m pytest -q tests
 cd ../js && npm test
+cd ../../examples/forum && python3 -m pytest -q tests   # DarkForum
 cd ../.. && python3 -m pytest -q tests          # end to end (needs Playwright; the global install is used)
 cd android && ./gradlew --no-daemon :app:testReleaseUnitTest --tests '*MoneyTest' :app:assembleRelease
 ```
