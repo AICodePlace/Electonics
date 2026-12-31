@@ -30,6 +30,8 @@ DarkCoin"**, using the **Python** or **JavaScript** kit. Website and app both ha
   after. A non-matching name needs an extra tick. A review lasts 10 minutes and sends only once.
 - **Statement:** period presets or dates, filter by type and direction, search; opening and closing balance, money in
   and out, running balance per line; CSV download and print/PDF; a receipt page for every transaction.
+- **Security:** change the password (signs out every other browser and phone), see every signed-in browser and
+  phone, sign one out (a lost phone), or sign out everywhere else.
 - **Light / Dark / Auto:** the switch is in the sidebar (on phones, the button in the top bar). Auto follows the
   device. The choice is kept in the browser.
 
@@ -49,7 +51,7 @@ enter the server's address (for example `https://pay.example.com`) and sign in o
 - **Top up:** opens Stripe's card page in the browser; "Back to the app" returns you (`darkcoin://` link).
 - **Pay a shop's link:** share a payment link to the app (or paste it), then pay with your fingerprint. Shops need
   nothing new: it is the same payment link.
-- **Settings:** Light / Dark / Phone setting; fingerprint lock (asked on opening and after a minute away); hide in
+- **Settings:** Light / Dark / Phone setting; change password; signed-in devices (sign out a device, or all others); fingerprint lock (asked on opening and after a minute away); hide in
   recent apps and block screenshots (on by default); sign out.
 - Security: the sign-in is a device token (`dc_mt_…`, 30 days, renewed while used), stored encrypted with an Android
   Keystore key; plain `http://` is refused except to `localhost` / `10.0.2.2` (the emulator's address for your
@@ -89,7 +91,7 @@ of card payment. Under *Developers*, register a site to get its keys, then run a
 ## Tests
 
 ```bash
-cd darkcoin/server && python3 -m pytest -q tests        # 31 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe, app API
+cd darkcoin/server && python3 -m pytest -q tests        # 37 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe, app API, account security
 cd darkcoin/sdk/python && python3 -m pytest -q tests    # Python kit
 cd darkcoin/sdk/js && npm test                          # JavaScript kit
 cd darkcoin && python3 -m pytest -q tests               # end to end: real server, both shops, real browser (needs Playwright)

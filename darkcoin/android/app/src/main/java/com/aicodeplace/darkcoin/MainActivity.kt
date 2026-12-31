@@ -174,6 +174,8 @@ class MainActivity : FragmentActivity() {
                         Screen.TopUp -> TopUpScreen(state)
                         is Screen.Transaction -> TransactionScreen(state, s.line)
                         is Screen.Pay -> PayScreen(state, s.link)
+                        Screen.Password -> PasswordScreen(state)
+                        Screen.Devices -> DevicesScreen(state)
                         else -> {}
                     }
                 }

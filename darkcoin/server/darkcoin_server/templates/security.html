@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Security · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><div><h1>Security</h1><p>Your password, and every browser and phone signed in to your account.</p></div></div>
+{% if notice %}<div class="alert ok">{{ icon('check') }}<div>{{ notice }}</div></div>{% endif %}
+<div class="grid g-main">
+  <div class="card">
+    <h2>Change password</h2>
+    <p class="small muted" style="margin-top:-4px">{% if changed %}Last changed {{ changed|date }}.{% else %}Not changed since you opened the account.{% endif %}
+      Changing it <b>signs out every other browser and phone</b>, so use it if you think someone else knows your password or you lost a phone.</p>
+    {% if error %}<div class="alert bad">{{ icon('alert') }}<div>{{ error }}</div></div>{% endif %}
+    <form method="post" action="/security/password" autocomplete="off">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="cur">Current password</label>
+      <input id="cur" name="current_password" type="password" required autocomplete="current-password" class="{{ 'err' if field == 'current' }}">
+      <label for="new">New password</label>
+      <input id="new" name="new_password" type="password" required minlength="10" autocomplete="new-password" class="{{ 'err' if field == 'new' }}">
+      <div class="hint">At least 10 characters. Don't use one you use anywhere else.</div>
+      <label for="rep">New password again</label>
+      <input id="rep" name="repeat_password" type="password" required minlength="10" autocomplete="new-password" class="{{ 'err' if field == 'repeat' }}">
+      <button class="block">{{ icon('key') }}Change password</button>
+    </form>
+  </div>
+  <div class="card">
+    <div class="row-between"><h2>Signed in</h2><span class="badge">{{ devices|length }} device{{ 's' if devices|length != 1 }}</span></div>
+    <p class="small muted" style="margin-top:-4px">Sign out anything you don't recognise, then change your password.</p>
+    <div class="devices">
+    {% for d in devices %}
+      <div class="device">
+        <span class="ico">{{ icon('phone' if d.kind == 'app' else 'monitor') }}</span>
+        <div class="grow">
+          <b>{{ d.name }}</b>{% if d.current %} <span class="badge brand">This {{ 'phone' if d.kind == 'app' else 'browser' }}</span>{% endif %}
+          <div class="small muted">{{ 'App' if d.kind == 'app' else 'Website' }} · signed in {{ d.created_at|day if d.created_at else 'earlier' }} · last active {{ d.last_used_at|date }}</div>
+        </div>
+        <form method="post" action="/security/signout" data-confirm="Sign out {{ d.name }}{{ ' (this browser)' if d.current }}?">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="device" value="{{ d.id }}">
+          <button class="secondary sm">Sign out</button>
+        </form>
+      </div>
+    {% endfor %}
+    </div>
+    {% if devices|length > 1 %}
+    <form method="post" action="/security/signout-others" data-confirm="Sign out every other browser and phone? You stay signed in here.">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="secondary block">Sign out everywhere else</button>
+    </form>
+    {% endif %}
+    <div class="hint" style="margin-top:14px">Shops where you used "Log in with {{ s.name }}" are also signed out when you change your password or sign out everywhere else.</div>
+  </div>
+</div>
+{% endblock %}

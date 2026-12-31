@@ -39,6 +39,11 @@
     if (p) { e.preventDefault(); $("number").value = p.dataset.payeeNumber; $("name").value = p.dataset.payeeName; check(); $("amount").focus(); }
   });
 
+  // Forms that change something you can't take back ask first (signing a device out).
+  document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+    form.addEventListener("submit", function (e) { if (!confirm(form.dataset.confirm)) e.preventDefault(); });
+  });
+
   // A confirm button submits once: a double click cannot send twice (the server also refuses a second confirm).
   document.querySelectorAll("form").forEach(function (form) {
     form.addEventListener("submit", function (e) {

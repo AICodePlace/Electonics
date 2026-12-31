@@ -15,6 +15,8 @@ sealed interface Screen {
     data object TopUp : Screen
     data class Transaction(val line: Line) : Screen
     data class Pay(val link: String) : Screen
+    data object Password : Screen
+    data object Devices : Screen
 }
 
 /** Prefill for the Send tab (from "Send again" or a recent recipient). */

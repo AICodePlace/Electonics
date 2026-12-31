@@ -231,3 +231,8 @@ button, .btn { white-space: nowrap; }
 .mobilebar .theme { margin: 0; flex: none; } .mobilebar .theme button { padding: 4px 7px; }
 .themebtn { flex: none; background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 8px; padding: 6px 9px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
 @media (max-width: 520px) { .mobilebar { flex-wrap: wrap; } .mobilebar nav { order: 3; width: 100%; margin-left: 0; } .themebtn { margin-left: auto; } }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.devices { margin: 8px 0 4px; }
+.device { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line2); }
+.device:first-child { border-top: 0; } .device .grow { flex: 1; min-width: 0; } .device form { margin: 0; }
+input.err { border-color: var(--bad); }

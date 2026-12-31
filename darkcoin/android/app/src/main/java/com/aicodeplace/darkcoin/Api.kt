@@ -40,6 +40,8 @@ data class PaymentInfo(
     val balance: Long, val short: Long, val forSomeoneElse: Boolean, val returnUrl: String,
 )
 data class TopUpStart(val checkoutUrl: String?, val credited: Boolean)
+data class Device(val id: String, val kind: String, val name: String, val createdAt: Long, val lastUsedAt: Long, val current: Boolean)
+data class Devices(val devices: List<Device>, val passwordChangedAt: Long)
 
 private fun JSONObject.s(k: String) = if (isNull(k)) "" else optString(k, "")
 private fun JSONObject.l(k: String) = if (isNull(k)) 0L else optLong(k, 0)
@@ -156,6 +158,21 @@ class Api(private val store: Session, private val onSignedOut: () -> Unit) {
         val o = json("POST", "/api/app/topup", JSONObject().put("amount", amount))
         return TopUpStart(o.s("checkout_url").ifBlank { null }, o.optBoolean("credited"))
     }
+
+    // ---- account security
+    /** Returns how many other browsers and phones were signed out; this phone stays signed in. */
+    suspend fun changePassword(current: String, new: String): Int =
+        json("POST", "/api/app/password", JSONObject().put("current", current).put("new", new).put("repeat", new)).optInt("signed_out")
+
+    suspend fun devices(): Devices {
+        val o = json("GET", "/api/app/devices")
+        return Devices(o.getJSONArray("devices").objects().map {
+            Device(it.s("id"), it.s("kind"), it.s("name"), it.l("created_at"), it.l("last_used_at"), it.optBoolean("current"))
+        }, o.l("password_changed_at"))
+    }
+
+    suspend fun signOutDevice(id: String) { json("POST", "/api/app/devices/${enc(id)}/signout") }
+    suspend fun signOutOthers(): Int = json("POST", "/api/app/devices/signout-others").optInt("signed_out")
 
     suspend fun payment(link: String): PaymentInfo = payment(json("GET", "/api/app/payment?link=${enc(link)}"))
     suspend fun pay(id: String): PaymentInfo = payment(json("POST", "/api/app/payments/${enc(id)}/pay"))

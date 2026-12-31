@@ -126,3 +126,7 @@ renewed each time it is used; only its SHA-256 is stored.
 | `GET /api/app/payment?link=…` | Reads a partner's payment link: merchant, amount, `short` (how much is missing), `for_someone_else`, `return_url` |
 | `POST /api/app/payments/{id}/pay` | Pays it (402 `insufficient_funds`) |
 | `POST /api/app/payments/{id}/cancel` | The customer cancels it |
+| `POST /api/app/password` `{current, new}` | Changes the password; signs out every other browser and phone and partner sign-ins; this phone stays in. `{signed_out}`. Errors name the `field` (`current`, `new`); wrong current passwords count like failed sign-ins |
+| `GET /api/app/devices` | `{devices: [{id, kind: "web"\|"app", name, created_at, last_used_at, current}], password_changed_at}` |
+| `POST /api/app/devices/{id}/signout` | Signs one of the account's own devices out (404 for anything else) |
+| `POST /api/app/devices/signout-others` | Signs out everything except this phone. `{signed_out}` |

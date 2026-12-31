@@ -80,4 +80,5 @@ class ScreenshotTest(private val dark: Boolean) {
     @Test fun topup() = shoot("topup") { TopUpScreen(it) }
     @Test fun settings() = shoot("settings") { SettingsScreen(it) {} }
     @Test fun login() = shoot("login") { LoginScreen(it) }
+    @Test fun password() = shoot("password") { PasswordScreen(it) }
 }

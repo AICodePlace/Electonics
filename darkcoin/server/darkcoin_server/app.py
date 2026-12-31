@@ -100,10 +100,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tok = request.cookies.get("dc_session")
         if tok:
             conn = conn_for(request)
-            row = conn.execute("""SELECT u.*, s.csrf FROM sessions s JOIN users u ON u.id = s.user_id
-                                  WHERE s.token_hash = ? AND s.expires_at > ?""", (security.sha256(tok), now())).fetchone()
+            h = security.sha256(tok)
+            row = conn.execute("""SELECT u.*, s.csrf, s.last_used_at AS session_used FROM sessions s JOIN users u ON u.id = s.user_id
+                                  WHERE s.token_hash = ? AND s.expires_at > ?""", (h, now())).fetchone()
             if row:
                 user, csrf = row, row["csrf"]
+                request.state.session_hash = h
+                if row["session_used"] < now() - 60:
+                    conn.execute("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?", (now(), h))
         request.state.user, request.state.csrf = user, csrf
         return user, csrf
 
@@ -131,14 +135,75 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         target = request.url.path + (("?" + request.url.query) if request.url.query else "")
         return RedirectResponse("/login?" + urlencode({"next": target}), status_code=303)
 
-    def start_session(user_id: int, response: Response) -> None:
+    def start_session(user_id: int, response: Response, request: Request | None = None) -> None:
         tok = security.token()
+        device = browser_name(request.headers.get("user-agent", "")) if request else ""
         conn = db.connect(s.db_path)
-        conn.execute("INSERT INTO sessions (token_hash, user_id, csrf, expires_at) VALUES (?, ?, ?, ?)",
-                     (security.sha256(tok), user_id, security.token(nbytes=16), now() + s.session_days * 86400))
+        conn.execute("INSERT INTO sessions (token_hash, user_id, csrf, expires_at, device, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (security.sha256(tok), user_id, security.token(nbytes=16), now() + s.session_days * 86400, device, now(), now()))
         conn.close()
         response.set_cookie("dc_session", tok, httponly=True, samesite="lax", secure=s.secure_cookies,
                             max_age=s.session_days * 86400)
+
+    # ---- account security: signed-in devices, signing out remotely, changing the password
+    def browser_name(ua: str) -> str:
+        """A short label for a browser, from its User-Agent: "Firefox on Windows". Only shown to the account's owner."""
+        app_ = next((n for k, n in (("Edg/", "Edge"), ("OPR/", "Opera"), ("SamsungBrowser", "Samsung Internet"), ("Firefox/", "Firefox"),
+                                    ("Chrome/", "Chrome"), ("Safari/", "Safari")) if k in ua), "A browser")
+        os_ = next((n for k, n in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"),
+                                   ("Mac OS X", "Mac"), ("CrOS", "ChromeOS"), ("Linux", "Linux")) if k in ua), "")
+        return f"{app_} on {os_}" if os_ else app_
+
+    def device_list(conn, user_id: int, this_web: str | None = None, this_app: str | None = None) -> list[dict]:
+        """Every place the account is signed in: browsers (sessions) and phones (app tokens), most recently used first."""
+        out = []
+        for r in conn.execute("SELECT * FROM sessions WHERE user_id = ? AND expires_at > ?", (user_id, now())):
+            out.append({"id": "web_" + r["token_hash"][:16], "kind": "web", "name": r["device"] or "A browser",
+                        "created_at": r["created_at"], "last_used_at": r["last_used_at"] or r["created_at"],
+                        "current": r["token_hash"] == this_web})
+        for r in conn.execute("SELECT * FROM app_tokens WHERE user_id = ? AND expires_at > ?", (user_id, now())):
+            out.append({"id": "app_" + r["token_hash"][:16], "kind": "app", "name": r["device"] or "Android phone",
+                        "created_at": r["created_at"], "last_used_at": r["last_used_at"], "current": r["token_hash"] == this_app})
+        return sorted(out, key=lambda d: (not d["current"], -d["last_used_at"]))
+
+    def sign_out_device(conn, user_id: int, device_id: str) -> bool:
+        """Signs one browser or phone out, by the id from device_list. Only the account's own devices."""
+        kind, _, prefix = device_id.partition("_")
+        if kind not in ("web", "app") or not re.fullmatch(r"[0-9a-f]{16}", prefix):
+            return False
+        table = "sessions" if kind == "web" else "app_tokens"
+        return conn.execute(f"DELETE FROM {table} WHERE user_id = ? AND substr(token_hash, 1, 16) = ?", (user_id, prefix)).rowcount > 0
+
+    def sign_out_others(conn, user_id: int, this_web: str | None = None, this_app: str | None = None) -> int:
+        """Signs out every browser and phone except the one asking, and ends partner sites' sign-in tokens.
+        Returns how many browsers and phones were signed out."""
+        with tx(conn):
+            n = conn.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (user_id, this_web or "")).rowcount
+            n += conn.execute("DELETE FROM app_tokens WHERE user_id = ? AND token_hash != ?", (user_id, this_app or "")).rowcount
+            conn.execute("DELETE FROM oauth_tokens WHERE user_id = ?", (user_id,))
+        return n
+
+    def change_password(conn, user, current_pw: str, new_pw: str, repeat: str,
+                        this_web: str | None = None, this_app: str | None = None) -> tuple[str | None, str, int]:
+        """Returns (error, field, devices signed out). Wrong current passwords count like failed sign-ins."""
+        key = user["email"].lower()
+        recent = [t for t in login_failures[key] if t > time.time() - 900]
+        login_failures[key] = recent
+        if len(recent) >= 10:
+            return "Too many tries. Wait 15 minutes and try again.", "current", 0
+        if not security.check_password(current_pw, user["password_hash"]):
+            recent.append(time.time())
+            return "Your current password is not right.", "current", 0
+        if len(new_pw) < 10:
+            return "Use a new password of at least 10 characters.", "new", 0
+        if new_pw == current_pw:
+            return "Choose a password different from the current one.", "new", 0
+        if new_pw != repeat:
+            return "The two new passwords are not the same.", "repeat", 0
+        conn.execute("UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?",
+                     (security.hash_password(new_pw), now(), user["id"]))
+        login_failures.pop(key, None)
+        return None, "", sign_out_others(conn, user["id"], this_web, this_app)
 
     def add_query(url: str, **params) -> str:
         p = urlsplit(url)
@@ -181,7 +246,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return with_pre_cookie(request, page(request, "signup.html", status=400, error="That email already has an account: sign in.",
                                                  email=email, name=name, next=next))
         response = RedirectResponse(safe_next(next), status_code=303)
-        start_session(cur.lastrowid, response)
+        start_session(cur.lastrowid, response, request)
         return response
 
     @app.get("/login", response_class=HTMLResponse)
@@ -203,7 +268,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                                                  error="Wrong email or password."))
         login_failures.pop(key, None)
         response = RedirectResponse(safe_next(next), status_code=303)
-        start_session(row["id"], response)
+        start_session(row["id"], response, request)
         return response
 
     @app.post("/logout")
@@ -246,6 +311,62 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return page(request, "wallet.html", balance=ledger.balance(conn, user["id"]), history=ledger.history(conn, user["id"], limit=8),
                     number=ledger.number_of(conn, user["id"]), month=month, payees=recent_payees(conn, user["id"], 4),
                     next=next if next.startswith("/pay/") else "", notice=notice, active="overview")
+
+    # ---- Security page: password, signed-in devices
+    @app.get("/security", response_class=HTMLResponse)
+    def security_page(request: Request, done: str = "", n: int = 0):
+        user = need_user(request)
+        if not user:
+            return login_redirect(request)
+        conn = conn_for(request)
+        notice = {"password": "Your password is changed.", "others": "", "one": "That device is signed out."}.get(done)
+        if done in ("password", "others"):
+            notice = (notice + " " if notice else "") + (
+                f"{n} other device{'s' if n != 1 else ''} {'were' if n != 1 else 'was'} signed out." if n else "No other device was signed in.")
+        return page(request, "security.html", active="security", notice=notice,
+                    devices=device_list(conn, user["id"], this_web=getattr(request.state, "session_hash", None)),
+                    changed=user["password_changed_at"])
+
+    @app.post("/security/password", response_class=HTMLResponse)
+    def security_password(request: Request, current_password: str = Form(""), new_password: str = Form(""),
+                          repeat_password: str = Form(""), csrf: str = Form("")):
+        user, _ = current(request)
+        if not user:
+            return login_redirect(request)
+        if not check_csrf(request, csrf):
+            return message(request, "Form expired", "Go back, reload the page and try again.")
+        conn = conn_for(request)
+        error, field, n = change_password(conn, user, current_password, new_password, repeat_password,
+                                          this_web=request.state.session_hash)
+        if error:
+            return page(request, "security.html", status=400, active="security", error=error, field=field,
+                        devices=device_list(conn, user["id"], this_web=request.state.session_hash), changed=user["password_changed_at"])
+        return RedirectResponse(f"/security?done=password&n={n}", status_code=303)
+
+    @app.post("/security/signout")
+    def security_signout(request: Request, device: str = Form(""), csrf: str = Form("")):
+        user, _ = current(request)
+        if not user:
+            return login_redirect(request)
+        if not check_csrf(request, csrf):
+            return message(request, "Form expired", "Go back, reload the page and try again.")
+        mine = device == "web_" + request.state.session_hash[:16]
+        sign_out_device(conn_for(request), user["id"], device)
+        if mine:   # signed this browser out: like the Sign out button
+            response = RedirectResponse("/", status_code=303)
+            response.delete_cookie("dc_session")
+            return response
+        return RedirectResponse("/security?done=one", status_code=303)
+
+    @app.post("/security/signout-others")
+    def security_signout_others(request: Request, csrf: str = Form("")):
+        user, _ = current(request)
+        if not user:
+            return login_redirect(request)
+        if not check_csrf(request, csrf):
+            return message(request, "Form expired", "Go back, reload the page and try again.")
+        n = sign_out_others(conn_for(request), user["id"], this_web=request.state.session_hash)
+        return RedirectResponse(f"/security?done=others&n={n}", status_code=303)
 
     @app.get("/topup", response_class=HTMLResponse)
     def topup_page(request: Request, next: str = ""):
@@ -1022,6 +1143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                               WHERE t.token_hash = ? AND t.expires_at > ?""", (h, now())).fetchone()
         if not row:
             raise ApiError(401, "signed_out", "Your sign-in expired. Sign in again.")
+        request.state.app_hash = h
         conn.execute("UPDATE app_tokens SET last_used_at = ?, expires_at = ? WHERE token_hash = ?",
                      (now(), now() + APP_TOKEN_DAYS * 86400, h))
         return row
@@ -1248,5 +1370,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if not p:
             raise ApiError(404, "not_found", "This payment link is not valid.")
         return app_payment_json(conn, u, p)
+
+    # ---- phone app: password and signed-in devices
+    @app.post("/api/app/password")
+    async def app_password(request: Request):
+        u = app_user(request)
+        b = await body_json(request)
+        new = str(b.get("new", ""))
+        error, field, n = change_password(conn_for(request), u, str(b.get("current", "")), new, str(b.get("repeat", new)),
+                                          this_app=request.state.app_hash)
+        if error:
+            return app_error(429 if error.startswith("Too many") else 400, "not_changed", error, field)
+        return {"ok": True, "signed_out": n}
+
+    @app.get("/api/app/devices")
+    def app_devices(request: Request):
+        u = app_user(request)
+        conn = conn_for(request)
+        return {"devices": device_list(conn, u["id"], this_app=request.state.app_hash),
+                "password_changed_at": u["password_changed_at"]}
+
+    @app.post("/api/app/devices/signout-others")
+    def app_devices_signout_others(request: Request):
+        u = app_user(request)
+        return {"ok": True, "signed_out": sign_out_others(conn_for(request), u["id"], this_app=request.state.app_hash)}
+
+    @app.post("/api/app/devices/{device_id}/signout")
+    def app_device_signout(request: Request, device_id: str):
+        u = app_user(request)
+        if not sign_out_device(conn_for(request), u["id"], device_id):
+            return app_error(404, "not_found", "That device is not signed in.")
+        return {"ok": True, "signed_out": 1, "was_this_phone": device_id == "app_" + request.state.app_hash[:16]}
 
     return app
