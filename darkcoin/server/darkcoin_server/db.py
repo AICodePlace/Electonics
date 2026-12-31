@@ -41,7 +41,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
     csrf TEXT NOT NULL,
-    expires_at INTEGER NOT NULL
+    expires_at INTEGER NOT NULL,
+    device TEXT NOT NULL DEFAULT '',          -- e.g. "Firefox on Windows", shown on the Security page
+    created_at INTEGER NOT NULL DEFAULT 0,
+    last_used_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS topups (
     id TEXT PRIMARY KEY,
@@ -165,6 +168,14 @@ def init(path: str) -> None:
     from .ledger import assign_number  # noqa: PLC0415 (ledger imports db)
     for r in conn.execute("SELECT id FROM accounts WHERE kind = 'user' AND number IS NULL").fetchall():
         assign_number(conn, r["id"])
+    # Device names and times on web sessions, and when the password last changed (added later).
+    have = [r["name"] for r in conn.execute("PRAGMA table_info(sessions)")]
+    for col, decl in (("device", "TEXT NOT NULL DEFAULT ''"), ("created_at", "INTEGER NOT NULL DEFAULT 0"),
+                      ("last_used_at", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE sessions ADD COLUMN {col} {decl}")
+    if "password_changed_at" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
+        conn.execute("ALTER TABLE users ADD COLUMN password_changed_at INTEGER")
     if not conn.execute("SELECT 1 FROM accounts WHERE kind = 'issuance'").fetchone():
         conn.execute("INSERT INTO accounts (kind, balance) VALUES ('issuance', 0)")
     conn.close()

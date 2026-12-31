@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -407,6 +410,18 @@ fun SettingsScreen(state: AppState, onSecureChanged: () -> Unit) {
             ListItem(headlineContent = { Text("Hide in recent apps") },
                 supportingContent = { Text("Blurs the app in the app switcher and blocks screenshots") },
                 trailingContent = { Switch(secure, { secure = it; state.store.hideContent = it; onSecureChanged() }) },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ListItem(headlineContent = { Text("Change password") },
+                supportingContent = { Text("Also signs out your other phones and browsers") },
+                leadingContent = { Icon(Icons.Filled.Key, null) },
+                modifier = Modifier.clickable { state.push(Screen.Password) },
+                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            ListItem(headlineContent = { Text("Signed-in devices") },
+                supportingContent = { Text("See where you are signed in, and sign out a lost phone") },
+                leadingContent = { Icon(Icons.Filled.Devices, null) },
+                modifier = Modifier.clickable { state.push(Screen.Devices) },
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow))
         }
         Gap(20)

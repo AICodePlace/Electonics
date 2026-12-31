@@ -51,7 +51,7 @@ run `adb reverse tcp:8000 tcp:8000` and enter `http://localhost:8000`. Plain `ht
 | Test | What it checks | How to run |
 | --- | --- | --- |
 | `MoneyTest` | Amount parsing and formatting, account-number check digits (same as the server), server-address cleaning | `./gradlew :app:testReleaseUnitTest --tests '*MoneyTest'` (CI runs this) |
-| `ApiLiveTest` | The app's real network code against a running test-mode server: sign-up, sign-in, top-up, name check, two-step transfer, repeat confirm, cancel, statement, CSV, sign-out | Start a server with `DC_DEV=1` on port 8766, then `./gradlew :app:testDebugUnitTest --tests '*ApiLiveTest' -PliveServer=http://127.0.0.1:8766` |
+| `ApiLiveTest` | The app's real network code against a running test-mode server: sign-up, sign-in, top-up, name check, two-step transfer, repeat confirm, cancel, statement, CSV, devices, remote sign-out, password change, sign-out | Start a server with `DC_DEV=1` on port 8766, then `./gradlew :app:testDebugUnitTest --tests '*ApiLiveTest' -PliveServer=http://127.0.0.1:8766` |
 | `ScreenshotTest` | Renders the screens with sample data, light and dark, to PNG (no phone needed) | `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Pscreenshots=/some/dir` |
 
 `ApiLiveTest` and `ScreenshotTest` skip themselves unless their property is given. `ScreenshotTest` uses Robolectric,
@@ -79,6 +79,7 @@ The server has its own tests for the same routes: `darkcoin/server/tests/test_ap
 | `HomeScreen.kt` | Balance card, this month, send again, recent activity |
 | `SendScreens.kt` | Send form with the live name check, "Are you sure?" review, "Money sent" |
 | `MoreScreens.kt` | Top up, statement, receipt, pay a link, settings |
+| `SecurityScreens.kt` | Change password, signed-in devices (sign out one, or everywhere else) |
 
 ## Rules when changing the app
 

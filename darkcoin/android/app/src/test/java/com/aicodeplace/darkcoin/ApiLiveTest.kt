@@ -86,6 +86,25 @@ class ApiLiveTest {
         // A bad pay link is refused cleanly.
         try { a.payment("https://example.com/pay/pay_doesnotexist"); fail() } catch (e: ApiException) { assertEquals(404, e.status) }
 
+        // Signed-in devices: this phone first; sign the second phone out remotely.
+        val devs = a.devices()
+        assertTrue(devs.devices.first().current)
+        assertEquals(2, devs.devices.size)
+        val other = devs.devices.first { !it.current }
+        assertEquals("test2", other.name)
+        a.signOutDevice(other.id)
+        try { Api(ann2) {}.home(); fail() } catch (e: ApiException) { assertEquals("signed_out", e.code) }
+
+        // Change the password: wrong current refused on the right field; then other devices are signed out, this one stays.
+        val ann3 = Mem(server); Api(ann3) {}.login("ann$tag@example.com", "correct horse 1", "test3")
+        try { a.changePassword("not it at all", "a new long password"); fail() } catch (e: ApiException) { assertEquals("current", e.field) }
+        assertEquals(1, a.changePassword("correct horse 1", "a new long password"))
+        try { Api(ann3) {}.home(); fail() } catch (e: ApiException) { assertEquals("signed_out", e.code) }
+        assertEquals(3650L, a.home().balance)
+        assertTrue(a.devices().passwordChangedAt > 0)
+        Api(Mem(server)) {}.login("ann$tag@example.com", "a new long password", "test4")
+        assertEquals(1, a.signOutOthers())
+
         // Signing out ends the token; the next call reports "signed out".
         a.logout()
         assertNull(ann.token)

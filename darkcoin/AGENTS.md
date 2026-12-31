@@ -40,6 +40,8 @@
 7. Transfers between people stay two-step (review, then confirm once) with the payee name check. Never show a
    payee's full name for a name that does not match, and keep the per-user lookup limit.
 8. Don't run the server with `DC_DEV=1` anywhere public.
+9. Changing the password always signs out every other session, app token and OAuth token (`change_password`), and
+   wrong current passwords count towards the sign-in limit. A device can only be signed out by its own account.
 
 ## After a change
 ```bash

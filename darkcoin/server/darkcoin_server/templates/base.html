@@ -11,14 +11,14 @@ document.documentElement.setAttribute("data-theme",d?"dark":"light");document.do
 {% if user and active %}
 <div class="mobilebar">
   <a class="logo" href="/wallet"><i>{{ s.symbol[:1] }}</i>{{ s.name }}</a>
-  <nav>{% for key, href, label in [('overview','/wallet','Home'),('transfer','/transfer','Send'),('topup','/topup','Top up'),('statement','/statement','Statement')] %}
+  <nav>{% for key, href, label in [('overview','/wallet','Home'),('transfer','/transfer','Send'),('topup','/topup','Top up'),('statement','/statement','Statement'),('security','/security','Security')] %}
     <a href="{{ href }}" class="{{ 'on' if active == key }}">{{ label }}</a>{% endfor %}</nav>
   <button type="button" class="themebtn" data-theme-cycle>Theme</button>
 </div>
 <div class="shell">
   <aside class="side">
     <a class="logo" href="/wallet"><i>{{ s.symbol[:1] }}</i>{{ s.name }}</a>
-    {% for key, href, label, ic in [('overview','/wallet','Overview','home'),('transfer','/transfer','Send money','send'),('topup','/topup','Top up','plus'),('statement','/statement','Statement','doc'),('developers','/developers','Developers','code')] %}
+    {% for key, href, label, ic in [('overview','/wallet','Overview','home'),('transfer','/transfer','Send money','send'),('topup','/topup','Top up','plus'),('statement','/statement','Statement','doc'),('security','/security','Security','shield'),('developers','/developers','Developers','code')] %}
     <a class="nav {{ 'on' if active == key }}" href="{{ href }}">{{ icon(ic) }}{{ label }}</a>{% endfor %}
     <div class="grow"></div>
     <div class="theme" role="group" aria-label="Theme">{% for v, l in [('light','Light'),('dark','Dark'),('system','Auto')] %}<button type="button" data-theme-set="{{ v }}">{{ l }}</button>{% endfor %}</div>

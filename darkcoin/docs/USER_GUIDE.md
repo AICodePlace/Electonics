@@ -11,6 +11,7 @@ DarkCoin is a wallet for spending at shops that take DarkCoin, and for sending m
 - [Statement and receipts](#statement-and-receipts)
 - [The Android app](#the-android-app)
 - [Light and dark theme](#light-and-dark-theme)
+- [Password and signed-in devices](#password-and-signed-in-devices)
 - [Staying safe](#staying-safe)
 - [Questions](#questions)
 
@@ -138,6 +139,23 @@ off, so a lost phone's backup does not contain it.
   that browser.
 - **App:** Settings → Appearance.
 
+## Password and signed-in devices
+
+**Website:** **Security** in the menu. **App:** Settings → *Change password* or *Signed-in devices*.
+
+- **Signed in** lists every browser and phone signed in to your account, e.g. "Firefox on Windows" or "Google Pixel 8",
+  with when it was last active. *This browser* / *This phone* marks the one you are using.
+- **Sign out** next to a device signs just that one out. It needs your password to sign in again.
+- **Sign out everywhere else** signs out all of them except the one you are using.
+- **Change password** asks for your current password, then the new one twice (at least 10 characters). It also
+  **signs out every other browser and phone**; the one you are using stays signed in.
+- Shops where you used "Log in with DarkCoin" lose their sign-in too, when you change your password or sign out
+  everywhere else.
+
+**Lost your phone?** On a computer, open the website, go to **Security**, and sign the phone out (or change your
+password). The app on that phone stops working at once. Your money can't be sent from it anyway without your
+fingerprint or screen lock.
+
 ## Staying safe
 
 - DarkCoin will **never** ask you to move money to a "safe account", or for your password, by phone, email or chat.
@@ -145,8 +163,8 @@ off, so a lost phone's backup does not contain it.
   it is a **new recipient** or the **name does not match**.
 - Use a password you don't use anywhere else.
 - Keep the app lock on: then nobody can open the app or send money without your fingerprint or screen lock, even on
-  an unlocked phone. There is not yet a way to change your password or sign a lost phone out from the website, so if
-  you lose your phone, contact whoever runs your DarkCoin server.
+  an unlocked phone.
+- Look at your signed-in devices now and then. If you see one you don't know, sign it out and change your password.
 
 ## Questions
 
@@ -164,6 +182,7 @@ name, or what their app shows in Settings.
 
 **"Too many name checks"?** Wait up to 10 minutes and try again.
 
-**The app says I'm signed out.** Your sign-in expired (30 days without opening the app). Sign in again.
+**The app says I'm signed out.** Your sign-in expired (30 days without opening the app), or the phone was signed out
+from Security, or the password was changed on another device. Sign in again.
 
 **Can I use DarkCoin on an iPhone?** Use the website in Safari. It works on phones and has the same features.
