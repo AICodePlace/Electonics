@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Top up · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><div><h1>Top up</h1><p>Add {{ s.symbol }} to your account. You get exactly one {{ s.symbol }} for every euro.</p></div></div>
+{% if next %}<div class="alert warn">After topping up you go straight back to your payment.</div>{% endif %}
+<div class="grid g-main">
+  <div class="card">
+    <form method="post" action="/topup">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+      <label for="amt" style="margin-top:0">Amount</label>
+      <div class="prefix"><input id="amt" name="amount" inputmode="decimal" placeholder="0.00" required autocomplete="off"><span>EUR</span></div>
+      <div class="hint">Between {{ fmt(s.topup_min_cents) }} € and {{ fmt(s.topup_max_cents) }} €.</div>
+      <div class="pills" style="margin-top:12px">{% for v in ['10', '20', '50', '100', '250'] %}<a href="#" data-fill="amt" data-value="{{ v }}">{{ v }} €</a>{% endfor %}</div>
+      <button class="block">{{ icon('card') }}{% if s.stripe_enabled %}Continue to card payment{% else %}Add test coins{% endif %}</button>
+    </form>
+  </div>
+  <div class="card">
+    <h2>How it works</h2>
+    <div class="tx" style="margin-bottom:14px"><span class="ico in">{{ icon('shield') }}</span><div class="small">{% if s.stripe_enabled %}Card payments are handled by Stripe. We never see or store your card number.{% else %}<b>Test mode.</b> Stripe is not set up on this server, so coins are added without paying.{% endif %}</div></div>
+    <div class="tx" style="margin-bottom:14px"><span class="ico">{{ icon('check') }}</span><div class="small">Your balance updates as soon as the payment goes through.</div></div>
+    <div class="tx"><span class="ico">{{ icon('doc') }}</span><div class="small">Every top-up appears on your <a href="/statement">statement</a> with its own receipt.</div></div>
+    <div class="hint" style="margin-top:16px">Current balance: <b>{{ fmt(balance) }} {{ s.symbol }}</b></div>
+  </div>
+</div>
+{% endblock %}

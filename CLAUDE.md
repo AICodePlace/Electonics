@@ -26,3 +26,7 @@ through the environment only: never commit it or write it into a file in the rep
 Start with `palmonbot/guide/7-how-it-works.md`. After a change, run `python3 -m unittest` in `palmonbot/` and update the
 matching file in `palmonbot/guide/`. Never commit `palmonbot/profiles/` (it holds the user's API keys) or `palmonbot/my/`.
 Never weaken its spending checks or its limits, and add nothing that hides it from the game's bot detection.
+
+## DarkCoin (`darkcoin/`)
+Read `darkcoin/AGENTS.md` first (money rules). To integrate it into another site, follow `darkcoin/docs/INTEGRATION.md`.
+Never commit Stripe keys, `dc_sk_` keys or webhook secrets. Run the tests listed in `darkcoin/AGENTS.md` after a change.

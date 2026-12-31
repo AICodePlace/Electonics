@@ -1,0 +1,36 @@
+{# Shared bits: icons and a statement row. #}
+{% macro icon(name) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'home' %}<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>
+{%- elif name == 'send' %}<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>
+{%- elif name == 'plus' %}<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>
+{%- elif name == 'doc' %}<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M8 13h8M8 17h5"/>
+{%- elif name == 'code' %}<path d="m8 8-5 4 5 4M16 8l5 4-5 4M14 4l-4 16"/>
+{%- elif name == 'in' %}<path d="M12 4v16M5 13l7 7 7-7"/>
+{%- elif name == 'out' %}<path d="M12 20V4M5 11l7-7 7 7"/>
+{%- elif name == 'card' %}<rect x="2.5" y="5" width="19" height="14" rx="2"/><path d="M2.5 10h19M6 15h4"/>
+{%- elif name == 'bag' %}<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>
+{%- elif name == 'undo' %}<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>
+{%- elif name == 'user' %}<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+{%- elif name == 'check' %}<path d="m5 12 5 5L20 7"/>
+{%- elif name == 'shield' %}<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/>
+{%- elif name == 'download' %}<path d="M12 4v11M7 10l5 5 5-5M4 20h16"/>
+{%- elif name == 'print' %}<path d="M6 9V3h12v6M6 18H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-2"/><rect x="6" y="14" width="12" height="7"/>
+{%- elif name == 'alert' %}<path d="M12 3 2 21h20z"/><path d="M12 10v5M12 18h.01"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro kind_icon(r) -%}
+{%- if r.kind == 'topup' %}{{ icon('card') }}{% elif r.kind == 'payment' %}{{ icon('bag') }}{% elif r.kind == 'refund' %}{{ icon('undo') }}{% else %}{{ icon('in' if r.direction == 'in' else 'out') }}{% endif -%}
+{%- endmacro %}
+
+{% macro tx_row(r, show_balance=False) -%}
+<tr class="link" onclick="location.href='/statement/{{ r.id }}'">
+  <td><div class="tx"><span class="ico {{ r.direction }}">{{ kind_icon(r) }}</span>
+    <div><a href="/statement/{{ r.id }}" style="color:inherit"><b>{{ r.counterparty }}</b></a>
+      <div class="sub">{{ r.kind_label }}{% if r.details %} · {{ r.details }}{% endif %}</div></div></div></td>
+  <td class="hide-sm small muted">{{ r.created_at|date }}</td>
+  <td class="amt {{ r.direction }}">{{ '+' if r.amount > 0 else '−' }}{{ fmt(r.amount|abs) }} {{ s.symbol }}</td>
+  {% if show_balance %}<td class="amt hide-sm muted">{{ fmt(r.balance_after) }}</td>{% endif %}
+</tr>
+{%- endmacro %}

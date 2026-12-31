@@ -1,0 +1,10 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darkcoin"
+version = "1.0.0"
+description = "Take DarkCoin payments and offer Log in with DarkCoin (standard library only)"
+requires-python = ">=3.9"
+readme = "README.md"

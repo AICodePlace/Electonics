@@ -30,6 +30,8 @@ every other agent, with more detail on running the ImageGen server. The detailed
 
 ## Projects
 
+- **DarkCoin** (`darkcoin/`): a wallet currency (1 DC = 1 €) with Stripe top-ups, transfers, partner payments and OAuth.
+  Work on it: `darkcoin/AGENTS.md`. Add DarkCoin payments to another site: `darkcoin/docs/INTEGRATION.md`.
 - **ImageGen** (`colabimagegen/`): the owner's image and video generator. FastAPI backend on their Ubuntu server
   drives a Google Colab GPU; Android app and web app. Read `.agents/rules/imagegen-server.md` before touching it.
   First install: `colabimagegen/DEPLOY_SERVER.md`. How it all works: `colabimagegen/docs/GUIDE.md`.

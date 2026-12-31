@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}Send money · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><div><h1>Send money</h1><p>Transfer {{ s.symbol }} to another {{ s.name }} account using its account number.</p></div></div>
+{% if notice %}<div class="alert ok">{{ icon('check') }}<div>{{ notice }}</div></div>{% endif %}
+{% if error %}<div class="alert bad" id="form-error">{{ icon('alert') }}<div>{{ error }}</div></div>{% endif %}
+<div class="grid g-main">
+  <div class="card">
+    <form method="post" action="/transfer" id="transfer-form" novalidate>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <h3>1 · Who are you paying?</h3>
+      <label for="number">Account number</label>
+      <input id="number" name="number" class="mono-in {{ 'bad' if field == 'number' }}" value="{{ form.number }}" placeholder="DC00 0000 0000"
+             autocomplete="off" spellcheck="false" maxlength="20" required>
+      <label for="name">Account holder's name</label>
+      <input id="name" name="name" class="{{ 'bad' if field == 'name' }}" value="{{ form.name }}" placeholder="As it appears on their account" autocomplete="off" maxlength="80" required>
+      <div class="hint">We check the name against the account before you send, to protect you from mistakes and scams.</div>
+      <div class="payee" id="payee" aria-live="polite"><span class="av" id="payee-av">?</span><div><div class="t" id="payee-t"></div><div class="d" id="payee-d"></div></div></div>
+
+      <h3 style="margin-top:28px">2 · How much?</h3>
+      <label for="amount">Amount</label>
+      <div class="prefix"><input id="amount" name="amount" class="{{ 'bad' if field == 'amount' }}" value="{{ form.amount }}" inputmode="decimal" placeholder="0.00"
+             autocomplete="off" required data-balance="{{ balance }}"><span>{{ s.symbol }}</span></div>
+      <div class="hint" id="amount-hint">Available: <b>{{ fmt(balance) }} {{ s.symbol }}</b></div>
+      <label for="reference">Reference <span class="opt">(optional, the recipient sees it)</span></label>
+      <input id="reference" name="reference" class="{{ 'bad' if field == 'reference' }}" value="{{ form.reference }}" maxlength="140" placeholder="e.g. Dinner on Friday">
+
+      <button class="block" id="review-btn">Review transfer</button>
+      <div class="hint center">Nothing is sent yet: you confirm on the next screen.</div>
+    </form>
+  </div>
+  <div class="stack">
+    {% if payees %}
+    <div class="card">
+      <h2>Recent recipients</h2>
+      {% for p in payees %}
+      <a class="tx" href="#" style="padding:9px 0;color:inherit" data-payee-number="{{ p.number_display }}" data-payee-name="{{ p.name }}">
+        <span class="ico">{{ icon('user') }}</span><div style="flex:1"><b>{{ p.name }}</b><div class="sub mono">{{ p.number_display }}</div></div>
+        <span class="tiny muted">{{ p.times }}×</span></a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    <div class="card">
+      <h2>Stay safe</h2>
+      <div class="tx" style="margin-bottom:12px"><span class="ico in">{{ icon('shield') }}</span><div class="small">Transfers arrive instantly and <b>cannot be reversed</b>. Only send to people you know.</div></div>
+      <div class="tx"><span class="ico">{{ icon('alert') }}</span><div class="small">{{ s.name }} will never ask you to move money to a "safe account". If someone does, it is a scam.</div></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
