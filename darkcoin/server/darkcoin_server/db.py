@@ -123,6 +123,15 @@ CREATE TABLE IF NOT EXISTS transfers (
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
 );
+-- Sign-ins of the phone app: a bearer token per device (stored as SHA-256), valid 30 days from last use.
+CREATE TABLE IF NOT EXISTS app_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    device TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS webhook_events (
     id TEXT PRIMARY KEY,
     app_id INTEGER NOT NULL REFERENCES apps(id),

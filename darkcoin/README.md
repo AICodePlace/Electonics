@@ -1,8 +1,8 @@
 # DarkCoin: a wallet currency worth exactly 1 €
 
 People open an account, top up with a card through **Stripe** (1 DC = 1 €, always), and pay at partner sites from their
-wallet. Partner sites take DarkCoin with **payment links** or **"Log in with DarkCoin"**, using the **Python** or
-**JavaScript** kit.
+wallet, on the website or in the **Android app**. Partner sites take DarkCoin with **payment links** or **"Log in with
+DarkCoin"**, using the **Python** or **JavaScript** kit. Website and app both have a **light and a dark theme**.
 
 > **Before taking real money, read [docs/LEGAL.md](docs/LEGAL.md).** A coin fixed at 1 € that is spent at other
 > businesses is e-money in the EU, and normally needs a licence or a licensed partner. Everything here runs in Stripe
@@ -11,6 +11,7 @@ wallet. Partner sites take DarkCoin with **payment links** or **"Log in with Dar
 | Folder | What it is |
 | --- | --- |
 | `server/` | The DarkCoin site and API (FastAPI + SQLite): accounts, wallet, Stripe top-ups, sending, payments, refunds, webhooks, OAuth |
+| `android/` | The Android wallet app (Kotlin, Jetpack Compose) |
 | `sdk/python/` | Python kit for partner sites (standard library only) |
 | `sdk/js/` | JavaScript kit: `index.mjs` for Node servers, `browser.js` for the Pay button and sign-in in web pages |
 | `examples/python-shop/` | A sample shop in Python (FastAPI) |
@@ -29,6 +30,33 @@ wallet. Partner sites take DarkCoin with **payment links** or **"Log in with Dar
   after. A non-matching name needs an extra tick. A review lasts 10 minutes and sends only once.
 - **Statement:** period presets or dates, filter by type and direction, search; opening and closing balance, money in
   and out, running balance per line; CSV download and print/PDF; a receipt page for every transaction.
+- **Light / Dark / Auto:** the switch is in the sidebar (on phones, the button in the top bar). Auto follows the
+  device. The choice is kept in the browser.
+
+## The Android app
+
+Download `DarkCoin.apk` from the **darkcoin-latest** release of this repository (built by
+`.github/workflows/darkcoin-apk.yml` on every push to `main` that changes `darkcoin/android/`), open it on the phone,
+enter the server's address (for example `https://pay.example.com`) and sign in or open an account.
+
+- **Home:** balance card with the account number (copy, share), Send / Top up / Pay link, this month, "send again",
+  recent activity.
+- **Send:** account number formatted as you type, its check digits verified on the phone, then the same live name check
+  as the website; amount with "balance after"; then the **"Are you sure?"** screen (red button and an extra tick when
+  the name does not match). Sending asks for your **fingerprint or screen lock**.
+- **Statement:** periods, money in/out, search, opening/closing balance, day headers with the balance after each line,
+  CSV export through the share sheet; a receipt for every line, with Share and "Send again".
+- **Top up:** opens Stripe's card page in the browser; "Back to the app" returns you (`darkcoin://` link).
+- **Pay a shop's link:** share a payment link to the app (or paste it), then pay with your fingerprint. Shops need
+  nothing new: it is the same payment link.
+- **Settings:** Light / Dark / Phone setting; fingerprint lock (asked on opening and after a minute away); hide in
+  recent apps and block screenshots (on by default); sign out.
+- Security: the sign-in is a device token (`dc_mt_…`, 30 days, renewed while used), stored encrypted with an Android
+  Keystore key; plain `http://` is refused except to `localhost` / `10.0.2.2` (the emulator's address for your
+  computer); no app backups.
+
+The app uses the server's `/api/app/...` routes ([docs/API.md](docs/API.md#phone-app-api-apiapp)), which run the
+same money code as the website.
 
 ## How paying works
 
@@ -61,10 +89,11 @@ of card payment. Under *Developers*, register a site to get its keys, then run a
 ## Tests
 
 ```bash
-cd darkcoin/server && python3 -m pytest -q tests        # 28 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe
+cd darkcoin/server && python3 -m pytest -q tests        # 31 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe, app API
 cd darkcoin/sdk/python && python3 -m pytest -q tests    # Python kit
 cd darkcoin/sdk/js && npm test                          # JavaScript kit
 cd darkcoin && python3 -m pytest -q tests               # end to end: real server, both shops, real browser (needs Playwright)
+cd darkcoin/android && ./gradlew :app:testReleaseUnitTest --tests '*MoneyTest' :app:assembleRelease   # app tests + APK
 ```
 
 The name and symbol are settings (`DC_NAME`, `DC_SYMBOL`). "Darkcoin" was the original name of the cryptocurrency now

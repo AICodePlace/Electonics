@@ -4,6 +4,28 @@
   var csrf = (document.querySelector('meta[name="csrf"]') || {}).content || "";
   var $ = function (id) { return document.getElementById(id); };
 
+  // ---- light / dark / auto (follows the device)
+  var media = matchMedia("(prefers-color-scheme: dark)");
+  function applyTheme(choice) {
+    var dark = choice === "dark" || (choice === "system" && media.matches);
+    document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+    document.querySelectorAll("[data-theme-set]").forEach(function (b) { b.classList.toggle("on", b.dataset.themeSet === choice); });
+    var names = { light: "Light", dark: "Dark", system: "Auto" };
+    document.querySelectorAll("[data-theme-cycle]").forEach(function (b) {
+      b.textContent = (dark ? "\u263E " : "\u2600 ") + names[choice];
+      b.setAttribute("aria-label", "Theme: " + names[choice] + ". Tap to change.");
+    });
+  }
+  var themeChoice = localStorage.getItem("dc-theme") || "system";
+  applyTheme(themeChoice);
+  media.addEventListener("change", function () { applyTheme(themeChoice); });
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest("[data-theme-set]");
+    var c = e.target.closest("[data-theme-cycle]");
+    if (c) b = { dataset: { themeSet: { light: "dark", dark: "system", system: "light" }[themeChoice] } };
+    if (b) { themeChoice = b.dataset.themeSet; localStorage.setItem("dc-theme", themeChoice); applyTheme(themeChoice); }
+  });
+
   document.addEventListener("click", function (e) {
     var t = e.target.closest("[data-copy]");
     if (t) {

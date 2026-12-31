@@ -3,6 +3,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}{{ s.name }}{% endblock %}</title>
 <link rel="stylesheet" href="/static/style.css">
+<script>/* before the page draws, so it never flashes the wrong colours */
+(function(){var t=localStorage.getItem("dc-theme")||"system";var d=t==="dark"||(t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches);
+document.documentElement.setAttribute("data-theme",d?"dark":"light");document.documentElement.setAttribute("data-theme-choice",t);})();</script>
 <meta name="csrf" content="{{ csrf }}">
 </head><body>
 {% if user and active %}
@@ -10,6 +13,7 @@
   <a class="logo" href="/wallet"><i>{{ s.symbol[:1] }}</i>{{ s.name }}</a>
   <nav>{% for key, href, label in [('overview','/wallet','Home'),('transfer','/transfer','Send'),('topup','/topup','Top up'),('statement','/statement','Statement')] %}
     <a href="{{ href }}" class="{{ 'on' if active == key }}">{{ label }}</a>{% endfor %}</nav>
+  <button type="button" class="themebtn" data-theme-cycle>Theme</button>
 </div>
 <div class="shell">
   <aside class="side">
@@ -17,6 +21,7 @@
     {% for key, href, label, ic in [('overview','/wallet','Overview','home'),('transfer','/transfer','Send money','send'),('topup','/topup','Top up','plus'),('statement','/statement','Statement','doc'),('developers','/developers','Developers','code')] %}
     <a class="nav {{ 'on' if active == key }}" href="{{ href }}">{{ icon(ic) }}{{ label }}</a>{% endfor %}
     <div class="grow"></div>
+    <div class="theme" role="group" aria-label="Theme">{% for v, l in [('light','Light'),('dark','Dark'),('system','Auto')] %}<button type="button" data-theme-set="{{ v }}">{{ l }}</button>{% endfor %}</div>
     <div class="who"><b>{{ user.name }}</b>{{ user.email }}
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Sign out</button></form></div>
   </aside>
@@ -26,6 +31,7 @@
 <header class="topbar">
   <a class="logo" href="/"><i>{{ s.symbol[:1] }}</i>{{ s.name }}</a>
   <nav>
+    <div class="theme" role="group" aria-label="Theme">{% for v, l in [('light','Light'),('dark','Dark'),('system','Auto')] %}<button type="button" data-theme-set="{{ v }}">{{ l }}</button>{% endfor %}</div>
     {% if user %}<a href="/wallet">My account</a>
     {% else %}<a href="/login">Sign in</a><a class="btn sm" style="color:#fff" href="/signup">Open an account</a>{% endif %}
   </nav>
