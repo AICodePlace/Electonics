@@ -29,4 +29,5 @@ Never weaken its spending checks or its limits, and add nothing that hides it fr
 
 ## DarkCoin (`darkcoin/`)
 Read `darkcoin/AGENTS.md` first (money rules). To integrate it into another site, follow `darkcoin/docs/INTEGRATION.md`.
+To deploy DarkCoin, DarkForum or the shops on a server, follow `darkcoin/docs/DEPLOY_EVERYTHING.md` step by step.
 Never commit Stripe keys, `dc_sk_` keys or webhook secrets. Run the tests listed in `darkcoin/AGENTS.md` after a change.

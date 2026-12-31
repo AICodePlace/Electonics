@@ -16,8 +16,11 @@ reply, like, search, and post photos, animated GIFs and videos; each has a profi
 
 ## Run it
 
+On a real server with HTTPS, follow [../../docs/DEPLOY_EVERYTHING.md](../../docs/DEPLOY_EVERYTHING.md). To try it locally:
+
 1. Start a DarkCoin server (see `darkcoin/README.md`; `DC_DEV=1` gives test coins without Stripe).
-2. Sign in to DarkCoin with the account that should **receive** the money. Under *Developers*, register a site:
+2. Sign in to DarkCoin with the account that should **receive** the money (a separate account: an account can't pay
+   its own site, so join the forum with your personal account). Under *Developers*, register a site:
    - redirect URL: `http://localhost:8010/callback`
    - webhook URL: `http://localhost:8010/webhook`
    Keep the three keys it shows: `dc_sk_…`, `dc_app_…`, `whsec_…`.

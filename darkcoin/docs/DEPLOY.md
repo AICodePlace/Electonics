@@ -1,5 +1,8 @@
 # Running the DarkCoin server
 
+For a complete walkthrough that puts DarkCoin, the forum and the shops on one Ubuntu server (users, systemd, HTTPS,
+backups, updates), follow [DEPLOY_EVERYTHING.md](DEPLOY_EVERYTHING.md). This page is the reference for the settings.
+
 ## Settings (environment variables)
 
 | Variable | Default | |

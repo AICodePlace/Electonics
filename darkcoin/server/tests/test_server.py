@@ -202,6 +202,16 @@ def test_customer_bound_payment(site):
     assert r.status_code == 409 and balance(site, "bob@example.com") == 5000
 
 
+def test_site_owner_cannot_pay_own_site(site):
+    owner = site.user("shop@example.com")
+    keys = site.register_app(owner, name="Tee Shop")
+    site.topup(owner, "50")
+    pid = new_payment(site.client(), keys).json()["id"]
+    page = owner.get(f"/pay/{pid}")
+    r = owner.post(f"/pay/{pid}", data={"action": "pay", "csrf": csrf_of(page.text)})
+    assert r.status_code == 409 and "is your own site" in r.text and balance(site, "shop@example.com") == 5000
+
+
 def test_cancel_and_expiry(site):
     keys = site.register_app(site.user("shop@example.com"))
     api = site.client()
