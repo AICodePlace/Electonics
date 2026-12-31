@@ -100,3 +100,29 @@ Allows any origin (CORS).
 ### `GET /api/v1/me`
 `Authorization: Bearer dc_at_…`. Returns `{"id": "usr_12", "object": "user", "name": "Ann", "account_number": "DC47 1234 5678", "email": "…", "balance": {"amount": 4250, "currency": "DC", "amount_display": "42.50 DC"}}`,
 with fields according to the scopes granted (`name` and `account_number` need `profile`). Allows any origin (CORS).
+
+## Phone app API (`/api/app`)
+
+Used by the DarkCoin Android app; partner sites use `/api/v1` instead. JSON in and out. Errors are
+`{"error": {"code": "…", "message": "…", "field": "…"}}`; a 401 with code `signed_out` means the device token is gone.
+Every route except config, login and signup takes `Authorization: Bearer dc_mt_…`. A device token lasts 30 days and is
+renewed each time it is used; only its SHA-256 is stored.
+
+| Route | What it does |
+| --- | --- |
+| `GET /api/app/config` | `{name, symbol, test_mode, topup_min, topup_max}`: lets the app check it is talking to a DarkCoin server |
+| `POST /api/app/login` `{email, password}` | `{token, profile}`; shares the website's limit on failed sign-ins |
+| `POST /api/app/signup` `{name, email, password}` | Opens an account: `{token, profile}` |
+| `POST /api/app/logout` | Deletes this device's token |
+| `GET /api/app/home` | Profile, balance, this month in/out/count, recent lines, recent payees |
+| `GET /api/app/statement?period=&direction=&q=&start=&end=&kind=` | Same filters as the website's statement; `statement.csv` returns the CSV |
+| `GET /api/app/transactions/{txn_id}` | One statement line (receipt) |
+| `POST /api/app/transfer/check` `{number, name}` | The live payee check (counts towards the 30 lookups per 10 minutes) |
+| `POST /api/app/transfers` `{number, name, amount, reference}` | Creates a review (nothing is sent); errors name the `field` |
+| `GET /api/app/transfers/{id}` | The review: holder, name check, new payee, balance after, status |
+| `POST /api/app/transfers/{id}/confirm` `{accept_mismatch}` | Sends once; a name that does not match needs `accept_mismatch: true` |
+| `POST /api/app/transfers/{id}/cancel` | Cancels a review |
+| `POST /api/app/topup` `{amount}` | `{checkout_url}` for Stripe (back to the app through `darkcoin://wallet`), or `{credited: true}` in test mode |
+| `GET /api/app/payment?link=…` | Reads a partner's payment link: merchant, amount, `short` (how much is missing), `for_someone_else`, `return_url` |
+| `POST /api/app/payments/{id}/pay` | Pays it (402 `insufficient_funds`) |
+| `POST /api/app/payments/{id}/cancel` | The customer cancels it |

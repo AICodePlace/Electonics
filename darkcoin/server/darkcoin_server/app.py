@@ -325,24 +325,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         if not check_csrf(request, csrf):
             return again("The form expired. Please check the details and try again.")
+        tid, error, field = make_review(conn, user, number, name, amount, reference)
+        if not tid:
+            return again(error, field)
+        return RedirectResponse(f"/transfer/{tid}", status_code=303)
+
+    def make_review(conn, user, number: str, name: str, amount: str, reference: str) -> tuple[str | None, str, str]:
+        """Checks a transfer and stores it for review. Returns (transfer id, "", "") or (None, error, field)."""
         if len(reference) > 140:
-            return again("Keep the reference under 140 characters.", "reference")
+            return None, "Keep the reference under 140 characters.", "reference"
         info = payee_info(conn, user, number, name)
         if not info["ok"]:
-            return again(info["error"], info["field"])
+            return None, info["error"], info["field"]
         try:
             cents = parse_amount(amount)
         except ValueError as e:
-            return again(str(e), "amount")
+            return None, str(e), "amount"
         if cents > s.payment_max_cents:
-            return again(f"The most you can send at once is {fmt(s.payment_max_cents)} {s.symbol}.", "amount")
+            return None, f"The most you can send at once is {fmt(s.payment_max_cents)} {s.symbol}.", "amount"
         if cents > ledger.balance(conn, user["id"]):
-            return again(f"You have {fmt(ledger.balance(conn, user['id']))} {s.symbol}: not enough for this transfer.", "amount")
+            return None, f"You have {fmt(ledger.balance(conn, user['id']))} {s.symbol}: not enough for this transfer.", "amount"
         tid = new_id("trf")
         conn.execute("""INSERT INTO transfers (id, from_user, to_user, amount, reference, name_entered, name_check, status, created_at, expires_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?, 'review', ?, ?)""",
                      (tid, user["id"], info["user_id"], cents, reference.strip(), name.strip(), info["check"], now(), now() + 600))
-        return RedirectResponse(f"/transfer/{tid}", status_code=303)
+        return tid, "", ""
+
+    def confirm_transfer(conn, user, t, accept_mismatch: bool) -> str | None:
+        """Sends a reviewed transfer once. Returns an error text, or None when it is sent (or was already)."""
+        if t["name_check"] == "none" and not accept_mismatch:
+            return "The name does not match. Tick the box to confirm you still want to send."
+        try:
+            with tx(conn):
+                cur = conn.execute("SELECT status, expires_at FROM transfers WHERE id = ?", (t["id"],)).fetchone()
+                if cur["status"] == "sent":   # a second click, or another tab: send only once
+                    return None
+                if cur["status"] != "review":
+                    raise LedgerError("This transfer was cancelled.")
+                if cur["expires_at"] < now():
+                    raise LedgerError("This review expired after 10 minutes. Start the transfer again.")
+                txn = ledger.transfer(conn, ledger.account_of(conn, user["id"]), ledger.account_of(conn, t["to_user"]), t["amount"],
+                                      "transfer", ref=t["id"], memo=t["reference"])
+                conn.execute("UPDATE transfers SET status = 'sent', txn_id = ? WHERE id = ?", (txn, t["id"]))
+        except LedgerError as e:
+            return "You no longer have enough balance for this transfer." if isinstance(e, ledger.InsufficientFunds) else str(e)
+        return None
 
     def load_transfer(conn, tid: str, user_id: int):
         return conn.execute("""SELECT t.*, u.name AS to_name, u.created_at AS to_since, a.number AS to_number
@@ -384,21 +411,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if action == "cancel":
             conn.execute("UPDATE transfers SET status = 'canceled' WHERE id = ? AND status = 'review'", (tid,))
             return RedirectResponse("/transfer?" + urlencode({"notice": "Transfer cancelled."}), status_code=303)
-        if t["name_check"] == "none" and not accept_mismatch:
-            return transfer_page(request, user, t, 400, "The name does not match. Tick the box to confirm you still want to send.")
-        try:
-            with tx(conn):
-                cur = conn.execute("SELECT status, expires_at FROM transfers WHERE id = ?", (tid,)).fetchone()
-                if cur["status"] != "review":   # a second click, or another tab: send only once
-                    return RedirectResponse(f"/transfer/{tid}", status_code=303)
-                if cur["expires_at"] < now():
-                    raise LedgerError("This review expired after 10 minutes. Start the transfer again.")
-                txn = ledger.transfer(conn, ledger.account_of(conn, user["id"]), ledger.account_of(conn, t["to_user"]), t["amount"],
-                                      "transfer", ref=tid, memo=t["reference"])
-                conn.execute("UPDATE transfers SET status = 'sent', txn_id = ? WHERE id = ?", (txn, tid))
-        except LedgerError as e:
-            msg = "You no longer have enough balance for this transfer." if isinstance(e, ledger.InsufficientFunds) else str(e)
-            return transfer_page(request, user, load_transfer(conn, tid, user["id"]), 400, msg)
+        if t["status"] == "canceled":
+            return RedirectResponse(f"/transfer/{tid}", status_code=303)
+        error = confirm_transfer(conn, user, t, bool(accept_mismatch))
+        if error:
+            return transfer_page(request, user, load_transfer(conn, tid, user["id"]), 400, error)
         return RedirectResponse(f"/transfer/{tid}", status_code=303)
 
     # ---------------------------------------------------------------- statement
@@ -512,32 +529,39 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return message(request, "Top-up", str(e))
         if not s.topup_min_cents <= cents <= s.topup_max_cents:
             return message(request, "Top-up", f"Top up between {fmt(s.topup_min_cents)} and {fmt(s.topup_max_cents)} €.")
-        tid = new_id("top")
-        conn = conn_for(request)
         nxt = next if next.startswith("/pay/") else ""
+        if not s.stripe_enabled and not s.dev:
+            return message(request, "Top-up unavailable", "Card payments are not set up on this server yet.", status=503)
+        url = start_topup(conn_for(request), user, cents, nxt)
+        if url is None:
+            return RedirectResponse(nxt or "/wallet?" + urlencode({"notice": f"Test top-up: {fmt(cents)} {s.symbol} added."}), status_code=303)
+        return RedirectResponse(url, status_code=303)
+
+    def start_topup(conn, user, cents: int, nxt: str = "", app_return: bool = False) -> str | None:
+        """Starts a top-up. Returns the Stripe Checkout address to open, or None if it was credited at once (DC_DEV)."""
+        tid = new_id("top")
         if not s.stripe_enabled:
-            if not s.dev:
-                return message(request, "Top-up unavailable", "Card payments are not set up on this server yet.", status=503)
             # Development only: no card, the coins are simply created.
             conn.execute("INSERT INTO topups (id, user_id, amount, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
                          (tid, user["id"], cents, now()))
             credit_topup(conn, tid, cents, "eur")
-            return RedirectResponse(nxt or "/wallet?" + urlencode({"notice": f"Test top-up: {fmt(cents)} {s.symbol} added."}), status_code=303)
+            return None
         import stripe
-        done = f"{s.base_url}/topup/done?" + urlencode({"top": tid, "next": nxt}) + "&session_id={CHECKOUT_SESSION_ID}"
+        q = {"top": tid, "next": nxt, **({"app": "1"} if app_return else {})}
+        done = f"{s.base_url}/topup/done?" + urlencode(q) + "&session_id={CHECKOUT_SESSION_ID}"
         session = stripe.checkout.Session.create(
             api_key=s.stripe_secret_key, mode="payment", client_reference_id=str(user["id"]),
-            customer_email=user["email"], success_url=done, cancel_url=f"{s.base_url}/wallet",
+            customer_email=user["email"], success_url=done, cancel_url=f"{s.base_url}/topup/cancelled" if app_return else f"{s.base_url}/wallet",
             line_items=[{"quantity": 1, "price_data": {"currency": "eur", "unit_amount": cents,
                                                         "product_data": {"name": f"{fmt(cents)} {s.name} ({s.symbol})"}}}],
             metadata={"topup_id": tid, "user_id": str(user["id"])},
             payment_intent_data={"metadata": {"topup_id": tid}})
         conn.execute("INSERT INTO topups (id, user_id, amount, stripe_session_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)",
                      (tid, user["id"], cents, session.id, now()))
-        return RedirectResponse(session.url, status_code=303)
+        return session.url
 
     @app.get("/topup/done")
-    def topup_done(request: Request, top: str, session_id: str, next: str = ""):
+    def topup_done(request: Request, top: str, session_id: str, next: str = "", app: str = ""):
         """Stripe sends the customer back here; the webhook may not have arrived yet, so ask Stripe directly."""
         import stripe
         conn = conn_for(request)
@@ -546,7 +570,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cs = stripe.checkout.Session.retrieve(session_id, api_key=s.stripe_secret_key)
             if cs.payment_status == "paid":
                 credit_topup(conn, top, cs.amount_total, cs.currency)
+        if app:   # started in the phone app: the browser tab hands back to it
+            return page(request, "app_return.html", title="Top-up received", text="Your balance is updated.")
         return RedirectResponse(next if next.startswith("/pay/") else "/wallet?" + urlencode({"notice": "Top-up received."}), status_code=303)
+
+    @app.get("/topup/cancelled", response_class=HTMLResponse)
+    def topup_cancelled(request: Request):
+        return page(request, "app_return.html", title="Top-up cancelled", text="Nothing was charged.")
 
     @app.post("/stripe/webhook")
     async def stripe_webhook(request: Request):
@@ -815,6 +845,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         bal = ledger.balance(conn_for(request), user["id"]) if user else 0
         return {"p": p, "merchant": a["name"], "balance": bal, "short": max(0, p["amount"] - bal)}
 
+    def cancel_payment_by_payer(conn, pid: str):
+        with tx(conn):
+            p = load_payment(conn, pid)
+            if p and p["status"] == "pending":
+                conn.execute("UPDATE payments SET status = 'canceled' WHERE id = ?", (pid,))
+                webhooks.queue_event(conn, p["app_id"], "payment.canceled", payment_json(load_payment(conn, pid)))
+        return load_payment(conn, pid)
+
+    def pay_payment(conn, user, pid: str):
+        """The customer pays [pid] from their wallet. Raises InsufficientFunds or LedgerError (nothing changes then)."""
+        with tx(conn):
+            p = load_payment(conn, pid)
+            if not p or p["status"] != "pending":
+                raise LedgerError(f"This payment is {p['status'] if p else 'not valid'}.")
+            if p["customer_id"] and p["customer_id"] != user["id"]:
+                raise LedgerError(f"This payment is for another {s.name} account. Sign out and sign in as that account.")
+            a = conn.execute("SELECT * FROM apps WHERE id = ?", (p["app_id"],)).fetchone()
+            txn = ledger.transfer(conn, ledger.account_of(conn, user["id"]), ledger.account_of(conn, a["owner_id"]), p["amount"],
+                                  "payment", ref=pid, memo=f"{a['name']}: {p['description']}")
+            conn.execute("UPDATE payments SET status = 'succeeded', payer_id = ?, txn_id = ?, paid_at = ? WHERE id = ?",
+                         (user["id"], txn, now(), pid))
+            webhooks.queue_event(conn, a["id"], "payment.succeeded", payment_json(load_payment(conn, pid)))
+        return load_payment(conn, pid)
+
     @app.get("/pay/{pid}", response_class=HTMLResponse)
     def pay_page(request: Request, pid: str):
         p = load_payment(conn_for(request), pid)
@@ -834,26 +888,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return message(request, "Form expired", "Go back, reload the page and try again.")
         conn = conn_for(request)
         if action == "cancel":
-            with tx(conn):
-                p = load_payment(conn, pid)
-                if p and p["status"] == "pending":
-                    conn.execute("UPDATE payments SET status = 'canceled' WHERE id = ?", (pid,))
-                    webhooks.queue_event(conn, p["app_id"], "payment.canceled", payment_json(load_payment(conn, pid)))
-            p = load_payment(conn, pid)
+            p = cancel_payment_by_payer(conn, pid)
             return RedirectResponse(add_query(p["cancel_url"], darkcoin_payment=pid), status_code=303) if p else message(request, "Not found", "")
         try:
-            with tx(conn):
-                p = load_payment(conn, pid)
-                if not p or p["status"] != "pending":
-                    raise LedgerError(f"This payment is {p['status'] if p else 'not valid'}.")
-                if p["customer_id"] and p["customer_id"] != user["id"]:
-                    raise LedgerError("This payment is for another DarkCoin account. Sign out and sign in as that account.")
-                a = conn.execute("SELECT * FROM apps WHERE id = ?", (p["app_id"],)).fetchone()
-                txn = ledger.transfer(conn, ledger.account_of(conn, user["id"]), ledger.account_of(conn, a["owner_id"]), p["amount"],
-                                      "payment", ref=pid, memo=f"{a['name']}: {p['description']}")
-                conn.execute("UPDATE payments SET status = 'succeeded', payer_id = ?, txn_id = ?, paid_at = ? WHERE id = ?",
-                             (user["id"], txn, now(), pid))
-                webhooks.queue_event(conn, a["id"], "payment.succeeded", payment_json(load_payment(conn, pid)))
+            p = pay_payment(conn, user, pid)
         except InsufficientFunds:
             return page(request, "pay.html", status=402, **pay_context(request, load_payment(conn, pid), user),
                         error="Not enough balance. Top up first.")
@@ -960,5 +998,255 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             b = ledger.balance(conn, u["id"])
             out["balance"] = {"amount": b, "currency": s.symbol, "amount_display": f"{fmt(b)} {s.symbol}"}
         return out
+
+    # ---------------------------------------------------------------- phone app API (/api/app/...)
+    # The Android app signs in with email + password and gets a device token (Bearer dc_mt_...). Every money action
+    # uses the same functions as the web pages: transfers are still reviewed and confirmed, payments still confirmed.
+
+    APP_TOKEN_DAYS = 30
+
+    def app_error(status: int, code: str, message_: str, field: str = "") -> JSONResponse:
+        body = {"code": code, "message": message_}
+        if field:
+            body["field"] = field
+        return JSONResponse({"error": body}, status_code=status)
+
+    def app_user(request: Request):
+        auth = request.headers.get("authorization", "")
+        tok = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        if not tok.startswith("dc_mt_"):
+            raise ApiError(401, "signed_out", "Sign in again.")
+        conn = conn_for(request)
+        h = security.sha256(tok)
+        row = conn.execute("""SELECT u.* FROM app_tokens t JOIN users u ON u.id = t.user_id
+                              WHERE t.token_hash = ? AND t.expires_at > ?""", (h, now())).fetchone()
+        if not row:
+            raise ApiError(401, "signed_out", "Your sign-in expired. Sign in again.")
+        conn.execute("UPDATE app_tokens SET last_used_at = ?, expires_at = ? WHERE token_hash = ?",
+                     (now(), now() + APP_TOKEN_DAYS * 86400, h))
+        return row
+
+    def new_app_token(conn, user_id: int, device: str) -> str:
+        tok = security.token("dc_mt_")
+        conn.execute("INSERT INTO app_tokens (token_hash, user_id, device, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+                     (security.sha256(tok), user_id, device[:80], now(), now(), now() + APP_TOKEN_DAYS * 86400))
+        return tok
+
+    def profile_json(conn, u) -> dict:
+        number = ledger.number_of(conn, u["id"])
+        return {"name": u["name"], "email": u["email"], "account_number": ledger.format_number(number),
+                "account_number_compact": number, "member_since": u["created_at"]}
+
+    def line_json(r: dict) -> dict:
+        keep = ("id", "kind", "kind_label", "direction", "amount", "balance_after", "created_at", "counterparty", "details",
+                "other_number_display", "order_ref", "pay_description", "ref")
+        return {k: r.get(k) for k in keep}
+
+    @app.get("/api/app/config")
+    def app_config():
+        """What the app shows before sign-in."""
+        return {"name": s.name, "symbol": s.symbol, "stripe": s.stripe_enabled, "test_mode": not s.stripe_enabled,
+                "topup_min": s.topup_min_cents, "topup_max": s.topup_max_cents}
+
+    @app.post("/api/app/login")
+    async def app_login(request: Request):
+        b = await body_json(request)
+        email, password, device = str(b.get("email", "")).strip(), str(b.get("password", "")), str(b.get("device", ""))
+        key = email.lower()
+        recent = [t for t in login_failures[key] if t > time.time() - 900]
+        login_failures[key] = recent
+        if len(recent) >= 10:
+            return app_error(429, "too_many_tries", "Too many tries. Wait 15 minutes and try again.")
+        conn = conn_for(request)
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        if not row or not security.check_password(password, row["password_hash"]):
+            recent.append(time.time())
+            return app_error(400, "wrong_login", "Wrong email or password.")
+        login_failures.pop(key, None)
+        return {"token": new_app_token(conn, row["id"], device), "profile": profile_json(conn, row)}
+
+    @app.post("/api/app/signup")
+    async def app_signup(request: Request):
+        b = await body_json(request)
+        email, name, password = str(b.get("email", "")).strip(), str(b.get("name", "")).strip(), str(b.get("password", ""))
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return app_error(400, "invalid_email", "Enter a valid email address.", "email")
+        if not 1 <= len(name) <= 60:
+            return app_error(400, "invalid_name", "Enter your name (up to 60 characters).", "name")
+        if len(password) < 10:
+            return app_error(400, "weak_password", "Use a password of at least 10 characters.", "password")
+        conn = conn_for(request)
+        try:
+            with tx(conn):
+                cur = conn.execute("INSERT INTO users (email, name, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                                   (email, name, security.hash_password(password), now()))
+                ledger.assign_number(conn, conn.execute("INSERT INTO accounts (user_id, kind) VALUES (?, 'user')", (cur.lastrowid,)).lastrowid)
+        except sqlite3.IntegrityError:
+            return app_error(400, "email_taken", "That email already has an account: sign in.", "email")
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return {"token": new_app_token(conn, row["id"], str(b.get("device", ""))), "profile": profile_json(conn, row)}
+
+    @app.post("/api/app/logout")
+    def app_logout(request: Request):
+        auth = request.headers.get("authorization", "")
+        conn_for(request).execute("DELETE FROM app_tokens WHERE token_hash = ?", (security.sha256(auth[7:].strip()),))
+        return {"ok": True}
+
+    @app.get("/api/app/home")
+    def app_home(request: Request):
+        u = app_user(request)
+        conn = conn_for(request)
+        month = ledger.statement(conn, u["id"], start=month_start())
+        return {"profile": profile_json(conn, u), "balance": ledger.balance(conn, u["id"]),
+                "month": {k: month[k] for k in ("money_in", "money_out", "count", "opening")},
+                "recent": [line_json(r) for r in ledger.history(conn, u["id"], limit=10)],
+                "payees": [{"name": p["name"], "account_number": p["number_display"], "times": p["times"]} for p in recent_payees(conn, u["id"])]}
+
+    @app.get("/api/app/statement")
+    def app_statement(request: Request, period: str = "month", start: str = "", end: str = "", kind: str = "", direction: str = "", q: str = ""):
+        u = app_user(request)
+        st, _, _, label, period = statement_for(request, u, period, start, end, kind, direction, q)
+        return {"label": label, "period": period, "opening": st["opening"], "closing": st["closing"], "money_in": st["money_in"],
+                "money_out": st["money_out"], "count": st["count"], "lines": [line_json(r) for r in st["lines"]]}
+
+    @app.get("/api/app/statement.csv")
+    def app_statement_csv(request: Request, period: str = "month", start: str = "", end: str = "", kind: str = "", direction: str = "", q: str = ""):
+        u = app_user(request)
+        request.state.user, request.state.csrf = u, None   # statement_csv reads the signed-in user
+        return statement_csv(request, period, start, end, kind, direction, q)
+
+    @app.get("/api/app/transactions/{txn_id}")
+    def app_transaction(request: Request, txn_id: str):
+        u = app_user(request)
+        line = ledger.statement_line(conn_for(request), u["id"], txn_id)
+        if not line:
+            raise ApiError(404, "not_found", "There is no such transaction on your account.")
+        return line_json(line)
+
+    @app.post("/api/app/transfer/check")
+    async def app_transfer_check(request: Request):
+        u = app_user(request)
+        b = await body_json(request)
+        info = payee_info(conn_for(request), u, str(b.get("number", "")), str(b.get("name", "")))
+        info.pop("user_id", None)
+        return info
+
+    def review_json(conn, u, t) -> dict:
+        prior = conn.execute("SELECT COUNT(*) AS n FROM transfers WHERE from_user = ? AND to_user = ? AND status = 'sent' AND id != ?",
+                             (u["id"], t["to_user"], t["id"])).fetchone()["n"]
+        bal = ledger.balance(conn, u["id"])
+        shown = t["to_name"] if t["name_check"] in ("match", "close") or t["status"] == "sent" else ledger.masked_name(t["to_name"])
+        status = "expired" if t["status"] == "review" and t["expires_at"] < now() else t["status"]
+        return {"id": t["id"], "status": status, "amount": t["amount"], "reference": t["reference"], "name_entered": t["name_entered"],
+                "name_check": t["name_check"], "holder": shown, "account_number": ledger.format_number(t["to_number"]),
+                "member_since": t["to_since"], "new_payee": prior == 0, "balance": bal,
+                "balance_after": bal - t["amount"] if status == "review" else bal, "expires_at": t["expires_at"],
+                "txn_id": t["txn_id"], "created_at": t["created_at"]}
+
+    @app.post("/api/app/transfers")
+    async def app_transfer_create(request: Request):
+        u = app_user(request)
+        b = await body_json(request)
+        conn = conn_for(request)
+        tid, error, field = make_review(conn, u, str(b.get("number", "")), str(b.get("name", "")), str(b.get("amount", "")),
+                                        str(b.get("reference", "")))
+        if not tid:
+            return app_error(400, "invalid_transfer", error, field)
+        return review_json(conn, u, load_transfer(conn, tid, u["id"]))
+
+    @app.get("/api/app/transfers/{tid}")
+    def app_transfer_get(request: Request, tid: str):
+        u = app_user(request)
+        conn = conn_for(request)
+        t = load_transfer(conn, tid, u["id"])
+        if not t:
+            raise ApiError(404, "not_found", "There is no such transfer.")
+        return review_json(conn, u, t)
+
+    @app.post("/api/app/transfers/{tid}/confirm")
+    async def app_transfer_confirm(request: Request, tid: str):
+        u = app_user(request)
+        b = await body_json(request)
+        conn = conn_for(request)
+        t = load_transfer(conn, tid, u["id"])
+        if not t:
+            raise ApiError(404, "not_found", "There is no such transfer.")
+        error = confirm_transfer(conn, u, t, bool(b.get("accept_mismatch")))
+        if error:
+            return app_error(400, "not_sent", error)
+        return review_json(conn, u, load_transfer(conn, tid, u["id"]))
+
+    @app.post("/api/app/transfers/{tid}/cancel")
+    def app_transfer_cancel(request: Request, tid: str):
+        u = app_user(request)
+        conn = conn_for(request)
+        conn.execute("UPDATE transfers SET status = 'canceled' WHERE id = ? AND from_user = ? AND status = 'review'", (tid, u["id"]))
+        t = load_transfer(conn, tid, u["id"])
+        if not t:
+            raise ApiError(404, "not_found", "There is no such transfer.")
+        return review_json(conn, u, t)
+
+    @app.post("/api/app/topup")
+    async def app_topup(request: Request):
+        u = app_user(request)
+        b = await body_json(request)
+        try:
+            cents = parse_amount(str(b.get("amount", "")))
+        except ValueError as e:
+            return app_error(400, "invalid_amount", str(e), "amount")
+        if not s.topup_min_cents <= cents <= s.topup_max_cents:
+            return app_error(400, "invalid_amount", f"Top up between {fmt(s.topup_min_cents)} and {fmt(s.topup_max_cents)} €.", "amount")
+        if not s.stripe_enabled and not s.dev:
+            return app_error(503, "unavailable", "Card payments are not set up on this server yet.")
+        url = start_topup(conn_for(request), u, cents, app_return=True)
+        return {"checkout_url": url, "credited": url is None, "balance": ledger.balance(conn_for(request), u["id"])}
+
+    def app_payment_json(conn, u, p) -> dict:
+        a = conn.execute("SELECT name FROM apps WHERE id = ?", (p["app_id"],)).fetchone()
+        bal = ledger.balance(conn, u["id"])
+        return {"id": p["id"], "status": p["status"], "merchant": a["name"], "amount": p["amount"], "description": p["description"],
+                "order_ref": p["order_ref"], "balance": bal, "short": max(0, p["amount"] - bal) if p["status"] == "pending" else 0,
+                "for_someone_else": bool(p["customer_id"] and p["customer_id"] != u["id"]), "expires_at": p["expires_at"],
+                "return_url": add_query(p["return_url"], darkcoin_payment=p["id"]) if p["status"] in ("succeeded", "refunded")
+                              else add_query(p["cancel_url"], darkcoin_payment=p["id"])}
+
+    def payment_id_from(text: str) -> str:
+        m = re.search(r"(pay_[A-Za-z0-9]+)", text)
+        return m.group(1) if m else ""
+
+    @app.get("/api/app/payment")
+    def app_payment_by_link(request: Request, link: str = ""):
+        """A whole pay link (or any text holding one), so the app can open links shared into it."""
+        return app_payment_get(request, payment_id_from(link) or "none")
+
+    @app.get("/api/app/payments/{ref}")
+    def app_payment_get(request: Request, ref: str):
+        u = app_user(request)
+        conn = conn_for(request)
+        p = load_payment(conn, payment_id_from(ref))
+        if not p:
+            raise ApiError(404, "not_found", "This payment link is not valid.")
+        return app_payment_json(conn, u, p)
+
+    @app.post("/api/app/payments/{pid}/pay")
+    def app_payment_pay(request: Request, pid: str):
+        u = app_user(request)
+        conn = conn_for(request)
+        try:
+            p = pay_payment(conn, u, pid)
+        except InsufficientFunds:
+            return app_error(402, "insufficient_funds", "Not enough balance. Top up first.")
+        except LedgerError as e:
+            return app_error(409, "not_paid", str(e))
+        return app_payment_json(conn, u, p)
+
+    @app.post("/api/app/payments/{pid}/cancel")
+    def app_payment_cancel(request: Request, pid: str):
+        u = app_user(request)
+        conn = conn_for(request)
+        p = cancel_payment_by_payer(conn, pid)
+        if not p:
+            raise ApiError(404, "not_found", "This payment link is not valid.")
+        return app_payment_json(conn, u, p)
 
     return app

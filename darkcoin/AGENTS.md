@@ -11,6 +11,15 @@
   (`/oauth/authorize`, `/oauth/token`, `/api/v1/me`).
 - `ledger.py`: balances and `transfer()`; `db.py`: schema and `tx()`; `security.py`: passwords, tokens, signatures;
   `webhooks.py`: queue and delivery of partner webhooks; `templates/`, `static/style.css`.
+- Phone app API: the `/api/app/...` routes at the end of `app.py` (Bearer `dc_mt_` device tokens in `app_tokens`).
+  They call the same helpers as the web pages (`make_review`, `confirm_transfer`, `pay_payment`, `start_topup`, ...):
+  never give the app its own copy of a money rule.
+- `android/`: the Kotlin/Compose app. `Api.kt` (HTTP), `Store.kt` (settings; token encrypted with the Keystore),
+  `Money.kt` (amounts, account-number check digits), `Theme.kt` (light and dark colours, same as `style.css`),
+  `AppState.kt` (tabs and screen stack), one file per group of screens, `MainActivity.kt` (app lock, shared links).
+- Web theme: CSS variables at the top of `style.css`, overridden in `:root[data-theme="dark"]`; the choice is in
+  `localStorage["dc-theme"]` (light, dark, system), applied by the inline script in `base.html` and `app.js`.
+  Use the variables for any new colour, so both themes keep working.
 - `sdk/python/darkcoin/__init__.py`, `sdk/js/index.mjs` (Node) and `sdk/js/browser.js` (pages): keep the two SDKs'
   calls the same.
 
@@ -38,6 +47,14 @@ cd darkcoin/server && python3 -m pytest -q tests
 cd ../sdk/python && python3 -m pytest -q tests
 cd ../js && npm test
 cd ../.. && python3 -m pytest -q tests          # end to end (needs Playwright; the global install is used)
+cd android && ./gradlew --no-daemon :app:testReleaseUnitTest --tests '*MoneyTest' :app:assembleRelease
 ```
+The app needs an Android SDK (`local.properties`, not committed). Screens of the app, light and dark, render to PNG
+without a phone: `./gradlew :app:testDebugUnitTest --tests '*ScreenshotTest' -Pscreenshots=/some/dir` (Robolectric;
+if Maven Central rate-limits its runtime jar, download it yourself and add `-ProbolectricJars=<folder>`).
+The app's network code (`Api.kt`) can be tested against a running test-mode server:
+`DC_DEV=1 DC_DB=/tmp/x.db DC_SECRET=x python3 -m uvicorn darkcoin_server.app:create_app --factory --port 8766` (in
+`server/`), then `./gradlew :app:testDebugUnitTest --tests '*ApiLiveTest' -PliveServer=http://127.0.0.1:8766`.
+In the app, a transfer or payment must keep the server's review step and ask for the screen lock before confirming.
 Add a test for each new route or rule. Update `docs/API.md` and `docs/INTEGRATION.md` when the API changes, and both
-SDKs together.
+SDKs together. When `/api/app` changes, update `android/.../Api.kt` and the API.md section with it.
