@@ -1,5 +1,6 @@
-{% macro avatar(name, size='') -%}
-<span class="av av{{ name|hue }} {{ size }}" aria-hidden="true">{{ (name or '?')[:1]|upper }}</span>
+{% macro avatar(name, size='', pic=None) -%}
+{% if pic %}<img class="av {{ size }}" src="/photo/{{ pic }}.jpg" alt="" loading="lazy">{% else -%}
+<span class="av av{{ name|hue }} {{ size }}" aria-hidden="true">{{ (name or '?')[:1]|upper }}</span>{%- endif %}
 {%- endmacro %}
 
 {% macro badges(m) -%}
@@ -8,10 +9,17 @@
 {% if m.banned %}<span class="badge banned">Suspended</span>{% endif %}
 {%- endmacro %}
 
+{# Photos, animated GIFs and videos of a post or message: videos play in place, pictures open large. #}
 {% macro photo_grid(list) -%}
-{% if list %}<div class="photos n{{ [list|length, 4]|min }}">
-  {% for ph in list %}<a href="/photo/{{ ph.id }}.jpg" class="ph" data-lightbox><img src="/photo/{{ ph.id }}_t.jpg" alt="Photo" loading="lazy" width="{{ ph.width }}" height="{{ ph.height }}"></a>{% endfor %}
+{% if list %}
+{% set vids = list|selectattr('kind', 'equalto', 'video')|list %}{% set pics = list|rejectattr('kind', 'equalto', 'video')|list %}
+{% for v in vids %}<div class="video"><video controls playsinline preload="none" poster="/photo/{{ v.id }}_t.jpg" width="{{ v.width }}" height="{{ v.height }}">
+  <source src="/photo/{{ v.id }}.mp4" type="video/mp4"></video><span class="dur">▶ {{ v.duration|duration }}</span></div>{% endfor %}
+{% if pics %}<div class="photos n{{ [pics|length, 4]|min }}">
+  {% for ph in pics %}{% if ph.kind == 'gif' %}<a href="/photo/{{ ph.id }}.gif" class="ph" data-lightbox><img src="/photo/{{ ph.id }}.gif" alt="Animated GIF" loading="lazy" width="{{ ph.width }}" height="{{ ph.height }}"><span class="gif-tag">GIF</span></a>
+  {%- else %}<a href="/photo/{{ ph.id }}.jpg" class="ph" data-lightbox><img src="/photo/{{ ph.id }}_t.jpg" alt="Photo" loading="lazy" width="{{ ph.width }}" height="{{ ph.height }}"></a>{% endif %}{% endfor %}
 </div>{% endif %}
+{% endif %}
 {%- endmacro %}
 
 {% macro pager(page_no, pages, base) -%}
@@ -22,8 +30,18 @@
 </nav>{% endif %}
 {%- endmacro %}
 
-{% macro photo_input(label='Add photos') -%}
-<label class="file"><input type="file" name="photos" accept="image/jpeg,image/png,image/webp,image/gif" multiple data-preview>
-  <span class="btn secondary sm">📷 {{ label }}</span><span class="hint">Up to 6 photos, 8 MB each. Location data is removed.</span></label>
+{% macro photo_input(label=None, video=True, max=None) -%}
+{% set with_video = video and videos %}
+<label class="file"><input type="file" name="photos" multiple data-preview data-max="{{ max or max_photos }}" data-max-videos="{{ max_videos if with_video else 0 }}" data-video-mb="{{ max_video_mb }}"
+  accept="image/jpeg,image/png,image/webp,image/gif,image/heic{{ ',video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm' if with_video }}">
+  <span class="btn secondary sm">{{ '📷 🎬' if with_video else '📷' }} {{ label or ('Add photos, GIFs or videos' if with_video else 'Add photos or GIFs') }}</span>
+  <span class="hint">Up to {{ max or max_photos }}{% if with_video %} (videos: {{ max_videos }}, {{ max_video_min }} min, {{ max_video_mb }} MB each){% endif %}. Photos 8 MB, GIFs 20 MB. Location data is removed.</span></label>
 <div class="preview"></div>
+{%- endmacro %}
+
+{% macro report_button(action, csrf) -%}
+<details class="report"><summary>Report</summary>
+  <form method="post" action="{{ action }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <select name="reason" required aria-label="Reason"><option value="">Why?</option>{% for k, v in reasons.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select>
+    <button class="sm danger">Send to admins</button></form></details>
 {%- endmacro %}

@@ -75,7 +75,7 @@ CREATE TABLE IF NOT EXISTS reads (
     last_read INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (conversation_id, user_id)
 );
--- A photo belongs to a post or a message once it is sent (both NULL while it is being written).
+-- Uploaded media: photos, animated GIFs and videos in posts and messages, a member's album, profile pictures.
 CREATE TABLE IF NOT EXISTS photos (
     id TEXT PRIMARY KEY,                       -- random: also the file name
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -84,6 +84,30 @@ CREATE TABLE IF NOT EXISTS photos (
     width INTEGER NOT NULL,
     height INTEGER NOT NULL,
     created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS likes (
+    post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (post_id, user_id)
+);
+-- A member tells the admins about a post or a message.
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    post_id INTEGER REFERENCES posts(id) ON DELETE CASCADE,
+    message_id INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by INTEGER
+);
+-- user_id does not want private messages from blocked_id.
+CREATE TABLE IF NOT EXISTS blocks (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    blocked_id INTEGER NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
 );
 -- Payments in DarkCoin: the joining fee and VIP. "paid" only once DarkCoin confirms it (return page or webhook).
 CREATE TABLE IF NOT EXISTS payments (
@@ -108,9 +132,28 @@ def connect(path: str) -> sqlite3.Connection:
     return conn
 
 
+# Columns added after the first version: added to an existing database when the forum starts.
+COLUMNS = [
+    ("photos", "kind", "TEXT NOT NULL DEFAULT 'photo'"),     # photo | gif | video | avatar
+    ("photos", "album", "INTEGER NOT NULL DEFAULT 0"),       # 1: in its owner's profile album
+    ("photos", "duration", "REAL NOT NULL DEFAULT 0"),       # seconds, for videos
+    ("users", "avatar", "TEXT"),                             # photos.id of the profile picture
+]
+
+
 def init(path: str) -> None:
     conn = connect(path)
     conn.executescript(SCHEMA)
+    for table, column, ddl in COLUMNS:
+        if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    conn.executescript("""
+        CREATE INDEX IF NOT EXISTS photos_post ON photos(post_id);
+        CREATE INDEX IF NOT EXISTS photos_message ON photos(message_id);
+        CREATE INDEX IF NOT EXISTS photos_album ON photos(user_id, album);
+        CREATE INDEX IF NOT EXISTS posts_user ON posts(user_id);
+        CREATE INDEX IF NOT EXISTS reports_open ON reports(resolved_at);
+    """)
     conn.close()
 
 

@@ -1,22 +1,48 @@
 {% extends "base.html" %}
-{% from "_ui.html" import avatar, badges %}
+{% from "_ui.html" import avatar, badges, photo_input %}
 {% block title %}{{ member.username }} · {{ s.name }}{% endblock %}
 {% block body %}
+{% set mine = user and user.id == member.id %}
 <div class="card profile">
-  {{ avatar(member.username, 'xl') }}
+  <div class="pic">{{ avatar(member.username, 'xl', member.avatar) }}
+    {% if mine and can_post(user) %}
+    <form method="post" action="/me/avatar" enctype="multipart/form-data" class="pic-form"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="pic-change" title="Change picture"><input type="file" name="picture" accept="image/jpeg,image/png,image/webp,image/gif,image/heic" data-autosubmit>📷</label>
+      {% if member.avatar %}<button class="link small" name="action" value="remove" data-confirm="Remove your profile picture?">Remove</button>{% endif %}
+    </form>{% endif %}</div>
   <div class="grow"><h1>{{ member.username }} {{ badges(member) }}</h1>
-    <p class="muted">Joined {{ member.joined_at|date }} · {{ posts }} posts{% if member.last_seen %} · last seen {{ member.last_seen|ago }}{% endif %}</p>
+    <p class="muted">Joined {{ member.joined_at|date }} · {{ posts }} {{ posts|plural('post') }} · ♥ {{ likes }} {{ likes|plural('like') }} received{% if member.last_seen %} · last seen {{ member.last_seen|ago }}{% endif %}</p>
     {% if member.bio %}<div class="text">{{ member.bio|render }}</div>{% endif %}</div>
-  {% if user and user.id != member.id and is_member(user) %}
-    {% if is_vip(user) %}<a class="btn" href="/messages/new?to={{ member.username }}">✉ Message</a>
-    {% else %}<a class="btn secondary" href="/vip" title="Private messages are a VIP feature">✉ Message (VIP)</a>{% endif %}{% endif %}
+  {% if user and not mine and is_member(user) %}<div class="profile-actions">
+    {% if is_vip(user) and not blocked %}<a class="btn" href="/messages/new?to={{ member.username }}">✉ Message</a>
+    {% elif not is_vip(user) %}<a class="btn secondary" href="/vip" title="Private messages are a VIP feature">✉ Message (VIP)</a>{% endif %}
+    <form method="post" action="/u/{{ member.username }}/block"><input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if blocked %}<button class="link small" name="action" value="unblock">Unblock</button>
+      {% else %}<button class="link small" name="action" value="block" data-confirm="Block {{ member.username }}? They will not be able to send you private messages.">Block</button>{% endif %}</form>
+  </div>{% endif %}
 </div>
-{% if user and user.id == member.id and can_post(user) %}
+{% if mine and can_post(user) %}
 <form class="card" method="post" action="/me"><input type="hidden" name="csrf" value="{{ csrf }}">
   <label for="bio" class="mt0">About you</label><textarea id="bio" name="bio" rows="3" maxlength="500">{{ member.bio }}</textarea>
   <button class="sm">Save</button>
   {% if member.vip_until > now %}<span class="muted small"> VIP until {{ member.vip_until|date }}</span>{% endif %}
 </form>{% endif %}
+
+<section class="card" id="album">
+  <div class="row-between"><h3 class="mt0">Photos <span class="muted small">{{ album_count }}{% if mine %} / {{ max_album }}{% endif %}</span></h3></div>
+  {% if not is_member(user) %}<p class="muted">Members can see {{ member.username }}'s photos. <a href="/join">Join</a></p>
+  {% elif album %}
+  <div class="album">
+    {% for ph in album %}<div class="ph"><a href="/photo/{{ ph.id }}{{ '.gif' if ph.kind == 'gif' else '.jpg' }}" data-lightbox>
+      <img src="/photo/{{ ph.id }}{{ '.gif' if ph.kind == 'gif' else '_t.jpg' }}" alt="Photo" loading="lazy">{% if ph.kind == 'gif' %}<span class="gif-tag">GIF</span>{% endif %}</a>
+      {% if mine or is_admin(user) %}<form method="post" action="/me/album/{{ ph.id }}/delete"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="del" title="Remove" aria-label="Remove photo" data-confirm="Remove this photo from the album?">×</button></form>{% endif %}</div>{% endfor %}
+  </div>
+  {% else %}<p class="muted">{{ 'Your album is empty. Add a few photos for other members to see.' if mine else 'No photos yet.' }}</p>{% endif %}
+  {% if mine and can_post(user) and album_count < max_album %}
+  <form method="post" action="/me/album" enctype="multipart/form-data" class="album-add"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {{ photo_input('Add to album', video=False, max=[6, max_album - album_count]|min) }}<button class="sm" data-once>Upload</button></form>{% endif %}
+</section>
+
 {% if recent %}<div class="card list"><h3 class="pad">Recent topics</h3>
 {% for t in recent %}<a class="topic-row" href="/t/{{ t.id }}"><span class="t-main"><b>{{ t.title }}</b><span class="muted small">{{ t.created_at|ago }}</span></span></a>{% endfor %}</div>{% endif %}
 {% endblock %}

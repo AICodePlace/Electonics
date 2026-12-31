@@ -1,15 +1,31 @@
 {% extends "base.html" %}
-{% from "_ui.html" import avatar, badges %}
+{% from "_ui.html" import avatar, badges, photo_grid %}
 {% block title %}Admin · {{ s.name }}{% endblock %}
 {% block body %}
 <div class="head"><h1>Admin</h1>
-  <nav class="tabs"><a href="#overview">Overview</a><a href="#forums">Forums</a><a href="#members">Members</a><a href="#settings">VIP price</a><a href="#payments">Payments</a></nav></div>
+  <nav class="tabs"><a href="#overview">Overview</a><a href="#reports">Reports{% if reports %} ({{ reports|length }}){% endif %}</a><a href="#forums">Forums</a><a href="#members">Members</a><a href="#settings">VIP price</a><a href="#payments">Payments</a></nav></div>
 
 <section id="overview" class="kpis">
   <div class="card kpi"><span>Members</span><b>{{ counts.members }}</b><small>{{ counts.pending }} signed in but not paid</small></div>
   <div class="card kpi"><span>VIPs now</span><b>{{ counts.vips }}</b><small>{{ fmt(vip_price) }} DC / {{ vip_days }} days</small></div>
   <div class="card kpi"><span>Joining fees</span><b>{{ fmt(income.join[0]) }} DC</b><small>{{ income.join[1] }} {{ income.join[1]|plural('payment') }}</small></div>
   <div class="card kpi"><span>VIP income</span><b>{{ fmt(income.vip[0]) }} DC</b><small>{{ income.vip[1] }} {{ income.vip[1]|plural('payment') }}</small></div>
+</section>
+
+<section id="reports" class="card">
+  <h2>Reports</h2>
+  {% for r in reports %}
+  <div class="report-item">
+    <div class="row-between"><span><b>{{ reasons[r.reason] }}</b> <span class="muted small">· reported by {{ r.reporter }} · {{ r.created_at|ago }}{% if r.times > 1 %} · {{ r.times }} open reports{% endif %}</span></span>
+      <form class="actions" method="post" action="/admin/reports/{{ r.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="secondary sm" name="action" value="dismiss">Dismiss</button>
+        <button class="danger sm" name="action" value="delete" data-confirm="Delete this {{ 'post' if r.post_id else 'message' }} and its photos and videos?">Delete {{ 'post' if r.post_id else 'message' }}</button></form></div>
+    {% if r.post_id %}<p class="muted small">Post by <a href="/u/{{ r.post_author }}">{{ r.post_author }}</a> in <a href="/p/{{ r.post_id }}">{{ r.topic_title }}</a></p>
+      <div class="text quoted">{{ r.post_body|render }}</div>{{ photo_grid(report_media[r.post_id]) }}
+    {% else %}<p class="muted small">Private message from <a href="/u/{{ r.msg_author }}">{{ r.msg_author }}</a> to {{ r.reporter }} (shown because it was reported)</p>
+      <div class="text quoted">{{ r.msg_body|render }}</div>{{ photo_grid(report_media[r.message_id]) }}{% endif %}
+  </div>
+  {% else %}<p class="muted">No open reports. Members can report a post or a private message; it shows up here.</p>{% endfor %}
 </section>
 
 <section id="forums" class="card">
@@ -40,7 +56,7 @@
     <thead><tr><th>Member</th><th>DarkCoin</th><th>Status</th><th>Posts</th><th>Actions</th></tr></thead>
     <tbody>
     {% for m in members %}<tr>
-      <td>{% if m.username %}{{ avatar(m.username, 'sm') }} <a href="/u/{{ m.username }}">{{ m.username }}</a>{% else %}<span class="muted">(not chosen)</span>{% endif %}</td>
+      <td>{% if m.username %}{{ avatar(m.username, 'sm', m.avatar) }} <a href="/u/{{ m.username }}">{{ m.username }}</a>{% else %}<span class="muted">(not chosen)</span>{% endif %}</td>
       <td class="small">{{ m.dc_name }}<br><span class="muted mono">{{ m.dc_user }}</span></td>
       <td>{% if m.role == 'pending' %}<span class="badge">Not paid</span>{% else %}{{ badges(m) }}{% if m.role == 'member' and not m.banned and m.vip_until <= now %}<span class="badge">Member</span>{% endif %}{% endif %}
         {% if m.vip_until > now and m.role != 'admin' %}<div class="muted tiny">VIP until {{ m.vip_until|date }}</div>{% endif %}</td>

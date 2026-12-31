@@ -10,8 +10,8 @@
   {% if post.id == post.first_id %}<label for="title">Title</label><input id="title" name="title" maxlength="120" required value="{{ post.title }}">{% endif %}
   <label for="body">Message</label><textarea id="body" name="body" rows="9" maxlength="20000" required>{{ body or post.body }}</textarea>
   {% if photos %}<label>Photos <span class="muted small">(tick to remove)</span></label>
-  <div class="photos edit">{% for ph in photos %}<label class="ph"><img src="/photo/{{ ph.id }}_t.jpg" alt="Photo"><span><input type="checkbox" name="remove" value="{{ ph.id }}"> Remove</span></label>{% endfor %}</div>{% endif %}
-  {{ photo_input('Add more photos') }}
+  <div class="photos edit">{% for ph in photos %}<label class="ph"><img src="/photo/{{ ph.id }}_t.jpg" alt="{{ ph.kind|capitalize }}">{% if ph.kind != 'photo' %}<span class="gif-tag">{{ 'GIF' if ph.kind == 'gif' else '▶ ' ~ ph.duration|duration }}</span>{% endif %}<span><input type="checkbox" name="remove" value="{{ ph.id }}"> Remove</span></label>{% endfor %}</div>{% endif %}
+  {{ photo_input('Add more') }}
   <div class="row"><button>Save</button> <a class="btn ghost" href="/t/{{ post.topic_id }}">Cancel</a></div>
 </form>
 {% endblock %}
