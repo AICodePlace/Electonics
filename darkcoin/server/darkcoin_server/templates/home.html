@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block body %}
+<div class="hero">
+  <span class="badge brand">1 {{ s.symbol }} = 1 € · always</span>
+  <h1 style="margin-top:16px">The simple digital wallet for paying online</h1>
+  <p>Top up with your card, send money to anyone by account number, and pay at partner sites in one tap.</p>
+  <div style="margin-top:8px">{% if user %}<a class="btn" href="/wallet">Go to my account</a>{% else %}<a class="btn" href="/signup">Open a free account</a>
+    <a class="btn secondary" href="/login" style="margin-left:8px">Sign in</a>{% endif %}</div>
+</div>
+<div class="grid g3">
+  <div class="card feature"><span class="ico in">{{ icon('card') }}</span><h2>Stable value</h2><p class="muted small">You buy {{ s.symbol }} by card through Stripe at exactly one euro each. No price swings.</p></div>
+  <div class="card feature"><span class="ico out">{{ icon('send') }}</span><h2>Instant transfers</h2><p class="muted small">Send to any account number. We check the payee's name before you confirm.</p></div>
+  <div class="card feature"><span class="ico">{{ icon('code') }}</span><h2>For businesses</h2><p class="muted small">Payment links, "Log in with {{ s.name }}", webhooks and refunds, with Python and JavaScript kits.</p></div>
+</div>
+<div class="footer">{{ s.name }} · test service · amounts are in {{ s.symbol }}, worth 1 € each</div>
+{% endblock %}

@@ -1,0 +1,11 @@
+{
+  "name": "darkcoin",
+  "version": "1.0.0",
+  "description": "Take DarkCoin payments (Node server) and add Pay / Log in with DarkCoin buttons (browser). No dependencies.",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": { ".": "./index.mjs", "./browser": "./browser.js" },
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "license": "MIT"
+}

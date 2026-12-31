@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, kind_icon %}
+{% block title %}Transaction · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head noprint"><div><a href="/statement" class="small">← Statement</a></div>
+  <button class="secondary sm" type="button" onclick="window.print()">{{ icon('print') }}Print receipt</button></div>
+<div class="card narrow" style="max-width:600px">
+  <div class="printonly" style="margin-bottom:12px"><b>{{ s.name }} · transaction receipt</b><br>{{ user.name }} · {{ number|acct }}</div>
+  <div class="center">
+    <span class="ico {{ r.direction }}" style="width:52px;height:52px;margin:0 auto 10px;border-radius:14px">{{ kind_icon(r) }}</span>
+    <div class="muted">{{ r.kind_label }} · {{ 'received' if r.direction == 'in' else 'sent' }}</div>
+    <div class="amount-xl" style="color:{{ 'var(--ok)' if r.direction == 'in' else 'inherit' }}">{{ '+' if r.amount > 0 else '−' }}{{ fmt(r.amount|abs) }} {{ s.symbol }}</div>
+    <span class="badge ok">{{ icon('check') }}Completed</span>
+  </div>
+  <dl class="kv" style="margin-top:22px">
+    <dt>{{ 'From' if r.direction == 'in' else 'To' }}</dt><dd>{{ r.counterparty }}</dd>
+    {% if r.other_number_display %}<dt>{{ 'Their' }} account</dt><dd class="mono">{{ r.other_number_display }}</dd>{% endif %}
+    <dt>{{ 'To' if r.direction == 'in' else 'From' }}</dt><dd>{{ user.name }} <span class="mono small muted">{{ number|acct }}</span></dd>
+    {% if r.kind == 'payment' or r.kind == 'refund' %}
+      <dt>Description</dt><dd>{{ r.pay_description }}</dd>
+      {% if r.order_ref %}<dt>Order</dt><dd class="mono">{{ r.order_ref }}</dd>{% endif %}
+      <dt>Payment ID</dt><dd class="mono small">{{ r.ref if r.kind == 'payment' else r.ref }}</dd>
+    {% elif r.kind == 'transfer' %}
+      <dt>Reference</dt><dd>{{ r.details or '—' }}</dd>
+    {% elif r.kind == 'topup' %}
+      <dt>Method</dt><dd>Card payment (Stripe) · {{ fmt(r.amount|abs) }} €</dd>
+      <dt>Top-up ID</dt><dd class="mono small">{{ r.ref }}</dd>
+    {% endif %}
+    <dt>Date and time</dt><dd>{{ r.created_at|date }}</dd>
+    <dt>Balance after</dt><dd>{{ fmt(r.balance_after) }} {{ s.symbol }}</dd>
+    <dt>Transaction ID</dt><dd class="mono small">{{ r.id }}</dd>
+  </dl>
+  {% if r.kind == 'transfer' and r.direction == 'out' %}
+  <div class="row noprint"><a class="btn secondary" href="/transfer?{{ {'to': r.other_number_display, 'name': r.counterparty}|urlencode }}">{{ icon('send') }}Send again</a></div>
+  {% endif %}
+</div>
+{% endblock %}

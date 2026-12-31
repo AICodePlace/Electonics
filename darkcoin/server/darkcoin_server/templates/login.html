@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Sign in · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="card narrow">
+  <h1>Sign in</h1>
+  {% if next and next.startswith('/pay/') %}<p class="muted">Sign in to confirm your payment.</p>{% endif %}
+  {% if next and next.startswith('/oauth/') %}<p class="muted">Sign in to continue to the site you came from.</p>{% endif %}
+  {% if error %}<div class="error">{{ error }}</div>{% endif %}
+  <form method="post" action="/login">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
+    <label>Email</label><input name="email" type="email" value="{{ email or '' }}" required autocomplete="email">
+    <label>Password</label><input name="password" type="password" required autocomplete="current-password">
+    <button>Sign in</button>
+  </form>
+  <p class="muted small">New here? <a href="/signup?next={{ next|urlencode }}">Open an account</a></p>
+</div>
+{% endblock %}

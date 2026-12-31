@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Pay {{ merchant }} · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="card narrow">
+  <div class="muted">Pay to</div>
+  <h1>{{ merchant }}</h1>
+  <div class="pay-amount">{{ fmt(p.amount) }} {{ s.symbol }}</div>
+  <div class="muted">{{ p.description }}{% if p.order_ref %} · order {{ p.order_ref }}{% endif %}</div>
+  {% if error %}<div class="error" style="margin-top:14px">{{ error }}</div>{% endif %}
+  {% if p.status != 'pending' %}
+    <p><span class="badge">{{ p.status }}</span></p>
+    {% if p.status in ('succeeded', 'refunded') %}<a class="btn" href="{{ p.return_url }}">Back to {{ merchant }}</a>
+    {% else %}<a class="btn secondary" href="{{ p.cancel_url }}">Back to {{ merchant }}</a>{% endif %}
+  {% elif wrong_user %}
+    <div class="error" style="margin-top:14px">This payment is for another {{ s.name }} account. Sign out, then sign in as that account.</div>
+  {% else %}
+    <p class="muted small" style="margin-top:16px">Signed in as {{ user.name }} · balance {{ fmt(balance) }} {{ s.symbol }}</p>
+    {% if short > 0 %}
+      <div class="error">You need {{ fmt(short) }} {{ s.symbol }} more.</div>
+      <a class="btn" href="/wallet?next=/pay/{{ p.id }}">Top up</a>
+    {% else %}
+      <form method="post" action="/pay/{{ p.id }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="pay">
+        <button style="width:100%">Pay {{ fmt(p.amount) }} {{ s.symbol }}</button>
+      </form>
+    {% endif %}
+    <form method="post" action="/pay/{{ p.id }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="cancel">
+      <button class="secondary" style="width:100%">Cancel and go back</button>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

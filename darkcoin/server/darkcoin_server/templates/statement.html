@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, kind_icon %}
+{% block title %}Statement · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head">
+  <div><h1>Statement</h1><p>{{ label }} · account <span class="mono">{{ number|acct }}</span></p></div>
+  <div class="row noprint" style="flex:0 0 auto">
+    <a class="btn secondary sm" href="/statement.csv?{{ query }}">{{ icon('download') }}Download CSV</a>
+    <button class="secondary sm" type="button" onclick="window.print()">{{ icon('print') }}Print / PDF</button>
+  </div>
+</div>
+<div class="printonly" style="margin-bottom:14px"><b>{{ s.name }} account statement</b><br>{{ user.name }} · {{ user.email }} · {{ number|acct }}<br>
+  Period: {{ label }} · generated {{ generated|date }}</div>
+
+<div class="card flush">
+  <div class="filters noprint" style="flex-direction:column;align-items:stretch">
+    <div class="pills">{% for key, text in periods.items() %}<a href="/statement?period={{ key }}" class="{{ 'on' if period == key }}">{{ text }}</a>{% endfor %}</div>
+    <form method="get" action="/statement" class="row" style="align-items:flex-end;margin-top:4px">
+      <div><label>From</label><input type="date" name="start" value="{{ f.start }}"></div>
+      <div><label>To</label><input type="date" name="end" value="{{ f.end }}"></div>
+      {% if not f.start and not f.end %}<input type="hidden" name="period" value="{{ period }}">{% endif %}
+      <div><label>Type</label><select name="kind"><option value="">All types</option>{% for k, v in kinds.items() %}<option value="{{ k }}" {{ 'selected' if f.kind == k }}>{{ v }}</option>{% endfor %}</select></div>
+      <div><label>Direction</label><select name="direction"><option value="">In and out</option><option value="in" {{ 'selected' if f.direction == 'in' }}>Money in</option><option value="out" {{ 'selected' if f.direction == 'out' }}>Money out</option></select></div>
+      <div style="flex:1.5"><label>Search</label><input name="q" value="{{ f.q }}" placeholder="Name, reference, account, ID"></div>
+      <div style="flex:0 0 auto;min-width:0"><button class="sm" style="padding:9px 16px">Apply</button></div>
+    </form>
+  </div>
+  <div class="summary">
+    <div class="stat"><span class="k">Opening balance</span><span class="v">{{ fmt(st.opening) }}</span></div>
+    <div class="stat"><span class="k">Money in</span><span class="v in">+{{ fmt(st.money_in) }}</span></div>
+    <div class="stat"><span class="k">Money out</span><span class="v">−{{ fmt(st.money_out) }}</span></div>
+    <div class="stat"><span class="k">Closing balance</span><span class="v">{{ fmt(st.closing) }}</span></div>
+  </div>
+  {% if st.lines %}
+  <table>
+    <thead><tr><th>Transaction</th><th class="hide-sm">Counterparty account</th><th class="hide-sm">Date</th><th class="amt">Amount</th><th class="amt hide-sm">Balance</th></tr></thead>
+    <tbody>
+    {% set ns = namespace(day='') %}
+    {% for r in st.lines %}
+      {% if r.created_at|day != ns.day %}{% set ns.day = r.created_at|day %}<tr class="datehead"><td colspan="5">{{ ns.day }}</td></tr>{% endif %}
+      <tr class="link" onclick="location.href='/statement/{{ r.id }}'">
+        <td><div class="tx"><span class="ico {{ r.direction }}">{{ kind_icon(r) }}</span>
+          <div><a href="/statement/{{ r.id }}" style="color:inherit"><b>{{ r.counterparty }}</b></a>
+            <div class="sub">{{ r.kind_label }}{% if r.details %} · {{ r.details }}{% endif %}</div></div></div></td>
+        <td class="hide-sm mono small muted">{{ r.other_number_display or '—' }}</td>
+        <td class="hide-sm small muted">{{ r.created_at|clock }}</td>
+        <td class="amt {{ r.direction }}">{{ '+' if r.amount > 0 else '−' }}{{ fmt(r.amount|abs) }}</td>
+        <td class="amt hide-sm muted">{{ fmt(r.balance_after) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="small muted" style="padding:12px 22px;border-top:1px solid var(--line)">{{ st.count }} transaction{{ '' if st.count == 1 else 's' }} · amounts in {{ s.symbol }} (1 {{ s.symbol }} = 1 €)</div>
+  {% else %}<div class="empty">No transactions match these filters.</div>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon %}
+{% block title %}{{ 'Transfer sent' if t.status == 'sent' else 'Confirm transfer' }} · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="card narrow" style="max-width:560px">
+{% if t.status == 'sent' %}
+  <div class="center">
+    <div class="success-ring">{{ icon('check') }}</div>
+    <h1>Money sent</h1>
+    <div class="amount-xl">{{ fmt(t.amount) }} {{ s.symbol }}</div>
+    <p class="muted">to {{ holder }}</p>
+  </div>
+  <dl class="kv" style="margin-top:14px">
+    <dt>Recipient</dt><dd>{{ holder }}</dd>
+    <dt>Account number</dt><dd class="mono">{{ to_number }}</dd>
+    <dt>Reference</dt><dd>{{ t.reference or '—' }}</dd>
+    <dt>Date</dt><dd>{{ t.created_at|date }}</dd>
+    <dt>Transaction ID</dt><dd class="mono small">{{ t.txn_id }}</dd>
+    <dt>Your new balance</dt><dd>{{ fmt(balance) }} {{ s.symbol }}</dd>
+  </dl>
+  <div class="row noprint"><a class="btn secondary" href="/statement/{{ t.txn_id }}">View receipt</a><a class="btn" href="/wallet">Done</a></div>
+{% elif t.status == 'canceled' %}
+  <h1>Transfer cancelled</h1><p class="muted">Nothing was sent.</p><a class="btn" href="/transfer">New transfer</a>
+{% elif expired %}
+  <h1>This review expired</h1><p class="muted">For your safety a transfer must be confirmed within 10 minutes. Nothing was sent.</p>
+  <a class="btn" href="/transfer?{{ {'to': to_number}|urlencode }}">Start again</a>
+{% else %}
+  <h3>Please check before you send</h3>
+  <h1>Are you sure?</h1>
+  <p class="muted" style="margin-top:0">You are about to send</p>
+  <div class="amount-xl">{{ fmt(t.amount) }} {{ s.symbol }}</div>
+  {% if error %}<div class="alert bad" style="margin-top:14px">{{ icon('alert') }}<div>{{ error }}</div></div>{% endif %}
+
+  {% if t.name_check == 'match' %}
+    <div class="alert ok" style="margin-top:14px">{{ icon('check') }}<div><b>Name matches.</b> This account belongs to {{ holder }}.</div></div>
+  {% elif t.name_check == 'close' %}
+    <div class="alert warn" style="margin-top:14px">{{ icon('alert') }}<div><b>Close match.</b> You entered “{{ t.name_entered }}”, the account is held by <b>{{ holder }}</b>. Make sure this is who you mean to pay.</div></div>
+  {% else %}
+    <div class="alert bad" style="margin-top:14px">{{ icon('alert') }}<div><b>The name does not match.</b> You entered “{{ t.name_entered }}”, but the account holder's name is different ({{ holder }}).
+      If you send anyway, the money may go to the wrong person and you may not get it back.</div></div>
+  {% endif %}
+  {% if new_payee %}<div class="alert warn">{{ icon('user') }}<div>You have <b>never paid this account before</b>. If someone asked you to pay by message or phone, check with them in person first.</div></div>{% endif %}
+
+  <dl class="kv">
+    <dt>To</dt><dd>{{ holder }}</dd>
+    <dt>Account number</dt><dd class="mono">{{ to_number }}</dd>
+    <dt>Member since</dt><dd>{{ since }}</dd>
+    <dt>Reference</dt><dd>{{ t.reference or '—' }}</dd>
+    <dt>Arrives</dt><dd>Instantly</dd>
+    <dt>Fee</dt><dd>None</dd>
+    <dt>Balance after</dt><dd>{{ fmt(after) }} {{ s.symbol }} <span class="muted small">(now {{ fmt(balance) }})</span></dd>
+  </dl>
+
+  <form method="post" action="/transfer/{{ t.id }}" id="confirm-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if t.name_check == 'none' %}
+    <label class="check"><input type="checkbox" name="accept_mismatch" value="1" required> I understand the name does not match and I still want to send this money.</label>
+    {% endif %}
+    <div class="row">
+      <button name="action" value="cancel" class="secondary" formnovalidate>Cancel</button>
+      <button name="action" value="confirm" class="{{ 'danger' if t.name_check == 'none' }}" data-once>Yes, send {{ fmt(t.amount) }} {{ s.symbol }}</button>
+    </div>
+    <div class="hint center">This review is valid for 10 minutes.</div>
+  </form>
+{% endif %}
+</div>
+{% endblock %}

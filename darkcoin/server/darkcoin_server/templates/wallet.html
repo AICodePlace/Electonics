@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, tx_row %}
+{% block title %}Overview · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><div><h1>Good to see you, {{ user.name.split()[0] }}</h1><p>Here is what is happening with your account.</p></div></div>
+{% if notice %}<div class="alert ok">{{ icon('check') }}<div>{{ notice }}</div></div>{% endif %}
+{% if next %}<div class="alert warn">Top up, then <a href="{{ next }}">&nbsp;go back to your payment</a>.</div>{% endif %}
+
+<div class="grid g-main">
+  <div class="card hero-card">
+    <div class="label">Available balance</div>
+    <div class="big num">{{ fmt(balance) }}<small>{{ s.symbol }}</small></div>
+    <div class="eur">= {{ fmt(balance) }} € · 1 {{ s.symbol }} is always 1 €</div>
+    <div class="acctline"><span class="label">Account number</span><span class="acctno" id="acctno">{{ number|acct }}</span>
+      <button class="copy" type="button" data-copy="{{ number|acct }}">Copy</button></div>
+    <div class="actions">
+      <a href="/transfer">{{ icon('send') }}Send money</a>
+      <a href="/topup" class="ghost">{{ icon('plus') }}Top up</a>
+      <a href="/statement" class="ghost">{{ icon('doc') }}Statement</a>
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-head" style="margin-bottom:14px"><h2>This month</h2><span class="badge">Since the 1st</span></div>
+    <div class="grid g2" style="gap:14px">
+      <div class="stat"><span class="k">Money in</span><span class="v in">+{{ fmt(month.money_in) }}</span></div>
+      <div class="stat"><span class="k">Money out</span><span class="v">−{{ fmt(month.money_out) }}</span></div>
+      <div class="stat"><span class="k">Transactions</span><span class="v">{{ month.count }}</span></div>
+      <div class="stat"><span class="k">Opening balance</span><span class="v">{{ fmt(month.opening) }}</span></div>
+    </div>
+    {% if payees %}
+    <h3 style="margin-top:22px">Send again</h3>
+    {% for p in payees %}<a class="tx" style="padding:8px 0;color:inherit" href="/transfer?{{ {'to': p.number_display, 'name': p.name}|urlencode }}">
+      <span class="ico">{{ icon('user') }}</span><div><b>{{ p.name }}</b><div class="sub mono">{{ p.number_display }}</div></div></a>{% endfor %}
+    {% endif %}
+  </div>
+</div>
+
+<div class="card flush" style="margin-top:20px">
+  <div class="card-head"><h2>Recent activity</h2><a href="/statement" class="small">View full statement →</a></div>
+  {% if history %}
+  <table><tbody>{% for r in history %}{{ tx_row(r) }}{% endfor %}</tbody></table>
+  {% else %}<div class="empty">No transactions yet. <a href="/topup">Top up</a> to get started.</div>{% endif %}
+</div>
+{% endblock %}
