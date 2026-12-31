@@ -8,7 +8,7 @@
 Register the forum on DarkCoin (Developers) with the return address FORUM_URL/callback and the webhook FORUM_URL/webhook.
 
 - Everyone signs in with "Log in with DarkCoin" (no forum password) and pays the joining fee (1 DC) once.
-- Members read, open topics, reply and attach photos. VIPs (paid, for a number of days) also send private messages
+- Members read, open topics, reply and attach photos, animated GIFs and videos. VIPs (paid, for a number of days) also send private messages
   and enter VIP-only forums. Admins run the forums and the members.
 - A payment counts only once DarkCoin itself says it succeeded, for our reference, the right amount and the member's
   own account: on the return page (we ask DarkCoin) or by signed webhook. Never from the return link alone.
@@ -32,9 +32,12 @@ from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
+from starlette.concurrency import run_in_threadpool
 
 from . import db
-from .content import PhotoError, delete_photo_files, render, save_photo
+from .content import (FILES, MAX_GIF_UPLOAD, MAX_SECONDS, MAX_VIDEO, Media, PhotoError, delete_photo_files, is_video, render,
+                      save_avatar, save_photo, save_video, video_supported)
 from .db import now, tx
 
 HERE = Path(__file__).resolve().parent
@@ -44,7 +47,59 @@ from darkcoin import DarkCoin, DarkCoinError, SignatureError, construct_event, f
 USERNAME = re.compile(r"[A-Za-z0-9_]{3,20}")
 RESERVED = {"admin", "administrator", "moderator", "mod", "darkforum", "darkcoin", "support", "system", "staff", "root"}
 POSTS_PER_PAGE, TOPICS_PER_PAGE = 20, 30
-MAX_PHOTOS = 6
+MAX_PHOTOS = 6                         # photos, GIFs and videos in one post or message
+MAX_VIDEOS = 2                         # of which videos
+MAX_ALBUM = 30                         # pictures in a member's profile album
+MAX_BODY = MAX_VIDEOS * MAX_VIDEO + (MAX_PHOTOS - MAX_VIDEOS) * MAX_GIF_UPLOAD + 1024 * 1024   # largest request accepted
+REPORT_REASONS = {"spam": "Spam or advertising", "abuse": "Harassment or hate", "illegal": "Illegal content",
+                  "private": "Someone's private photos or details", "other": "Something else"}
+MEDIA_TYPES = {".jpg": "image/jpeg", "_t.jpg": "image/jpeg", ".gif": "image/gif", ".mp4": "video/mp4"}
+
+
+class TooLarge(Exception):
+    pass
+
+
+class BodyLimit:
+    """Refuses requests larger than `limit` bytes (by Content-Length, and while reading, for uploads without one),
+    so nobody can fill the disk with one giant upload."""
+
+    def __init__(self, app, limit: int):
+        self.app, self.limit = app, limit
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        length = dict(scope["headers"]).get(b"content-length", b"0")
+        if length.isdigit() and int(length) > self.limit:
+            return await self.too_large(send)
+        seen, started = 0, False
+
+        async def counting_receive():
+            nonlocal seen
+            msg = await receive()
+            if msg["type"] == "http.request":
+                seen += len(msg.get("body", b""))
+                if seen > self.limit:
+                    raise TooLarge
+            return msg
+
+        async def tracking_send(msg):
+            nonlocal started
+            started = started or msg["type"] == "http.response.start"
+            await send(msg)
+
+        try:
+            await self.app(scope, counting_receive, tracking_send)
+        except TooLarge:
+            if not started:
+                await self.too_large(send)
+
+    async def too_large(self, send):
+        mb = self.limit // 1024 // 1024
+        body = f"That upload is too large (more than {mb} MB). Go back and choose smaller files.".encode()
+        await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"text/plain; charset=utf-8")]})
+        await send({"type": "http.response.body", "body": body})
 
 
 @dataclass
@@ -85,6 +140,9 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
     env.filters["render"] = render
     env.filters["plural"] = lambda n, word: f"{word}" if n == 1 else f"{word}s"
     env.filters["hue"] = lambda name: sum(map(ord, name or "?")) % 8
+    env.filters["duration"] = lambda sec: f"{int(sec) // 60}:{int(sec) % 60:02d}"
+    env.globals.update(videos=video_supported(), max_video_mb=MAX_VIDEO // 1024 // 1024, max_video_min=MAX_SECONDS // 60,
+                       max_photos=MAX_PHOTOS, max_videos=MAX_VIDEOS, reasons=REPORT_REASONS)
     rate: dict[tuple, list[float]] = defaultdict(list)
 
     # ------------------------------------------------------------------ plumbing
@@ -119,6 +177,8 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
                                        f"frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self' {dc_origin}",
         })
         return response
+
+    app.add_middleware(BodyLimit, limit=MAX_BODY)
 
     def conn(request: Request) -> sqlite3.Connection:
         if not hasattr(request.state, "conn"):
@@ -185,14 +245,18 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
         "deleted": ("ok", "Deleted."),
         "signedout": ("ok", "You are signed out."),
         "banned": ("bad", "Your account is suspended: you can read but not post."),
+        "reported": ("ok", "Thank you. The admins will look at it."),
+        "blocked": ("ok", "Blocked: they can no longer send you private messages."),
+        "unblocked": ("ok", "Unblocked."),
     }
 
     def page(request: Request, template: str, status: int = 200, **ctx) -> HTMLResponse:
         u = user_of(request)
         n = NOTICES.get(request.query_params.get("n", ""))
+        reports = conn(request).execute("SELECT COUNT(*) FROM reports WHERE resolved_at IS NULL").fetchone()[0] if is_admin(u) else 0
         return templates.TemplateResponse(request, template, {
-            "user": u, "csrf": u["csrf"] if u else "", "unread": unread(request, u), "notice": n, "now": now(), **ctx},
-            status_code=status)
+            "user": u, "csrf": u["csrf"] if u else "", "unread": unread(request, u), "notice": n, "now": now(),
+            "open_reports": reports, **ctx}, status_code=status)
 
     def message(request: Request, title: str, text: str, status: int = 400, action: tuple | None = None) -> HTMLResponse:
         return page(request, "message.html", status=status, title=title, text=text, action=action)
@@ -235,26 +299,61 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             return None, back("/vip")
         return u, None
 
-    async def take_photos(request: Request, u, files: list[UploadFile]) -> tuple[list[tuple], str | None]:
-        files = [f for f in files if f and f.filename]
-        if len(files) > MAX_PHOTOS:
-            return [], f"Attach at most {MAX_PHOTOS} photos."
-        if files and limited(("photo", u["id"]), 60, 3600):
-            return [], "You have uploaded a lot of photos in the last hour. Try again later."
-        saved = []
+    def store_video(f: UploadFile) -> Media:
+        """Copies an uploaded video to a private temporary file (at most MAX_VIDEO bytes) and stores a clean MP4."""
+        incoming = uploads / ".incoming"
+        incoming.mkdir(exist_ok=True)
+        tmp = incoming / secrets.token_hex(12)
+        try:
+            f.file.seek(0)
+            size = 0
+            with open(tmp, "wb") as out:
+                while chunk := f.file.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_VIDEO:
+                        raise PhotoError(f"A video can be at most {MAX_VIDEO // 1024 // 1024} MB.")
+                    out.write(chunk)
+            return save_video(tmp, uploads)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    async def take_photos(request: Request, u, files: list, allow_video: bool = True, limit: int = MAX_PHOTOS) -> tuple[list[Media], str | None]:
+        """Checks and stores uploaded photos, animated GIFs and videos. All or nothing: on an error none is kept."""
+        files = [f for f in files if getattr(f, "filename", "")]
+        if len(files) > limit:
+            return [], f"Attach at most {limit} photos{' or videos' if allow_video else ''}."
+        heads = []
         for f in files:
+            await f.seek(0)
+            heads.append(await f.read(16))
+            await f.seek(0)
+        n_video = sum(map(is_video, heads))
+        if n_video and not allow_video:
+            return [], "Only photos and GIFs can go here."
+        if n_video > MAX_VIDEOS:
+            return [], f"Attach at most {MAX_VIDEOS} videos at a time."
+        if n_video and limited(("video", u["id"]), 10, 3600):
+            return [], "You have uploaded a lot of videos in the last hour. Try again later."
+        if len(files) > n_video and limited(("photo", u["id"]), 60, 3600):
+            return [], "You have uploaded a lot of photos in the last hour. Try again later."
+        saved: list[Media] = []
+        for f, head in zip(files, heads):
             try:
-                saved.append(save_photo(await f.read(), uploads))
+                if is_video(head):
+                    saved.append(await run_in_threadpool(store_video, f))
+                else:
+                    saved.append(await run_in_threadpool(save_photo, await f.read(MAX_GIF_UPLOAD + 1), uploads))
             except PhotoError as e:
-                for pid, *_ in saved:
-                    delete_photo_files(uploads, pid)
+                for m in saved:
+                    delete_photo_files(uploads, m.id)
                 return [], f"{f.filename}: {e}"
         return saved, None
 
-    def attach(c, u, saved: list[tuple], post_id: int | None = None, message_id: int | None = None) -> None:
-        for pid, w, h in saved:
-            c.execute("INSERT INTO photos (id, user_id, post_id, message_id, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                      (pid, u["id"], post_id, message_id, w, h, now()))
+    def attach(c, u, saved: list[Media], post_id: int | None = None, message_id: int | None = None, album: bool = False) -> None:
+        for m in saved:
+            c.execute("""INSERT INTO photos (id, user_id, post_id, message_id, width, height, created_at, kind, album, duration)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                      (m.id, u["id"], post_id, message_id, m.width, m.height, now(), m.kind, int(album), m.duration))
 
     def photos_for(c, column: str, ids: list[int]) -> dict[int, list]:
         out: dict[int, list] = defaultdict(list)
@@ -473,7 +572,7 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
         total = c.execute("SELECT COUNT(*) FROM topics WHERE forum_id = ?", (fid,)).fetchone()[0]
         pages = max(1, math.ceil(total / TOPICS_PER_PAGE))
         page_ = min(max(1, int(request.query_params.get("page", page_) or 1)), pages)
-        topics = c.execute("""SELECT t.*, u.username AS author, lu.username AS last_user,
+        topics = c.execute("""SELECT t.*, u.username AS author, u.avatar AS author_avatar, lu.username AS last_user,
                                      (SELECT COUNT(*) FROM posts p WHERE p.topic_id = t.id) - 1 AS replies,
                                      (SELECT COUNT(*) FROM photos ph JOIN posts p ON p.id = ph.post_id WHERE p.topic_id = t.id) AS photos
                               FROM topics t JOIN users u ON u.id = t.user_id LEFT JOIN users lu ON lu.id = t.last_user_id
@@ -548,10 +647,12 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
         pages = max(1, math.ceil(total / POSTS_PER_PAGE))
         p = request.query_params.get("page", "1")
         page_no = pages if p == "last" else min(max(1, int(p) if p.isdigit() else 1), pages)
-        posts = c.execute("""SELECT p.*, u.username, u.role, u.vip_until, u.banned, u.joined_at,
-                                    (SELECT COUNT(*) FROM posts x WHERE x.user_id = u.id) AS user_posts
+        posts = c.execute("""SELECT p.*, u.username, u.role, u.vip_until, u.banned, u.joined_at, u.avatar,
+                                    (SELECT COUNT(*) FROM posts x WHERE x.user_id = u.id) AS user_posts,
+                                    (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) AS likes,
+                                    EXISTS (SELECT 1 FROM likes l WHERE l.post_id = p.id AND l.user_id = ?) AS liked
                              FROM posts p JOIN users u ON u.id = p.user_id WHERE p.topic_id = ? ORDER BY p.id LIMIT ? OFFSET ?""",
-                          (tid, POSTS_PER_PAGE, (page_no - 1) * POSTS_PER_PAGE)).fetchall()
+                          (u["id"], tid, POSTS_PER_PAGE, (page_no - 1) * POSTS_PER_PAGE)).fetchall()
         first_id = c.execute("SELECT MIN(id) FROM posts WHERE topic_id = ?", (tid,)).fetchone()[0]
         return page(request, "topic.html", topic=t, posts=posts, photos=photos_for(c, "post_id", [x["id"] for x in posts]),
                     page_no=page_no, pages=pages, first_id=first_id)
@@ -620,7 +721,7 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             error = "Give the topic a title of 3 to 120 characters."
         new_files = [f for f in form.getlist("photos") if getattr(f, "filename", "")]
         if not error and len(keep) + len(new_files) > MAX_PHOTOS:
-            error = f"A post can have at most {MAX_PHOTOS} photos."
+            error = f"A post can have at most {MAX_PHOTOS} photos or videos."
         saved = []
         if not error:
             saved, error = await take_photos(request, u, new_files)
@@ -662,6 +763,91 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             c.execute("UPDATE topics SET last_post_at = ?, last_user_id = ? WHERE id = ?", (last["created_at"], last["user_id"], p["topic_id"]))
         return back(f"/t/{p['topic_id']}", "deleted")
 
+    @app.get("/p/{pid}")
+    def post_link(request: Request, pid: int):
+        """A link to one post: opens its topic at the right page."""
+        p = conn(request).execute("SELECT id, topic_id FROM posts WHERE id = ?", (pid,)).fetchone()
+        if not p:
+            return message(request, "Not found", "This post does not exist (or was deleted).", 404)
+        before = conn(request).execute("SELECT COUNT(*) FROM posts WHERE topic_id = ? AND id < ?", (p["topic_id"], pid)).fetchone()[0]
+        return back(f"/t/{p['topic_id']}?page={before // POSTS_PER_PAGE + 1}#p{pid}")
+
+    @app.post("/p/{pid}/like")
+    def like(request: Request, pid: int, csrf: str = Form("")):
+        u, err = need(request, csrf, post=True)
+        if err:
+            return err
+        p = load_post(request, pid)
+        if not p or not can_see(u, p):
+            return back("/")
+        c = conn(request)
+        if p["user_id"] != u["id"]:            # no liking your own posts
+            if c.execute("DELETE FROM likes WHERE post_id = ? AND user_id = ?", (pid, u["id"])).rowcount == 0:
+                c.execute("INSERT INTO likes (post_id, user_id, created_at) VALUES (?, ?, ?)", (pid, u["id"], now()))
+        return back(f"/p/{pid}")
+
+    def report(request: Request, u, reason: str, post_id: int | None = None, message_id: int | None = None) -> Response | None:
+        if reason not in REPORT_REASONS:
+            return message(request, "Not sent", "Choose why you are reporting it.")
+        if limited(("report", u["id"]), 20, 3600):
+            return message(request, "Slow down", "You have sent a lot of reports in the last hour. Please wait a little.", 429)
+        c = conn(request)
+        if not c.execute("SELECT 1 FROM reports WHERE user_id = ? AND post_id IS ? AND message_id IS ? AND resolved_at IS NULL",
+                         (u["id"], post_id, message_id)).fetchone():
+            c.execute("INSERT INTO reports (user_id, post_id, message_id, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+                      (u["id"], post_id, message_id, reason, now()))
+        return None
+
+    @app.post("/p/{pid}/report")
+    def report_post(request: Request, pid: int, reason: str = Form(""), csrf: str = Form("")):
+        u, err = need(request, csrf)
+        if err:
+            return err
+        p = load_post(request, pid)
+        if not p or not can_see(u, p):
+            return back("/")
+        return report(request, u, reason, post_id=pid) or back(f"/p/{pid}", "reported")
+
+    @app.post("/m/{mid}/report")
+    def report_message(request: Request, mid: int, reason: str = Form(""), csrf: str = Form("")):
+        u, err = need(request, csrf)
+        if err:
+            return err
+        c = conn(request)
+        m = c.execute("""SELECT m.* FROM messages m JOIN conversations cv ON cv.id = m.conversation_id
+                         WHERE m.id = ? AND (cv.a = ? OR cv.b = ?) AND m.user_id != ?""", (mid, u["id"], u["id"], u["id"])).fetchone()
+        if not m:
+            return back("/messages")
+        return report(request, u, reason, message_id=mid) or back(f"/messages/{m['conversation_id']}", "reported")
+
+    # ------------------------------------------------------------------ search
+    def snippet(text: str, q: str) -> Markup:
+        i = text.lower().find(q.lower())
+        if i < 0:
+            return escape(text[:160] + ("…" if len(text) > 160 else ""))
+        a, b = max(0, i - 70), min(len(text), i + len(q) + 90)
+        return Markup("{}{}<mark>{}</mark>{}{}").format("…" if a else "", text[a:i], text[i:i + len(q)], text[i + len(q):b],
+                                                         "…" if b < len(text) else "")
+
+    @app.get("/search", response_class=HTMLResponse)
+    def search(request: Request, q: str = ""):
+        u = user_of(request)
+        if not u:
+            return to_login(request)
+        if not is_member(u):
+            return back("/join")
+        q = q.strip()[:80]
+        results = []
+        if len(q) >= 2:
+            like_q = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            rows = conn(request).execute(
+                """SELECT p.id, p.topic_id, p.body, p.created_at, t.title, f.name AS forum_name, u.username, u.avatar
+                   FROM posts p JOIN topics t ON t.id = p.topic_id JOIN forums f ON f.id = t.forum_id JOIN users u ON u.id = p.user_id
+                   WHERE (p.body LIKE ? ESCAPE '\\' OR (t.title LIKE ? ESCAPE '\\' AND p.id = (SELECT MIN(id) FROM posts WHERE topic_id = t.id)))
+                     AND (f.vip_only = 0 OR ?) ORDER BY p.id DESC LIMIT 50""", (like_q, like_q, is_vip(u))).fetchall()
+            results = [dict(r) | {"snippet": snippet(r["body"], q)} for r in rows]
+        return page(request, "search.html", q=q, search_q=q, results=results)
+
     @app.post("/t/{tid}/mod")
     def moderate(request: Request, tid: int, action: str = Form(""), csrf: str = Form(""), forum_id: int = Form(0)):
         u, err = need(request, csrf, admin=True)
@@ -686,7 +872,7 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
     # ------------------------------------------------------------------ photos
     @app.get("/photo/{name}")
     def photo(request: Request, name: str):
-        m = re.fullmatch(r"([0-9a-f]{24})(_t)?\.jpg", name)
+        m = re.fullmatch(r"([0-9a-f]{24})(_t\.jpg|\.jpg|\.gif|\.mp4)", name)
         if not m:
             return Response(status_code=404)
         u = user_of(request)
@@ -695,12 +881,25 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
                           LEFT JOIN posts p ON p.id = ph.post_id LEFT JOIN topics t ON t.id = p.topic_id LEFT JOIN forums f ON f.id = t.forum_id
                           LEFT JOIN messages ms ON ms.id = ph.message_id LEFT JOIN conversations cv ON cv.id = ms.conversation_id
                           WHERE ph.id = ?""", (m.group(1),)).fetchone()
-        allowed = bool(ph) and is_member(u) and (
-            (ph["post_id"] is not None and (not ph["vip_only"] or is_vip(u)))
-            or (ph["message_id"] is not None and u["id"] in (ph["a"], ph["b"])))
+        if not ph or m.group(2) not in FILES.get(ph["kind"], ()):
+            return Response(status_code=404)
+        if ph["kind"] == "avatar":
+            allowed = True                    # profile pictures are shown to everyone, like usernames
+        elif not is_member(u):
+            allowed = False
+        elif ph["album"]:
+            allowed = True
+        elif ph["post_id"] is not None:
+            allowed = not ph["vip_only"] or is_vip(u)
+        elif ph["message_id"] is not None:    # only the two people in the conversation; admins only once it is reported
+            allowed = u["id"] in (ph["a"], ph["b"]) or (is_admin(u) and c.execute(
+                "SELECT 1 FROM reports WHERE message_id = ?", (ph["message_id"],)).fetchone() is not None)
+        else:
+            allowed = False
         if not allowed:
             return Response(status_code=404)
-        return FileResponse(uploads / name, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+        return FileResponse(uploads / name, media_type=MEDIA_TYPES[m.group(2)],
+                            headers={"Cache-Control": ("public" if ph["kind"] == "avatar" else "private") + ", max-age=86400"})
 
     # ------------------------------------------------------------------ members
     @app.get("/u/{username}", response_class=HTMLResponse)
@@ -715,7 +914,12 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             recent = [r for r in c.execute("""SELECT t.id, t.title, t.created_at, f.vip_only FROM topics t JOIN forums f ON f.id = t.forum_id
                                              WHERE t.user_id = ? ORDER BY t.created_at DESC LIMIT 20""", (m["id"],)) if not r["vip_only"] or is_vip(u)][:10]
         posts = c.execute("SELECT COUNT(*) FROM posts WHERE user_id = ?", (m["id"],)).fetchone()[0]
-        return page(request, "profile.html", member=m, recent=recent, posts=posts)
+        likes = c.execute("SELECT COUNT(*) FROM likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ?", (m["id"],)).fetchone()[0]
+        album = c.execute("SELECT * FROM photos WHERE user_id = ? AND album = 1 ORDER BY rowid DESC", (m["id"],)).fetchall() if is_member(u) else []
+        album_count = c.execute("SELECT COUNT(*) FROM photos WHERE user_id = ? AND album = 1", (m["id"],)).fetchone()[0]
+        blocked = bool(u) and c.execute("SELECT 1 FROM blocks WHERE user_id = ? AND blocked_id = ?", (u["id"], m["id"])).fetchone() is not None
+        return page(request, "profile.html", member=m, recent=recent, posts=posts, likes=likes, album=album, album_count=album_count,
+                    max_album=MAX_ALBUM, blocked=blocked, error=request.query_params.get("error", "")[:200])
 
     @app.post("/me")
     def save_me(request: Request, bio: str = Form(""), csrf: str = Form("")):
@@ -724,6 +928,87 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             return err
         conn(request).execute("UPDATE users SET bio = ? WHERE id = ?", (bio.strip()[:500], u["id"]))
         return back(f"/u/{u['username']}", "saved")
+
+    @app.post("/me/avatar")
+    async def set_avatar(request: Request):
+        form = await request.form()
+        u, err = need(request, str(form.get("csrf", "")), post=True)
+        if err:
+            return err
+        c = conn(request)
+        old = c.execute("SELECT * FROM photos WHERE id = ?", (u["avatar"],)).fetchall() if u["avatar"] else []
+        if form.get("action") == "remove":
+            with tx(c):
+                c.execute("UPDATE users SET avatar = NULL WHERE id = ?", (u["id"],))
+                remove_photos(c, old)
+            return back(f"/u/{u['username']}", "saved")
+        f = form.get("picture")
+        if not getattr(f, "filename", ""):
+            return back(f"/u/{u['username']}")
+        if limited(("avatar", u["id"]), 20, 3600):
+            return message(request, "Slow down", "You have changed your picture a lot in the last hour. Try again later.", 429)
+        try:
+            m = await run_in_threadpool(save_avatar, await f.read(8 * 1024 * 1024 + 1), uploads)
+        except PhotoError as e:
+            return message(request, "Picture not changed", str(e), action=(f"/u/{u['username']}", "Back"))
+        with tx(c):
+            attach(c, u, [m])
+            c.execute("UPDATE users SET avatar = ? WHERE id = ?", (m.id, u["id"]))
+            remove_photos(c, old)
+        return back(f"/u/{u['username']}", "saved")
+
+    @app.post("/me/album")
+    async def album_add(request: Request):
+        form = await request.form()
+        u, err = need(request, str(form.get("csrf", "")), post=True)
+        if err:
+            return err
+        c = conn(request)
+        have = c.execute("SELECT COUNT(*) FROM photos WHERE user_id = ? AND album = 1", (u["id"],)).fetchone()[0]
+        files = [f for f in form.getlist("photos") if getattr(f, "filename", "")]
+        if have + len(files) > MAX_ALBUM:
+            return message(request, "Album full", f"An album holds up to {MAX_ALBUM} photos. Remove some first.",
+                           action=(f"/u/{u['username']}#album", "Back"))
+        saved, error = await take_photos(request, u, files, allow_video=False)
+        if error:
+            return message(request, "Photo not added", error, action=(f"/u/{u['username']}#album", "Back"))
+        with tx(c):
+            attach(c, u, saved, album=True)
+        return back(f"/u/{u['username']}#album")
+
+    @app.post("/me/album/{photo_id}/delete")
+    def album_delete(request: Request, photo_id: str, csrf: str = Form("")):
+        u, err = need(request, csrf)
+        if err:
+            return err
+        c = conn(request)
+        rows = c.execute("SELECT * FROM photos WHERE id = ? AND album = 1 AND (user_id = ? OR ?)", (photo_id, u["id"], is_admin(u))).fetchall()
+        owner = c.execute("SELECT username FROM users WHERE id = ?", (rows[0]["user_id"],)).fetchone()["username"] if rows else u["username"]
+        with tx(c):
+            remove_photos(c, rows)
+        return back(f"/u/{owner}#album")
+
+    @app.post("/u/{username}/block")
+    def block(request: Request, username: str, action: str = Form("block"), csrf: str = Form("")):
+        u, err = need(request, csrf)
+        if err:
+            return err
+        c = conn(request)
+        m = c.execute("SELECT * FROM users WHERE username = ? AND role != 'pending'", (username,)).fetchone()
+        if not m or m["id"] == u["id"]:
+            return back("/members")
+        if action == "unblock":
+            c.execute("DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?", (u["id"], m["id"]))
+        else:
+            c.execute("INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?, ?, ?)", (u["id"], m["id"], now()))
+        cv = c.execute("SELECT id FROM conversations WHERE a = ? AND b = ?", tuple(sorted((u["id"], m["id"])))).fetchone()
+        return back(f"/messages/{cv['id']}" if cv else f"/u/{username}", "unblocked" if action == "unblock" else "blocked")
+
+    def blocked_between(c, a: int, b: int) -> str | None:
+        """'me' if a blocked b, 'them' if b blocked a, else None."""
+        r = c.execute("SELECT user_id FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)",
+                      (a, b, b, a)).fetchone()
+        return None if not r else ("me" if r["user_id"] == a else "them")
 
     @app.get("/members", response_class=HTMLResponse)
     def members(request: Request, q: str = ""):
@@ -737,7 +1022,8 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
 
     # ------------------------------------------------------------------ private messages (VIP)
     def conversation_for(c, cid: int, u):
-        return c.execute("""SELECT cv.*, o.username AS other_name, o.id AS other_id, o.role AS other_role, o.vip_until AS other_vip
+        return c.execute("""SELECT cv.*, o.username AS other_name, o.id AS other_id, o.role AS other_role, o.vip_until AS other_vip,
+                                   o.avatar AS other_avatar
                             FROM conversations cv JOIN users o ON o.id = CASE WHEN cv.a = ? THEN cv.b ELSE cv.a END
                             WHERE cv.id = ? AND (cv.a = ? OR cv.b = ?)""", (u["id"], cid, u["id"], u["id"])).fetchone()
 
@@ -754,7 +1040,7 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
         if not is_member(u):
             return back("/join")
         c = conn(request)
-        rows = c.execute("""SELECT cv.*, o.username AS other_name,
+        rows = c.execute("""SELECT cv.*, o.username AS other_name, o.avatar AS other_avatar,
                                    (SELECT body FROM messages m WHERE m.conversation_id = cv.id ORDER BY m.id DESC LIMIT 1) AS last_body,
                                    (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = cv.id AND m.user_id != ?
                                       AND m.id > COALESCE((SELECT last_read FROM reads r WHERE r.conversation_id = cv.id AND r.user_id = ?), 0)) AS new
@@ -787,6 +1073,10 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             error = "You can't send a message to yourself."
         elif not 1 <= len(body) <= 5000:
             error = "Write a message (up to 5,000 characters)."
+        elif (b := blocked_between(c, u["id"], other["id"])) == "me":
+            error = f"You have blocked {other['username']}. Unblock them on their profile first."
+        elif b == "them":
+            error = f"{other['username']} doesn't accept private messages from you."
         elif limited(("dm", u["id"]), 30, 600):
             error = "You have sent a lot of messages in the last minutes. Please wait a little."
         saved = []
@@ -820,7 +1110,7 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
             c.execute("INSERT INTO reads (conversation_id, user_id, last_read) VALUES (?, ?, ?) "
                       "ON CONFLICT (conversation_id, user_id) DO UPDATE SET last_read = excluded.last_read", (cid, u["id"], msgs[-1]["id"]))
         return page(request, "conversation.html", cv=cv, messages=msgs, photos=photos_for(c, "message_id", [m["id"] for m in msgs]),
-                    can_write=can_write(u, cv))
+                    can_write=can_write(u, cv), blocked=blocked_between(c, u["id"], cv["other_id"]))
 
     @app.post("/messages/{cid}")
     async def send_message(request: Request, cid: int):
@@ -832,6 +1122,8 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
         cv = conversation_for(c, cid, u)
         if not cv:
             return back("/messages")
+        if blocked_between(c, u["id"], cv["other_id"]):
+            return message(request, "Not sent", "One of you has blocked the other: no new messages.", 403, action=(f"/messages/{cid}", "Back"))
         if not can_write(u, cv):
             return back("/vip")
         body = str(form.get("body", "")).strip()
@@ -865,7 +1157,18 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
                              (f"%{q}%", f"%{q}%", q)).fetchall()
         payments = c.execute("""SELECT p.*, u.username, u.dc_name FROM payments p JOIN users u ON u.id = p.user_id
                                 ORDER BY p.created_at DESC LIMIT 50""").fetchall()
+        reports = c.execute("""SELECT r.*, ru.username AS reporter, p.body AS post_body, p.topic_id, pa.username AS post_author,
+                                      ms.body AS msg_body, ma.username AS msg_author, t.title AS topic_title,
+                                      (SELECT COUNT(*) FROM reports x WHERE x.resolved_at IS NULL
+                                         AND (x.post_id = r.post_id OR x.message_id = r.message_id)) AS times
+                               FROM reports r JOIN users ru ON ru.id = r.user_id
+                               LEFT JOIN posts p ON p.id = r.post_id LEFT JOIN users pa ON pa.id = p.user_id LEFT JOIN topics t ON t.id = p.topic_id
+                               LEFT JOIN messages ms ON ms.id = r.message_id LEFT JOIN users ma ON ma.id = ms.user_id
+                               WHERE r.resolved_at IS NULL ORDER BY r.id LIMIT 100""").fetchall()
+        media = photos_for(c, "post_id", [r["post_id"] for r in reports if r["post_id"]])
+        media.update(photos_for(c, "message_id", [r["message_id"] for r in reports if r["message_id"]]))
         return page(request, "admin.html", forums=forum_rows(c, u), members=members_, payments=payments, q=q, income=income,
+                    reports=reports, report_media=media,
                     vip_price=vip_price(c), vip_days=vip_days(c),
                     counts={"members": c.execute("SELECT COUNT(*) FROM users WHERE role != 'pending'").fetchone()[0],
                             "vips": c.execute("SELECT COUNT(*) FROM users WHERE vip_until > ? AND role != 'pending'", (now(),)).fetchone()[0],
@@ -950,6 +1253,35 @@ def create_app(settings: Settings | None = None, dc: DarkCoin | None = None) -> 
         elif action == "end_vip":
             c.execute("UPDATE users SET vip_until = 0 WHERE id = ?", (uid,))
         return back("/admin?" + urlencode({"q": q}) + "#members", "saved")
+
+    @app.post("/admin/reports/{rid}")
+    def admin_report(request: Request, rid: int, action: str = Form(""), csrf: str = Form("")):
+        u, err = need(request, csrf, admin=True)
+        if err:
+            return err
+        c = conn(request)
+        r = c.execute("SELECT * FROM reports WHERE id = ?", (rid,)).fetchone()
+        if not r:
+            return back("/admin#reports")
+        with tx(c):
+            if action == "delete" and r["post_id"]:
+                p = c.execute("SELECT p.*, (SELECT MIN(id) FROM posts x WHERE x.topic_id = p.topic_id) AS first_id FROM posts p WHERE id = ?",
+                              (r["post_id"],)).fetchone()
+                if p and p["id"] == p["first_id"]:
+                    delete_topic(c, p["topic_id"])
+                elif p:
+                    remove_photos(c, photos_for(c, "post_id", [p["id"]])[p["id"]])
+                    c.execute("DELETE FROM posts WHERE id = ?", (p["id"],))
+                    last = c.execute("SELECT created_at, user_id FROM posts WHERE topic_id = ? ORDER BY id DESC LIMIT 1", (p["topic_id"],)).fetchone()
+                    c.execute("UPDATE topics SET last_post_at = ?, last_user_id = ? WHERE id = ?", (last["created_at"], last["user_id"], p["topic_id"]))
+            elif action == "delete" and r["message_id"]:
+                remove_photos(c, photos_for(c, "message_id", [r["message_id"]])[r["message_id"]])
+                c.execute("DELETE FROM messages WHERE id = ?", (r["message_id"],))
+            # Dismissing (or deleting) closes every open report about the same post or message.
+            c.execute("""UPDATE reports SET resolved_at = ?, resolved_by = ?
+                         WHERE resolved_at IS NULL AND (id = ? OR post_id = ? OR message_id = ?)""",
+                      (now(), u["id"], rid, r["post_id"], r["message_id"]))
+        return back("/admin#reports", "deleted" if action == "delete" else "saved")
 
     @app.post("/admin/settings")
     def admin_settings(request: Request, vip_price: str = Form(""), vip_days: int = Form(30), csrf: str = Form("")):

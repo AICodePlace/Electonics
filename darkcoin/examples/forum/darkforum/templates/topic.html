@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_ui.html" import avatar, badges, photo_grid, pager, photo_input %}
+{% from "_ui.html" import avatar, badges, photo_grid, pager, photo_input, report_button %}
 {% block title %}{{ topic.title }} · {{ s.name }}{% endblock %}
 {% block body %}
 <div class="crumbs"><a href="/">Forums</a> › <a href="/f/{{ topic.forum_id }}">{{ topic.forum_name }}</a></div>
@@ -14,7 +14,7 @@
 {% endif %}
 {% for p in posts %}
 <article class="post" id="p{{ p.id }}">
-  <aside class="author">{{ avatar(p.username, 'lg') }}<a href="/u/{{ p.username }}"><b>{{ p.username }}</b></a>
+  <aside class="author">{{ avatar(p.username, 'lg', p.avatar) }}<a href="/u/{{ p.username }}"><b>{{ p.username }}</b></a>
     <div class="badges">{{ badges(p) }}</div><span class="muted small">{{ p.user_posts }} {{ p.user_posts|plural('post') }}</span></aside>
   <div class="post-body">
     <div class="post-meta muted small"><a href="#p{{ p.id }}">{{ p.created_at|ago }}</a>{% if p.edited_at %} · edited {{ p.edited_at|ago }}{% endif %}
@@ -25,6 +25,12 @@
     </div>
     <div class="text">{{ p.body|render }}</div>
     {{ photo_grid(photos[p.id]) }}
+    <div class="post-foot">
+      {% if can_post(user) and p.user_id != user.id %}<form method="post" action="/p/{{ p.id }}/like"><input type="hidden" name="csrf" value="{{ csrf }}">
+        <button class="like {{ 'on' if p.liked }}" aria-pressed="{{ 'true' if p.liked else 'false' }}" title="{{ 'Unlike' if p.liked else 'Like' }}">♥ {{ p.likes or '' }}</button></form>
+      {% elif p.likes %}<span class="like static">♥ {{ p.likes }}</span>{% endif %}
+      {% if p.user_id != user.id %}{{ report_button('/p/' ~ p.id ~ '/report', csrf) }}{% endif %}
+    </div>
   </div>
 </article>
 {% endfor %}

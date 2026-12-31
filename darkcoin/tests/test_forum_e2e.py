@@ -8,7 +8,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -94,6 +96,24 @@ def test_forum_with_real_darkcoin(world):
     ph = re.search(r'/photo/([0-9a-f]{24})_t\.jpg', topic.text).group(1)
     assert ann.get(f"{f}/photo/{ph}.jpg").headers["content-type"] == "image/jpeg"
     assert httpx.get(f"{f}/photo/{ph}.jpg").status_code == 404       # not for guests
+
+    # A reply with a video and an animated GIF, and a profile picture.
+    clip = Path(tempfile.mkdtemp()) / "clip.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=2", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", str(clip)], check=True)
+    frames = [Image.new("RGB", (120, 90), (i * 40, 80, 160)) for i in range(5)]
+    anim = io.BytesIO()
+    frames[0].save(anim, "GIF", save_all=True, append_images=frames[1:], duration=100, loop=0)
+    page = ann.get(f"{f}/t/{re.search(r'/t/(\d+)', str(topic.url)).group(1)}")
+    reply = ann.post(str(page.url).split("?")[0] + "/reply", data={"body": "A video and a GIF", "csrf": csrf(page.text)},
+                     files=[("photos", ("clip.mp4", clip.read_bytes(), "video/mp4")), ("photos", ("a.gif", anim.getvalue(), "image/gif"))])
+    vid = re.search(r'<source src="/photo/([0-9a-f]{24})\.mp4"', reply.text).group(1)
+    r = bob.get(f"{f}/photo/{vid}.mp4", headers={"Range": "bytes=0-1023"})
+    assert r.status_code == 206 and r.headers["content-type"] == "video/mp4" and len(r.content) == 1024
+    assert re.search(r'<img src="/photo/[0-9a-f]{24}\.gif"', reply.text)
+    prof = bob.get(f"{f}/u/bob")
+    bob.post(f"{f}/me/avatar", data={"csrf": csrf(prof.text)}, files={"picture": ("me.jpg", buf.getvalue(), "image/jpeg")})
+    assert '<img class="av xl"' in bob.get(f"{f}/u/bob").text
 
     # Bob buys VIP (5 DC) and writes to Ann.
     vip = bob.get(f"{f}/vip")

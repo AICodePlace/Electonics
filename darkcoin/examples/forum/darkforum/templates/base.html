@@ -11,12 +11,13 @@
     {% if is_member(user) %}<a href="/members">Members</a>
     <a href="/messages">Messages{% if unread %} <b class="count">{{ unread }}</b>{% endif %}</a>{% endif %}
     <a href="/vip" class="vip-link">VIP</a>
-    {% if is_admin(user) %}<a href="/admin">Admin</a>{% endif %}
+    {% if is_admin(user) %}<a href="/admin{{ '#reports' if open_reports }}">Admin{% if open_reports %} <b class="count" title="Open reports">{{ open_reports }}</b>{% endif %}</a>{% endif %}
   </nav>
+  {% if is_member(user) %}<form class="top-search" method="get" action="/search" role="search"><input name="q" placeholder="Search" aria-label="Search" value="{{ search_q or '' }}"></form>{% endif %}
   <div class="me">
     <button type="button" class="theme-btn" data-theme-cycle aria-label="Theme">◐</button>
     {% if user and user.username and is_member(user) %}
-      <a class="who" href="/u/{{ user.username }}">{{ avatar(user.username, 'sm') }}<span>{{ user.username }}</span></a>
+      <a class="who" href="/u/{{ user.username }}">{{ avatar(user.username, 'sm', user.avatar) }}<span>{{ user.username }}</span></a>
       <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Sign out</button></form>
     {% elif user %}
       <a class="btn sm" href="/join">Finish joining</a>
@@ -28,6 +29,7 @@
 </div></header>
 <main class="wrap">
 {% if notice %}<div class="alert {{ notice[0] }}">{{ notice[1] }}</div>{% endif %}
+{% if is_member(user) and not is_admin(user) and now < user.vip_until < now + 3 * 86400 %}<div class="alert warn">Your VIP ends {{ 'today' if user.vip_until - now < 86400 else 'in ' ~ ((user.vip_until - now) // 86400) ~ ' days' }}. <a href="/vip">Renew now</a>: the days are added to the end.</div>{% endif %}
 {% if user and user.banned %}<div class="alert bad">Your account is suspended: you can read but not post.</div>{% endif %}
 {% block body %}{% endblock %}
 </main>

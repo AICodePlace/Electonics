@@ -8,9 +8,9 @@
 <div class="card list">
 {% for t in topics %}
   <a class="topic-row" href="/t/{{ t.id }}">
-    {{ avatar(t.author) }}
+    {{ avatar(t.author, '', t.author_avatar) }}
     <span class="t-main"><b>{% if t.pinned %}<span class="tag pin">Pinned</span> {% endif %}{% if t.locked %}<span class="tag">Locked</span> {% endif %}{{ t.title }}</b>
-      <span class="muted small">by {{ t.author }} · {{ t.created_at|ago }}{% if t.photos %} · 📷 {{ t.photos }}{% endif %}</span></span>
+      <span class="muted small">by {{ t.author }} · {{ t.created_at|ago }}{% if t.photos %} · 📎 {{ t.photos }}{% endif %}</span></span>
     <span class="t-replies"><b>{{ t.replies }}</b> {{ 'reply' if t.replies == 1 else 'replies' }}</span>
     <span class="t-last muted small">{{ t.last_user }}<br>{{ t.last_post_at|ago }}</span>
   </a>
