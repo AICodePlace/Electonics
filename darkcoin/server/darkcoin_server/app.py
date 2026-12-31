@@ -983,6 +983,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if p["customer_id"] and p["customer_id"] != user["id"]:
                 raise LedgerError(f"This payment is for another {s.name} account. Sign out and sign in as that account.")
             a = conn.execute("SELECT * FROM apps WHERE id = ?", (p["app_id"],)).fetchone()
+            if a["owner_id"] == user["id"]:
+                raise LedgerError(f"{a['name']} is your own site: its payments come into this account, so it can't pay them. "
+                                  f"Sign in with another {s.name} account to pay.")
             txn = ledger.transfer(conn, ledger.account_of(conn, user["id"]), ledger.account_of(conn, a["owner_id"]), p["amount"],
                                   "payment", ref=pid, memo=f"{a['name']}: {p['description']}")
             conn.execute("UPDATE payments SET status = 'succeeded', payer_id = ?, txn_id = ?, paid_at = ? WHERE id = ?",

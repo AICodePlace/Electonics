@@ -87,12 +87,13 @@ DC_DEV=1 uvicorn --factory darkcoin_server.app:create_app --port 8000
 
 Open http://localhost:8000 and make an account. Without Stripe keys, `DC_DEV=1` gives a **"test coins"** button instead
 of card payment. Under *Developers*, register a site to get its keys, then run a sample shop
-(see `examples/*/` headers). For real card top-ups, see [docs/DEPLOY.md](docs/DEPLOY.md).
+(see `examples/*/` headers). For real card top-ups, see [docs/DEPLOY.md](docs/DEPLOY.md). To put everything on a server, follow
+[docs/DEPLOY_EVERYTHING.md](docs/DEPLOY_EVERYTHING.md).
 
 ## Tests
 
 ```bash
-cd darkcoin/server && python3 -m pytest -q tests        # 37 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe, app API, account security
+cd darkcoin/server && python3 -m pytest -q tests        # 38 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe, app API, account security
 cd darkcoin/sdk/python && python3 -m pytest -q tests    # Python kit
 cd darkcoin/sdk/js && npm test                          # JavaScript kit
 cd darkcoin/examples/forum && python3 -m pytest -q tests # DarkForum
