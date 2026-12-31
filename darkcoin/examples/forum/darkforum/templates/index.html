@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar %}
+{% block body %}
+{% if not is_member(user) %}
+<section class="hero">
+  <div><h1>Welcome to {{ s.name }}</h1>
+  <p>A members' community. Join once for <b>{{ fmt(s.join_fee) }} DC</b> (1 €) with your DarkCoin wallet: open topics, reply, share photos.
+  <b>VIPs</b> also get private messages and VIP-only forums.</p>
+  <a class="btn" href="/join">{{ 'Finish joining' if user else 'Join with DarkCoin' }}</a> <a class="btn ghost" href="/vip">About VIP</a></div>
+</section>
+{% endif %}
+<div class="layout">
+  <section>
+    {% for f in forums %}
+    <a class="forum-row {{ 'locked' if f.locked_for_me }}" href="/f/{{ f.id }}">
+      <span class="f-ico {{ 'vip' if f.vip_only }}">{{ '★' if f.vip_only else '#' }}</span>
+      <span class="f-main"><b>{{ f.name }}</b>{% if f.vip_only %} <span class="badge vip">VIP</span>{% endif %}
+        <span class="muted">{{ f.description }}</span></span>
+      <span class="f-stats"><b>{{ f.topics }}</b> {{ f.topics|plural('topic') }}<br><b>{{ f.posts }}</b> {{ f.posts|plural('post') }}</span>
+      <span class="f-last">{% if f.locked_for_me %}<span class="muted">VIP members only</span>
+        {% elif f.last_topic %}<span class="clip">{{ f.last_title }}</span><span class="muted small">{{ f.last_user }} · {{ f.last_at|ago }}</span>
+        {% else %}<span class="muted small">No topics yet</span>{% endif %}</span>
+    </a>
+    {% else %}
+    <div class="card empty">
+      {% if is_admin(user) %}<h2>No forums yet</h2><p>You are the admin. Create the first forums on the <a href="/admin#forums">admin page</a>.</p>
+      {% else %}<h2>Nothing here yet</h2><p class="muted">The admin has not created any forums yet.</p>{% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  <aside>
+    <div class="card"><h3>Community</h3>
+      <div class="stats"><div><b>{{ stats.members }}</b><span>members</span></div><div><b>{{ stats.topics }}</b><span>topics</span></div><div><b>{{ stats.posts }}</b><span>posts</span></div></div>
+      {% if stats.online %}<h4>Online now</h4><div class="online">{% for o in stats.online %}<a href="/u/{{ o.username }}">{{ o.username }}</a>{% endfor %}</div>{% endif %}
+    </div>
+    {% if is_member(user) and not is_vip(user) %}<div class="card vip-card"><h3>★ Go VIP</h3><p>Private messages with any member, and VIP-only forums.</p><a class="btn block" href="/vip">See VIP</a></div>{% endif %}
+  </aside>
+</div>
+{% endblock %}

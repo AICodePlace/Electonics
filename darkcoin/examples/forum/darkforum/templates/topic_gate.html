@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}{{ topic.title }} · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="crumbs"><a href="/">Forums</a> › <a href="/f/{{ topic.forum_id }}">{{ topic.forum_name }}</a></div>
+<h1>{{ topic.title }}</h1>
+{% if first %}<div class="card teaser"><div class="muted small">{{ first.username }} · {{ first.created_at|ago }}</div><div class="text fade">{{ first.body[:280]|render }}</div></div>{% endif %}
+<div class="card center gate"><h2>Members only</h2>
+  <p class="muted">{{ count }} post{{ 's' if count != 1 }} in this topic. Join {{ s.name }} for {{ fmt(fee) }} DC to read and reply.</p>
+  <a class="btn" href="/join">{{ 'Finish joining' if user else 'Join with DarkCoin' }}</a></div>
+{% endblock %}

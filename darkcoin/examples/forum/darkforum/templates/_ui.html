@@ -1,0 +1,29 @@
+{% macro avatar(name, size='') -%}
+<span class="av av{{ name|hue }} {{ size }}" aria-hidden="true">{{ (name or '?')[:1]|upper }}</span>
+{%- endmacro %}
+
+{% macro badges(m) -%}
+{% if m.role == 'admin' %}<span class="badge admin">Admin</span>{% endif %}
+{% if vip_badge(m) %}<span class="badge vip">VIP</span>{% endif %}
+{% if m.banned %}<span class="badge banned">Suspended</span>{% endif %}
+{%- endmacro %}
+
+{% macro photo_grid(list) -%}
+{% if list %}<div class="photos n{{ [list|length, 4]|min }}">
+  {% for ph in list %}<a href="/photo/{{ ph.id }}.jpg" class="ph" data-lightbox><img src="/photo/{{ ph.id }}_t.jpg" alt="Photo" loading="lazy" width="{{ ph.width }}" height="{{ ph.height }}"></a>{% endfor %}
+</div>{% endif %}
+{%- endmacro %}
+
+{% macro pager(page_no, pages, base) -%}
+{% if pages > 1 %}<nav class="pager" aria-label="Pages">
+  {% if page_no > 1 %}<a href="{{ base }}page={{ page_no - 1 }}">‹ Previous</a>{% endif %}
+  {% for p in range(1, pages + 1) %}{% if p == 1 or p == pages or (p - page_no)|abs <= 2 %}<a href="{{ base }}page={{ p }}" class="{{ 'on' if p == page_no }}">{{ p }}</a>{% elif (p - page_no)|abs == 3 %}<span>…</span>{% endif %}{% endfor %}
+  {% if page_no < pages %}<a href="{{ base }}page={{ page_no + 1 }}">Next ›</a>{% endif %}
+</nav>{% endif %}
+{%- endmacro %}
+
+{% macro photo_input(label='Add photos') -%}
+<label class="file"><input type="file" name="photos" accept="image/jpeg,image/png,image/webp,image/gif" multiple data-preview>
+  <span class="btn secondary sm">📷 {{ label }}</span><span class="hint">Up to 6 photos, 8 MB each. Location data is removed.</span></label>
+<div class="preview"></div>
+{%- endmacro %}

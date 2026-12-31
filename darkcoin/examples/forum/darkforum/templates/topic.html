@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, badges, photo_grid, pager, photo_input %}
+{% block title %}{{ topic.title }} · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="crumbs"><a href="/">Forums</a> › <a href="/f/{{ topic.forum_id }}">{{ topic.forum_name }}</a></div>
+<div class="head"><h1>{% if topic.pinned %}<span class="tag pin">Pinned</span> {% endif %}{% if topic.locked %}<span class="tag">Locked</span> {% endif %}{{ topic.title }}</h1></div>
+{% if is_admin(user) %}
+<form class="modbar" method="post" action="/t/{{ topic.id }}/mod"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <span class="muted small">Admin:</span>
+  <button class="secondary sm" name="action" value="{{ 'unpin' if topic.pinned else 'pin' }}">{{ 'Unpin' if topic.pinned else 'Pin' }}</button>
+  <button class="secondary sm" name="action" value="{{ 'unlock' if topic.locked else 'lock' }}">{{ 'Unlock' if topic.locked else 'Lock' }}</button>
+  <button class="danger sm" name="action" value="delete" data-confirm="Delete this topic with all its posts and photos?">Delete topic</button>
+</form>
+{% endif %}
+{% for p in posts %}
+<article class="post" id="p{{ p.id }}">
+  <aside class="author">{{ avatar(p.username, 'lg') }}<a href="/u/{{ p.username }}"><b>{{ p.username }}</b></a>
+    <div class="badges">{{ badges(p) }}</div><span class="muted small">{{ p.user_posts }} {{ p.user_posts|plural('post') }}</span></aside>
+  <div class="post-body">
+    <div class="post-meta muted small"><a href="#p{{ p.id }}">{{ p.created_at|ago }}</a>{% if p.edited_at %} · edited {{ p.edited_at|ago }}{% endif %}
+      {% if user and (p.user_id == user.id and can_post(user) or is_admin(user)) %}
+      <span class="post-actions"><a href="/p/{{ p.id }}/edit">Edit</a>
+        <form method="post" action="/p/{{ p.id }}/delete" data-confirm="{{ 'Delete this topic?' if p.id == first_id else 'Delete this post?' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Delete</button></form></span>{% endif %}
+      {% if can_post(user) and (not topic.locked or is_admin(user)) %}<a href="#reply" class="quote" data-quote="{{ p.username }}" data-body="{{ p.body[:400] }}">Quote</a>{% endif %}
+    </div>
+    <div class="text">{{ p.body|render }}</div>
+    {{ photo_grid(photos[p.id]) }}
+  </div>
+</article>
+{% endfor %}
+{{ pager(page_no, pages, '/t/' ~ topic.id ~ '?') }}
+{% if can_post(user) and (not topic.locked or is_admin(user)) %}
+<form class="card reply" id="reply" method="post" action="/t/{{ topic.id }}/reply" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3>Reply</h3>
+  <textarea name="body" rows="5" maxlength="20000" required placeholder="Write a reply… (a line starting with > is a quote)"></textarea>
+  {{ photo_input() }}
+  <button data-once>Post reply</button>
+</form>
+{% elif topic.locked %}<div class="alert warn">This topic is locked.</div>{% endif %}
+{% endblock %}

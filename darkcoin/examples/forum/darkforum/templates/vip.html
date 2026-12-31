@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}VIP · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="card narrow center vip-page">
+  <span class="big-star">★</span><h1>{{ s.name }} VIP</h1>
+  <p class="price"><b>{{ fmt(price) }} DC</b> for {{ days }} days</p>
+  <ul class="ticks"><li>Private messages with any member, with photos</li><li>{{ vip_forums }} VIP-only forum{{ 's' if vip_forums != 1 }}</li><li>A VIP badge next to your name</li></ul>
+  {% if is_admin(user) %}<p class="alert ok">As an admin you have every VIP feature.</p>
+  {% elif is_member(user) %}
+    {% if user.vip_until > now %}<p class="alert ok">You are VIP until {{ user.vip_until|date }}. Buying again adds {{ days }} days.</p>{% endif %}
+    <form method="post" action="/vip"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <button class="block">{{ 'Extend' if user.vip_until > now else 'Become VIP' }}: pay {{ fmt(price) }} DC</button></form>
+    <p class="hint">Paid from your DarkCoin wallet. It does not renew by itself.</p>
+  {% else %}<a class="btn block" href="/join">Join first ({{ fmt(s.join_fee) }} DC)</a>{% endif %}
+</div>
+{% endblock %}

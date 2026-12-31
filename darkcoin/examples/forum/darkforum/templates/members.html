@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_ui.html" import avatar, badges %}
+{% block title %}Members · {{ s.name }}{% endblock %}
+{% block body %}
+<div class="head"><h1>Members</h1><form class="search" method="get"><input name="q" value="{{ q }}" placeholder="Find a member"></form></div>
+<div class="grid-members">
+{% for m in members %}<a class="card member" href="/u/{{ m.username }}">{{ avatar(m.username, 'lg') }}<b>{{ m.username }}</b><div class="badges">{{ badges(m) }}</div><span class="muted small">{{ m.posts }} posts · joined {{ m.joined_at|date }}</span></a>
+{% else %}<p class="muted">No one found.</p>{% endfor %}
+</div>
+{% endblock %}

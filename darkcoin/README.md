@@ -16,6 +16,7 @@ DarkCoin"**, using the **Python** or **JavaScript** kit. Website and app both ha
 | `sdk/js/` | JavaScript kit: `index.mjs` for Node servers, `browser.js` for the Pay button and sign-in in web pages |
 | `examples/python-shop/` | A sample shop in Python (FastAPI) |
 | `examples/node-shop/` | A sample shop in Node (no dependencies) using the browser Pay button |
+| `examples/forum/` | DarkForum: a members' forum with admins, members and paying VIPs, photos and private messages ([README](examples/forum/README.md)) |
 | `docs/` | [USER_GUIDE.md](docs/USER_GUIDE.md) (for people using the wallet), [INTEGRATION.md](docs/INTEGRATION.md) (add DarkCoin to a site: start here), [API.md](docs/API.md), [DEPLOY.md](docs/DEPLOY.md), [ANDROID.md](docs/ANDROID.md), [LEGAL.md](docs/LEGAL.md); [index](docs/README.md) |
 | `tests/` | End-to-end test: server + both shops + a real browser |
 | `AGENTS.md` | Notes for AI agents working on DarkCoin itself |
@@ -94,7 +95,8 @@ of card payment. Under *Developers*, register a site to get its keys, then run a
 cd darkcoin/server && python3 -m pytest -q tests        # 37 server tests: ledger, transfers, statements, payments, refunds, OAuth, webhooks, Stripe, app API, account security
 cd darkcoin/sdk/python && python3 -m pytest -q tests    # Python kit
 cd darkcoin/sdk/js && npm test                          # JavaScript kit
-cd darkcoin && python3 -m pytest -q tests               # end to end: real server, both shops, real browser (needs Playwright)
+cd darkcoin/examples/forum && python3 -m pytest -q tests # DarkForum
+cd darkcoin && python3 -m pytest -q tests               # end to end: real server, both shops, the forum, real browser (needs Playwright)
 cd darkcoin/android && ./gradlew :app:testReleaseUnitTest --tests '*MoneyTest' :app:assembleRelease   # app tests + APK
 ```
 

@@ -1,0 +1,37 @@
+{% from "_ui.html" import avatar %}<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ s.name }}{% endblock %}</title>
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/forum.css">
+</head><body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><i>◆</i>{{ s.name }}</a>
+  <nav class="main-nav">
+    <a href="/">Forums</a>
+    {% if is_member(user) %}<a href="/members">Members</a>
+    <a href="/messages">Messages{% if unread %} <b class="count">{{ unread }}</b>{% endif %}</a>{% endif %}
+    <a href="/vip" class="vip-link">VIP</a>
+    {% if is_admin(user) %}<a href="/admin">Admin</a>{% endif %}
+  </nav>
+  <div class="me">
+    <button type="button" class="theme-btn" data-theme-cycle aria-label="Theme">◐</button>
+    {% if user and user.username and is_member(user) %}
+      <a class="who" href="/u/{{ user.username }}">{{ avatar(user.username, 'sm') }}<span>{{ user.username }}</span></a>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Sign out</button></form>
+    {% elif user %}
+      <a class="btn sm" href="/join">Finish joining</a>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="link">Sign out</button></form>
+    {% else %}
+      <a href="/login">Sign in</a><a class="btn sm" href="/join">Join for {{ fmt(s.join_fee) }} DC</a>
+    {% endif %}
+  </div>
+</div></header>
+<main class="wrap">
+{% if notice %}<div class="alert {{ notice[0] }}">{{ notice[1] }}</div>{% endif %}
+{% if user and user.banned %}<div class="alert bad">Your account is suspended: you can read but not post.</div>{% endif %}
+{% block body %}{% endblock %}
+</main>
+<footer class="wrap foot">{{ s.name }} · members pay with <a href="{{ s.darkcoin_url }}" rel="noopener">DarkCoin</a> (1 DC = 1 €)</footer>
+<div class="lightbox" hidden><img alt=""><button type="button" class="close" aria-label="Close">×</button></div>
+<script src="/static/forum.js" defer></script>
+</body></html>
